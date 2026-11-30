@@ -2011,18 +2011,6 @@ fn memo_prune {cfg_cap:pos} {l:agz}{cfg_len:nat | cfg_len <= cfg_cap} (cfg: !$A.
   val () = $A.drop<byte>(fz_m, bv_m)
 in $A.free<byte>($A.thaw<byte>(fz_m)) end
 
-(* Whether the memo holds its mark: a directory that does not, or is not there, holds no entry a
-   run would serve or a listing would read (memo_ready marks it before the first entry is
-   written), so no fixture can be found in it (list-affected keyword) *)
-fn memo_marked {cfg_cap:pos} {l:agz}{cfg_len:nat | cfg_len <= cfg_cap} (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings): bool = let
-  var md : $B.builder_v = $B.create()
-  val have_dir = memo_dir_into(cfg, cfg_len, w, md)
-  val @(ma, mn) = $B.into_arr(md)
-  val @(fz_m, bv_m) = $A.freeze<byte>(ma)
-  val marked = (have_dir && path_exists(memo_plus(bv_m, mn, "/.bats-fixtures-memo"))): bool
-  val () = $A.drop<byte>(fz_m, bv_m)
-in ($A.free<byte>($A.thaw<byte>(fz_m)); marked) end
-
 (* Runs bats check in <work>/app with its output in <work>/check.log and the
    seconds it took in <work>/check.seconds: the exit status of the check *)
 fn run_check {cfg_cap:pos} {l:agz}{cfg_len:nat | cfg_len <= cfg_cap} (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings): int = let
@@ -2303,6 +2291,18 @@ in
   || listed_builder(chg, clen, norm_builder(fixture_text(cfg, cfg_len, w, mv, mv_len, a, e, "expect"), cwd, cn))
 end
 
+(* Whether the memo holds its mark: a directory that does not, or is not there, holds no entry a
+   run would serve or a listing would read (memo_ready marks it before the first entry is
+   written), so no fixture can be found in it (list-affected keyword) *)
+fn memo_marked {cfg_cap:pos} {l:agz}{cfg_len:nat | cfg_len <= cfg_cap} (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings): bool = let
+  var md : $B.builder_v = $B.create()
+  val have_dir = memo_dir_into(cfg, cfg_len, w, md)
+  val @(ma, mn) = $B.into_arr(md)
+  val @(fz_m, bv_m) = $A.freeze<byte>(ma)
+  val marked = (have_dir && path_exists(memo_plus(bv_m, mn, "/.bats-fixtures-memo"))): bool
+  val () = $A.drop<byte>(fz_m, bv_m)
+in ($A.free<byte>($A.thaw<byte>(fz_m)); marked) end
+
 (* In the app (the current directory), the snippet in: whether the fixture's memo entry (its key
    as the run would ask for it) reads a changed path; true when there is no entry, or it is not
    whole (it cannot be known, so it is listed) *)
@@ -2357,6 +2357,8 @@ fn list_member {cfg_cap:pos}{mv_cap:pos}{bv_f_cap:pos}{chg_cap:pos}{cc:pos} {l:a
    bv_f: !$A.borrow(byte, lx, bv_f_cap), mlen: int mlen, at: int,
    chg: !$A.borrow(byte, lg, chg_cap), clen: int clen, cwd: !$A.borrow(byte, lc, cc), cn: int cn): bool =
   if own_changed(cfg, cfg_len, w, mv, mv_len, a, e, bv_f, mlen, chg, clen, cwd, cn) then true
+  (* no memo to read: the entry cannot be found, so it is listed, with no snippet put in (list-affected keyword, #657) *)
+  else if ~memo_marked(cfg, cfg_len, w) then true
   else let
     val spliced = splice_snippet(cfg, cfg_len, w, mv, mv_len, a, e, bv_f, mlen, at)
     var here0 : $B.builder_v = $B.create()
