@@ -118,6 +118,12 @@ rm -rf "$TMP/nomemo"
 (cd "$P" && "$BATS" fixtures fx --memo "$TMP/nomemo" --work "$TMP/work" --list-affected README.md) > "$TMP/nomemo.log" 2>&1 || { cat "$TMP/nomemo.log"; fail "nomemo: status"; }
 printf 'accept/alone\naccept/reads-lib\nreject/bad\n' > "$TMP/nomemo.want"
 cmp -s "$TMP/nomemo.want" "$TMP/nomemo.log" || { cat "$TMP/nomemo.log"; fail "nomemo: not every fixture listed"; }
+# with no memo nothing can be found, so the base check of the app is not paid (list-affected keyword, #657):
+# a fresh work directory holds no check log, no checked build and no build in the app
+rm -rf "$TMP/work-nomemo"
+(cd "$P" && "$BATS" fixtures fx --memo "$TMP/nomemo" --work "$TMP/work-nomemo" --list-affected README.md) > "$TMP/nomemo2.log" 2>&1 || { cat "$TMP/nomemo2.log"; fail "nomemo (fresh work): status"; }
+cmp -s "$TMP/nomemo.want" "$TMP/nomemo2.log" || { cat "$TMP/nomemo2.log"; fail "nomemo (fresh work): not every fixture listed"; }
+[ ! -e "$TMP/work-nomemo/app.log" ] && [ ! -e "$TMP/work-nomemo/build-checked" ] && [ ! -e "$TMP/work-nomemo/app/build" ] || fail "nomemo: the base check ran"
 # usage errors
 run "$TMP/b.log" --bless --list-affected src/lib.bats
 [ $rc = 2 ] || { cat "$TMP/b.log"; fail "--bless with --list-affected: status $rc"; }
