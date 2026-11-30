@@ -416,6 +416,20 @@ run "$TMP/two.log" "$G" --only accept/ok --only reject/numbered
 [ $rc = 0 ] || { cat "$TMP/two.log"; fail "two --only: status $rc"; }
 okline "$TMP/two.log" accept/ok two; okline "$TMP/two.log" reject/numbered two
 notsaid "$TMP/two.log" "reject/nonexhaustive" "two --only ran a third"
+# a command line over 4096 bytes runs the listed fixtures whole (bats#659: it printed the usage line and ran none)
+set --; i=0; while [ $i -lt 800 ]; do set -- "$@" --only accept/ok; i=$((i+1)); done
+[ $(printf '%s ' "$@" | wc -c) -gt 12000 ] || fail "the long line is not over 12000 bytes"
+run "$TMP/long.log" "$G" "$@"
+[ $rc = 0 ] || { cat "$TMP/long.log"; fail "a line over 12000 bytes: status $rc"; }
+okline "$TMP/long.log" accept/ok long
+said "$TMP/long.log" "fixtures: 1 ok, 0 failed" long
+notsaid "$TMP/long.log" "usage:" long
+# a line the reader cannot hold is refused and the refusal names the limit, never run on its first words
+set --; i=0; while [ $i -lt 4200 ]; do set -- "$@" --only accept/ok; i=$((i+1)); done
+run "$TMP/toolong.log" "$G" "$@"
+[ $rc = 2 ] || fail "a line over 65536 bytes: status $rc, not 2"
+saidpart "$TMP/toolong.log" "65536 bytes or longer" "too long"
+notsaid "$TMP/toolong.log" "ok   " "a line too long ran a fixture"
 run "$TMP/none.log" "$G" --only accept/nope
 [ $rc = 2 ] || fail "--only of no fixture: status $rc, not 2"
 saidpart "$TMP/none.log" "no fixture accept/nope" "--only of no fixture"

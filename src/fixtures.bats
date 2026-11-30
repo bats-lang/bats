@@ -2579,20 +2579,20 @@ end
    ============================================================ *)
 
 (* The end of the word at p of the NUL-separated arguments *)
-fun word_stop {l:agz}{t:nat | t <= 4096}{p:nat | p <= t} .<t - p>.
-  (bv: !$A.borrow(byte, l, 4096), t: int t, p: int p): [r:nat | p <= r; r <= t] int r =
+fun word_stop {l:agz}{t:nat | t <= 65536}{p:nat | p <= t} .<t - p>.
+  (bv: !$A.borrow(byte, l, 65536), t: int t, p: int p): [r:nat | p <= r; r <= t] int r =
   if p >= t then p
-  else if peek(bv, p, 4096) = 0 then p
+  else if peek(bv, p, 65536) = 0 then p
   else word_stop(bv, t, p + 1)
 
 fun arg_is_from {l:agz}{sl:nat}{i:nat | i <= sl} .<sl - i>.
-  (bv: !$A.borrow(byte, l, 4096), p: xi, s: string sl, slen: int sl, i: int i): bool =
+  (bv: !$A.borrow(byte, l, 65536), p: xi, s: string sl, slen: int sl, i: int i): bool =
   if i >= slen then true
-  else if peek(bv, p + i, 4096) = char2int0(string_get_at(s, i)) then arg_is_from(bv, p, s, slen, i + 1)
+  else if peek(bv, p + i, 65536) = char2int0(string_get_at(s, i)) then arg_is_from(bv, p, s, slen, i + 1)
   else false
 
 (* Whether the word bv[a, e) is exactly the text s *)
-fn arg_is {l:agz}{sl:nat} (bv: !$A.borrow(byte, l, 4096), a: xi, e: xi, s: string sl): bool =
+fn arg_is {l:agz}{sl:nat} (bv: !$A.borrow(byte, l, 65536), a: xi, e: xi, s: string sl): bool =
   e - a = g1u2i(string1_length(s)) && arg_is_from(bv, a, s, g1u2i(string1_length(s)), 0)
 
 (* What the options said: the spans of the directory, --work, --repository
@@ -2644,8 +2644,8 @@ fn is_blessing (o: options): bool = (case+ o.mode of
   | FixturesList() => false
   | FixturesVerify() => false)
 
-fun parse_options {l:agz}{t:nat | t <= 4096}{p:nat | p <= t} .<t - p>.
-  (bv: !$A.borrow(byte, l, 4096), t: int t, p: int p, o: options): options =
+fun parse_options {l:agz}{t:nat | t <= 65536}{p:nat | p <= t} .<t - p>.
+  (bv: !$A.borrow(byte, l, 65536), t: int t, p: int p, o: options): options =
   if p >= t then o
   else if o.bad_kind <> 0 then o
   else let
@@ -2682,7 +2682,7 @@ fun parse_options {l:agz}{t:nat | t <= 4096}{p:nat | p <= t} .<t - p>.
       in
         if ve + 1 <= t then parse_options(bv, t, ve + 1, o2) else o2
       end)
-    else if e - p >= 2 && peek(bv, p, 4096) = 45 && peek(bv, p + 1, 4096) = 45 then opt_bad(o, 1, p, e)
+    else if e - p >= 2 && peek(bv, p, 65536) = 45 && peek(bv, p + 1, 65536) = 45 then opt_bad(o, 1, p, e)
     else if o.dir_s >= 0 then
       (* after --list-affected the words are the changed paths (collect_changed) *)
       (if is_listing(o) then (if nxt <= t then parse_options(bv, t, nxt, o) else o) else opt_bad(o, 3, p, e))
@@ -2695,24 +2695,24 @@ fun parse_options {l:agz}{t:nat | t <= 4096}{p:nat | p <= t} .<t - p>.
 
 (* Whether member mv[a, e) is the word bv[vs, ve) *)
 fn member_is {mv_cap:pos} {lm:agz}{l:agz}{mlen:nat | mlen <= mv_cap} (mv: !$A.borrow(byte, lm, mv_cap), mlen: int mlen, a: xi, e: xi,
-  bv: !$A.borrow(byte, l, 4096), vs: xi, ve: xi): bool = let
-  fun same {mv_cap:pos} {n:nat}{j:nat | j <= n}{mlen:nat | mlen <= mv_cap} .<n - j>. (mv: !$A.borrow(byte, lm, mv_cap), mlen: int mlen, a: xi, bv: !$A.borrow(byte, l, 4096), vs: xi, n: int n, j: int j): bool =
+  bv: !$A.borrow(byte, l, 65536), vs: xi, ve: xi): bool = let
+  fun same {mv_cap:pos} {n:nat}{j:nat | j <= n}{mlen:nat | mlen <= mv_cap} .<n - j>. (mv: !$A.borrow(byte, lm, mv_cap), mlen: int mlen, a: xi, bv: !$A.borrow(byte, l, 65536), vs: xi, n: int n, j: int j): bool =
     if j >= n then true
-    else if byte_at(mv, mlen, a + j) = peek(bv, vs + j, 4096) then same(mv, mlen, a, bv, vs, n, j + 1)
+    else if byte_at(mv, mlen, a + j) = peek(bv, vs + j, 65536) then same(mv, mlen, a, bv, vs, n, j + 1)
     else false
 in if e - a = ve - vs then (if ve >= vs then same(mv, mlen, a, bv, vs, ve - vs, 0) else false) else false end
 
 (* The end of the word after the one that ends at we when that was --only,
    else we *)
-fn value_end {l:agz}{t:nat | t <= 4096}{we:nat | we <= t}
-  (bv: !$A.borrow(byte, l, 4096), t: int t, we: int we, is_only: bool): [r:nat | we <= r; r <= t] int r =
+fn value_end {l:agz}{t:nat | t <= 65536}{we:nat | we <= t}
+  (bv: !$A.borrow(byte, l, 65536), t: int t, we: int we, is_only: bool): [r:nat | we <= r; r <= t] int r =
   if is_only then (if we + 1 <= t then word_stop(bv, t, we + 1) else we) else we
 
 (* Whether the member mv[a, e) is among those the --only options name, or
    there are none: scans the words after `fixtures` *)
-fun chosen {mv_cap:pos} {lm:agz}{l:agz}{t:nat | t <= 4096}{p:nat | p <= t}{mlen:nat | mlen <= mv_cap} .<t - p>.
+fun chosen {mv_cap:pos} {lm:agz}{l:agz}{t:nat | t <= 65536}{p:nat | p <= t}{mlen:nat | mlen <= mv_cap} .<t - p>.
   (mv: !$A.borrow(byte, lm, mv_cap), mlen: int mlen, a: xi, e: xi,
-   bv: !$A.borrow(byte, l, 4096), t: int t, p: int p, only_seen: bool, named: bool): bool =
+   bv: !$A.borrow(byte, l, 65536), t: int t, p: int p, only_seen: bool, named: bool): bool =
   if p >= t then (if only_seen then named else true)
   else let
     val we = word_stop(bv, t, p)
@@ -2727,10 +2727,10 @@ fun chosen {mv_cap:pos} {lm:agz}{l:agz}{t:nat | t <= 4096}{p:nat | p <= t}{mlen:
 
 (* Whether every --only value is a member listed in mv[0, mlen): the
    first that is not is returned as a span (~1 if all are) *)
-fun unlisted {mv_cap:pos} {lm:agz}{l:agz}{t:nat | t <= 4096}{p:nat | p <= t}{mlen:nat | mlen <= mv_cap} .<t - p>.
-  (mv: !$A.borrow(byte, lm, mv_cap), mlen: int mlen, bv: !$A.borrow(byte, l, 4096), t: int t, p: int p): @(xi, xi) = let
+fun unlisted {mv_cap:pos} {lm:agz}{l:agz}{t:nat | t <= 65536}{p:nat | p <= t}{mlen:nat | mlen <= mv_cap} .<t - p>.
+  (mv: !$A.borrow(byte, lm, mv_cap), mlen: int mlen, bv: !$A.borrow(byte, l, 65536), t: int t, p: int p): @(xi, xi) = let
   fun listed {mv_cap:pos} {mlen:nat | mlen <= mv_cap}{q:nat | q <= mlen} .<mlen - q>.
-    (mv: !$A.borrow(byte, lm, mv_cap), mlen: int mlen, q: int q, bv: !$A.borrow(byte, l, 4096), vs: xi, ve: xi): bool = let
+    (mv: !$A.borrow(byte, lm, mv_cap), mlen: int mlen, q: int q, bv: !$A.borrow(byte, l, 65536), vs: xi, ve: xi): bool = let
     val e = line_end(mv, mlen, q, false)
   in
     if member_is(mv, mlen, q, e, bv, vs, ve) then true
@@ -2760,9 +2760,9 @@ end
 
 (* Runs (or only counts, when run is false) the chosen members among the
    lines of mv[0, mlen) from q on; returns the number chosen *)
-fun members_loop {cfg_cap:pos}{mv_cap:pos} {lc:agz}{lm:agz}{l:agz}{mlen:nat | mlen <= mv_cap}{t:nat | t <= 4096}{o:nat | o <= t}{q:nat | q <= mlen}{cfg_len:nat | cfg_len <= cfg_cap} .<mlen - q>.
+fun members_loop {cfg_cap:pos}{mv_cap:pos} {lc:agz}{lm:agz}{l:agz}{mlen:nat | mlen <= mv_cap}{t:nat | t <= 65536}{o:nat | o <= t}{q:nat | q <= mlen}{cfg_len:nat | cfg_len <= cfg_cap} .<mlen - q>.
   (cfg: !$A.borrow(byte, lc, cfg_cap), cfg_len: int cfg_len, w: settings, mv: !$A.borrow(byte, lm, mv_cap), mlen: int mlen, q: int q,
-   bv: !$A.borrow(byte, l, 4096), t: int t, o: int o, run: bool, n: xi): xi =
+   bv: !$A.borrow(byte, l, 65536), t: int t, o: int o, run: bool, n: xi): xi =
   if q >= mlen then n
   else let
     val e = line_end(mv, mlen, q, false)
@@ -2776,19 +2776,19 @@ fun members_loop {cfg_cap:pos}{mv_cap:pos} {lc:agz}{lm:agz}{l:agz}{mlen:nat | ml
 (* The words of the arguments bv[p, t) after --list-affected and before the next option, each as
    the project names it (norm_into), a line each, appended to out: the changed paths. The
    directory of the fixtures is the first word and is given before the option. *)
-fun collect_changed {l:agz}{lc:agz}{cc:pos}{t:nat | t <= 4096}{p:nat | p <= t}{cn:nat | cn <= cc} .<t - p>.
-  (bv: !$A.borrow(byte, l, 4096), t: int t, p: int p, on: bool, cwd: !$A.borrow(byte, lc, cc), cn: int cn,
+fun collect_changed {l:agz}{lc:agz}{cc:pos}{t:nat | t <= 65536}{p:nat | p <= t}{cn:nat | cn <= cc} .<t - p>.
+  (bv: !$A.borrow(byte, l, 65536), t: int t, p: int p, on: bool, cwd: !$A.borrow(byte, lc, cc), cn: int cn,
    out: !$B.builder_v >> $B.builder_v): void =
   if p >= t then ()
   else let
     val e = word_stop(bv, t, p)
-    val is_opt = (e - p >= 2 && peek(bv, p, 4096) = 45 && peek(bv, p + 1, 4096) = 45): bool
+    val is_opt = (e - p >= 2 && peek(bv, p, 65536) = 45 && peek(bv, p + 1, 65536) = 45): bool
     val on2 = (if arg_is(bv, p, e, "--list-affected") then true else if is_opt then false else on): bool
     val valued = (arg_is(bv, p, e, "--only") || arg_is(bv, p, e, "--work") || arg_is(bv, p, e, "--repository")
       || arg_is(bv, p, e, "--memo")): bool
     val () = (if on && ~is_opt && e > p then let
         var raw : $B.builder_v = $B.create()
-        val () = copy_to_builder_v(bv, p, e, 4096, raw)
+        val () = copy_to_builder_v(bv, p, e, 65536, raw)
         val nb = norm_builder(raw, cwd, cn)
         val () = append_builder(out, nb)
       in put_char_v(out, 10) end else ())
@@ -2835,7 +2835,7 @@ fn prerr_cfg {cfg_cap:pos} {l:agz}{cfg_len:nat | cfg_len <= cfg_cap} (cfg: !$A.b
 in prerr_builder(b) end
 
 (* The word bv[s, e) to stderr *)
-fn prerr_args {l:agz} (bv: !$A.borrow(byte, l, 4096), s: xi, e: xi): void = prerr_seg(bv, s, e, 4096)
+fn prerr_args {l:agz} (bv: !$A.borrow(byte, l, 65536), s: xi, e: xi): void = prerr_seg(bv, s, e, 65536)
 
 fn usage (): void = let
   val () = prerr! ("usage: bats fixtures <dir> [--only <member>]... [--bless] [--cold] [--work <dir>] [--memo <dir>] [--prune] [--repository <dir>] [--list-affected <path>...]\n")
@@ -2843,8 +2843,8 @@ in set_exit_code(2) end
 
 (* Runs the fixtures: the chosen ones of <dir> against a copy of the
    project in <work>/app *)
-fn fixtures_with {cfg_cap:pos} {lc:agz}{l:agz}{t:nat | t <= 4096}{o:nat | o <= t}{cfg_len:nat | cfg_len <= cfg_cap}
-  (cfg: !$A.borrow(byte, lc, cfg_cap), cfg_len: int cfg_len, w: settings, bv: !$A.borrow(byte, l, 4096), t: int t, o: int o): void = let
+fn fixtures_with {cfg_cap:pos} {lc:agz}{l:agz}{t:nat | t <= 65536}{o:nat | o <= t}{cfg_len:nat | cfg_len <= cfg_cap}
+  (cfg: !$A.borrow(byte, lc, cfg_cap), cfg_len: int cfg_len, w: settings, bv: !$A.borrow(byte, l, 65536), t: int t, o: int o): void = let
   val listing = (case+ w.mode of
     | FixturesList() => true
     | FixturesBless() => false
@@ -2945,16 +2945,16 @@ in end
 (* The argument bv[s, e) appended to out as an absolute path: as it is when
    it begins with a slash, else after the current directory cwd[0, cn) (the
    memo works in the app, where a relative path would be another's) *)
-fn put_absolute {cwd_cap:pos} {l:agz}{lc:agz}{s,e:int}{cn:nat | cn <= cwd_cap} (bv: !$A.borrow(byte, l, 4096), s: int s, e: int e,
+fn put_absolute {cwd_cap:pos} {l:agz}{lc:agz}{s,e:int}{cn:nat | cn <= cwd_cap} (bv: !$A.borrow(byte, l, 65536), s: int s, e: int e,
   cwd: !$A.borrow(byte, lc, cwd_cap), cn: int cn, out: !$B.builder_v >> $B.builder_v): void =
-  if peek(bv, s, 4096) = 47 then copy_to_builder_v(bv, s, e, 4096, out)
+  if peek(bv, s, 65536) = 47 then copy_to_builder_v(bv, s, e, 65536, out)
   else let
     val () = copy_to_builder_v(cwd, 0, cn, cn, out)
     val () = put_char_v(out, 47)
-  in copy_to_builder_v(bv, s, e, 4096, out) end
+  in copy_to_builder_v(bv, s, e, 65536, out) end
 
 (* Runs bats fixtures for the arguments bv[0, t) *)
-fn fixtures_run {l:agz}{t:nat | t <= 4096} (bv: !$A.borrow(byte, l, 4096), t: int t): void = let
+fn fixtures_run {l:agz}{t:nat | t <= 65536} (bv: !$A.borrow(byte, l, 65536), t: int t): void = let
   val a0 = word_stop(bv, t, 0)
   val a1 = a0 + 1
   val a1e = (if a1 <= t then word_stop(bv, t, a1) else t): [r:nat | r <= t] int r
@@ -2995,7 +2995,7 @@ in
       val () = cwd_into(cw)
       val @(cwa, cwn) = $B.into_arr(cw)
       val @(fz_cw, bv_cw) = $A.freeze<byte>(cwa)
-      val () = copy_to_builder_v(bv, 0, a0, 4096, cb)
+      val () = copy_to_builder_v(bv, 0, a0, 65536, cb)
       val () = put_char_v(cb, 0)
       val off_dir = g1ofg0(bytes_in(cb))
       val () = put_absolute(bv, o.dir_s, o.dir_e, bv_cw, cwn, cb)
@@ -3009,7 +3009,7 @@ in
       val () = put_char_v(cb, 0)
       val off_repo = g1ofg0(bytes_in(cb))
       val has_repo = (o.repo_s >= 0): bool
-      val () = (if has_repo then copy_to_builder_v(bv, o.repo_s, o.repo_e, 4096, cb) else ())
+      val () = (if has_repo then copy_to_builder_v(bv, o.repo_s, o.repo_e, 65536, cb) else ())
       val () = put_char_v(cb, 0)
       val off_memo = g1ofg0(bytes_in(cb))
       val has_memo = (o.memo_s >= 0): bool
@@ -3035,7 +3035,7 @@ in
 end
 
 (* Whether argv[1] is fixtures *)
-fn names_fixtures {l:agz}{t:nat | t <= 4096} (bv: !$A.borrow(byte, l, 4096), t: int t): bool = let
+fn names_fixtures {l:agz}{t:nat | t <= 65536} (bv: !$A.borrow(byte, l, 65536), t: int t): bool = let
   val a0 = word_stop(bv, t, 0)
 in
   if a0 + 1 >= t then false
@@ -3047,15 +3047,19 @@ end
 #pub fn fixtures_main (): bool
 
 implement fixtures_main () = let
-  val buf = $A.alloc<byte>(4096)
-  val read = $E.args_read(buf, 4096)
+  val buf = $A.alloc<byte>(65536)
+  val read = $E.args_read(buf, 65536)
   val @(fz, bv) = $A.freeze<byte>(buf)
   val handled = (case+ read of
     | ~$R.none() => false
     | ~$R.some(total) =>
-        if total > 4096 then false
-        else if total >= 4096 then false
-        else if names_fixtures(bv, total) then let val () = fixtures_run(bv, total) in true end
+        if names_fixtures(bv, total) then
+          (* args_read fills the buffer when the line is not shorter, so a full buffer may be a cut line:
+             refused and said (keyword: fixtures-line-limit, bats#659), never run on its first words *)
+          (if total >= 65536 then let
+            val () = prerr! ("error: bats fixtures: the command line is 65536 bytes or longer, the most bats fixtures reads; name fewer --only members\n")
+          in set_exit_code(2); true end
+          else let val () = fixtures_run(bv, total) in true end)
         else false): bool
   val () = $A.drop<byte>(fz, bv)
   val () = $A.free<byte>($A.thaw<byte>(fz))
