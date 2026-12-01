@@ -248,7 +248,6 @@ fn span_range {n:int} (sp: !span(n)): @(spos(n), spos(n)) =
   | SStaload(s, e) => @(s, e) | STargetBegin(s, e, _) => @(s, e)
   | STargetEnd(s, e) => @(s, e) | SUnittestBegin(s, e, _, _) => @(s, e)
   | SUnittestEnd(s, e) => @(s, e) | SLexError(a, _, _, _, _) => @(a, a)
-  | SDeprecated(s, e, _, _) => @(s, e)
 
 (* An unsafe construct outside $UNSAFE at ss: reported, blanked *)
 fn emit_rejected {ls:agz}{ns:pos}
@@ -315,7 +314,7 @@ fn emit_code_span {ls:agz}{ns:pos}
       val () = emit_range_stald_v(src, ss, se, src_max, dats)
       val () = emit_range_stald_v(src, ss, se, src_max, sats)
     in 0 end
-  (* #target lines, block markers, #deprecated: blank *)
+  (* #target lines, block markers: blank *)
   | _ => let
       val @(ss, se) = span_range(sp)
       val () = emit_blanks_v(src, ss, se, src_max, sats)

@@ -268,7 +268,6 @@ fn file_chmod_m {l:agz}{n:pos}{m:nat | m <= n; m <= 524288}
 
 
 
-
 fn is_verbose(): bool
 
 fn is_quiet(): bool
@@ -284,11 +283,6 @@ fn set_quiet(v: bool): void
 fn set_test_mode(v: bool): void
 
 fn set_cold(v: bool): void
-
-
-fn set_deny_deprecated(v: bool): void
-
-fn is_deny_deprecated(): bool
 
 
 
@@ -339,8 +333,6 @@ fn get_exit_code(): int
 
 
 fn get_cap_exit(): int
-
-
 
 
 
@@ -1123,6 +1115,8 @@ fn write_settle {lp:agz}{n:pos}{m:nat | m <= n}
 
 
 fn touch_sats_stamp (): int
+
+
 
 
 
@@ -3366,6 +3360,15 @@ fn remove_output_m {lo:agz}{n:pos}{m:nat | m <= n}
 
 
 
+
+
+
+
+
+
+
+
+
 fn wasm_cc_argv {li:agz}{lo:agz}{ni:pos}{no:pos}{im:nat | im <= ni}{om:nat | om <= no}
   (in_bv: !$A.borrow(byte, li, ni), in_len: int im,
    out_bv: !$A.borrow(byte, lo, no), out_len: int om, pre: bool): $L.listv($P.arg_entry)
@@ -4691,6 +4694,7 @@ fn sats_stamp_save (): whole_file
 
 
 fn sats_stamp_end (saved: whole_file, back: bool): void
+
 
 
 
