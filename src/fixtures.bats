@@ -114,7 +114,7 @@ fn text_has {bv_cap:pos} {l:agz}{sl:nat}{len:nat | len <= bv_cap} (bv: !$A.borro
    the text is within bv[0, len), which is checked, so what is answered
    is a position of it *)
 fn step_text {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{sl:nat}{p:int}
-  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p, s: string sl): [r:int | r < 0 || (p <= r && r <= len)] int r =
+  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p, s: string sl): [r:int | r < 0 || (0 <= p && p <= r && r <= len)] int r =
   if p < 0 then ~1
   else if p + g1u2i(string1_length(s)) <= len then
     (if text_has_from(bv, len, p, s, g1u2i(string1_length(s)), 0) then p + g1u2i(string1_length(s)) else ~1)
@@ -132,7 +132,7 @@ fun digits_end {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len} .
 
 (* p after the digits at p (at least one), else ~1 *)
 fn step_digits {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:int}
-  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p): [r:int | r < 0 || (p < r && r <= len)] int r =
+  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p): [r:int | r < 0 || (0 <= p && p < r && r <= len)] int r =
   if p < 0 then ~1
   else if p >= len then ~1
   else let
@@ -550,34 +550,30 @@ fun dollar_run {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len} .
 
 (* Where a variable number of the package form at p ends, ~1 when there is none *)
 fn package_number_end {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len}
-  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p): [q:int | q < 0 || (p < q && q <= len)] int q = let
-  val raw = (if p >= len then ~1
-    else if text_has(bv, len, p, "S2EVar(") then let
-      val d = step_digits(bv, len, p + 7)
-      val arrow = step_text(bv, len, d, "->")
-    in if arrow >= 0 then arrow else step_text(bv, len, d, ")") end
-    else if peek(bv, p, len) = 36 then let
-      val q = dollar_run(bv, len, p)
-    in
-      if q > p then let
-        val o = step_text(bv, len, q, "(")
-        val m = (if o >= 0 then (if byte_at(bv, len, o) = 45 then o + 1 else o) else ~1): xi
-        val c = step_text(bv, len, step_digits(bv, len, m), ")")
-      in if c >= 0 then c else q end
-      else ~1
-    end
-    else if text_has(bv, len, p, "S2Evar(") || text_has(bv, len, p, "S2Eexi(") then
-      (if p + 7 <= len then
-        (if name_start(byte_at(bv, len, p + 7)) then let
-          val d = step_digits(bv, len, step_text(bv, len, plain_name_end(bv, len, p + 7), "("))
-        in if text_has(bv, len, p, "S2Evar(") then step_text(bv, len, d, "))") else step_text(bv, len, d, ")") end
-        else ~1)
+  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p): [q:int | q < 0 || (p < q && q <= len)] int q =
+  if p >= len then ~1
+  else if text_has(bv, len, p, "S2EVar(") then let
+    val d = step_digits(bv, len, p + 7)
+    val arrow = step_text(bv, len, d, "->")
+  in if arrow >= 0 then arrow else step_text(bv, len, d, ")") end
+  else if peek(bv, p, len) = 36 then let
+    val [run_end:int] q = dollar_run(bv, len, p)
+  in
+    if q > p then let
+      val o = step_text(bv, len, q, "(")
+      val m = (if o >= 0 then (if byte_at(bv, len, o) = 45 then o + 1 else o) else ~1): [m:int | m < 0 || run_end <= m] int m
+      val c = step_text(bv, len, step_digits(bv, len, m), ")")
+    in if c >= 0 then c else q end
+    else ~1
+  end
+  else if text_has(bv, len, p, "S2Evar(") || text_has(bv, len, p, "S2Eexi(") then
+    (if p + 7 <= len then
+      (if name_start(byte_at(bv, len, p + 7)) then let
+        val d = step_digits(bv, len, step_text(bv, len, plain_name_end(bv, len, p + 7), "("))
+      in if text_has(bv, len, p, "S2Evar(") then step_text(bv, len, d, "))") else step_text(bv, len, d, ")") end
       else ~1)
-    else ~1): int
-  val r = g1ofg0(raw)
-in
-  if r > p then (if r <= len then r else ~1) else ~1
-end
+    else ~1)
+  else ~1
 
 (* What stands for the variable number of the package form at p *)
 fn put_package_number {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len}
