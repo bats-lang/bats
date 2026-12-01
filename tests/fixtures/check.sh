@@ -1055,5 +1055,8 @@ rm -rf "$MPS" "$MWS" "$MS"
 # ---- --list-affected (bats-lang/bats#570): its own script
 "$(dirname "$0")/list.sh" "$BATS" "${2:-}" || fail "list.sh"
 
+# ---- a fixture that is a package (bats-lang/bats#543): its own script
+"$(dirname "$0")/package.sh" "$BATS" "${2:-}" || fail "package.sh"
+
 [ -z "${TIMES:-}" ] || cat "$TMP/times"
 echo "ok"
