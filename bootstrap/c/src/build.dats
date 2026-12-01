@@ -71,9 +71,9 @@ in
   | ~whole_ok(ar, piece, m, nbytes) => let
       val @(fz_src, bv_src) = $A.freeze<byte>(piece)
       val xs = lex_spans(bv_src, nbytes, m)
-      val sats = $B.rope_create()
+      val sats = $B.sized_rope_create()
       (* The .dats staloads its own .sats first *)
-      val dats = $B.rope_create()
+      val dats = $B.sized_rope_create()
       var hb : $B.builder_v = $B.create()
       val bn_start = find_basename_start(sats_bv, 0, ss, ~1)
       val bn_end = find_null_bv_from(sats_bv, bn_start, ss)
@@ -84,7 +84,7 @@ in
       val () = bput_v(hb, "staload BATS_SELF = \"./")
       val () = copy_to_builder_v(sats_bv, bn_start, bn_end, ss, hb)
       val () = bput_v(hb, "\"\n")
-      val () = $B.rope_append(dats, hb)
+      val () = $B.sized_rope_append(dats, hb)
       val @(pre_lines, safety_errors) =
         do_emit(bv_src, m, xs, build_target, is_unsafe, sats, dats)
       val () = spans_free(xs)
