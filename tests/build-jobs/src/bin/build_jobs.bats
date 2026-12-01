@@ -601,10 +601,13 @@ fun find_nul {l:agz}{k:nat | k <= 4096}{p:nat | p <= k} .<k - p>.
 
 datavtype given = given_none | given_some of tool
 
-(* The second word of the arguments in buf[0, k), copied: it follows the first NUL; it must be an absolute path *)
-fn tool_of_buf {l:agz}{k:nat | k <= 4096} (buf: !$A.arr(byte, l, 4096), k: int k): given = let
-  val zero = find_nul(buf, k, 0)
-  val start = (if zero < k then zero + 1 else k): [s:nat | s <= k] int s
+(* Where the word after the next NUL from p starts, k when there is none *)
+fn after_nul {l:agz}{k:nat | k <= 4096}{p:nat | p <= k} (buf: !$A.arr(byte, l, 4096), k: int k, p: int p): [s:nat | s <= k] int s = let
+  val zero = find_nul(buf, k, p)
+in (if zero < k then zero + 1 else k) end
+
+(* The word of the arguments in buf[0, k) that starts at start, copied; it must be an absolute path *)
+fn tool_of_buf {l:agz}{k:nat | k <= 4096}{s:nat | s <= k} (buf: !$A.arr(byte, l, 4096), k: int k, start: int s): given = let
   val stop = find_nul(buf, k, start)
   fun copy {l:agz}{la:agz}{n:pos}{s,e:nat | s <= e; e <= 4096}{j:nat | j <= n} .<n - j>.
     (src: !$A.arr(byte, l, 4096), dst: !$A.arr(byte, la, n), s: int s, e: int e, j: int j, n: int n): void =
@@ -626,10 +629,11 @@ in
   else given_none()
 end
 
+(* The bats under test: the second word of the arguments *)
 fn tool_of_args (): given = let
   val buf = $A.alloc<byte>(4096)
   val k = (case+ $E.args_read(buf, 4096) of | ~$R.some(k) => k | ~$R.none() => 0): [k:nat | k <= 4096] int k
-  val result = tool_of_buf(buf, k)
+  val result = tool_of_buf(buf, k, after_nul(buf, k, 0))
   val () = $A.free<byte>(buf)
 in result end
 
@@ -661,6 +665,45 @@ fn case_jobs_wasm (t: !tool): void = let
   val () = overlap_is("wasm_two.log", 2, "--only wasm --jobs 2")
 in (if path_exists(join("wasm_two", "/dist/debug/web.wasm")) then () else die("--only wasm --jobs 2: no dist/debug/web.wasm", "")) end
 
+(* The words of a command for the bats under test, run with the real clang: tool and words *)
+fn plain_bats {sw:nat} (t: !tool, words: string sw): $B.builder_v = let
+  var c : $B.builder_v = $B.create()
+  val () = put(c, "env\n-u\nBATS_CACHE_DIR\n-u\nBATS_SLOTS\n-u\nBATS_LOCK_DIR\n")
+  val () = put_bats(c, t)
+  val () = put(c, words)
+in c end
+
+(* The driver run with the stand-in clang, which fails both compiles; how many compiles of the log ran at once *)
+fn twice_run {sw,sg,sl:nat} (which: string sw, env: string sg, log: string sl, expected: int): void = let
+  var c : $B.builder_v = $B.create()
+  val () = put(c, "env\nPATH=../../dist/debug:")
+  val () = put_env(c, "PATH")
+  val () = put(c, "\nSTANDIN_DIR=../../dist/debug\nCC_WAIT_FOR=2\nCC_FAIL_A=one_dats.c\nCC_FAIL_B=two_dats.c\n")
+  val () = put(c, env)
+  val () = put(c, "./dist/debug/twice\n")
+  val () = put(c, which)
+  val _ = run_split("twice", c, "twice.out", "twice.err")
+in overlap_is(log, expected, which) end
+
+(* jobs-twice: a second submission of one object waits for the first (bats#567): the driver, built with a copy of
+   bats's helpers module and the checkout's lock and locked bats_modules (so no repository is fetched), submits one
+   object twice with --jobs 2 and the two compiles never run at once; two objects do, so the wait is of the object,
+   not of the pool *)
+fn case_jobs_twice (t: !tool): void = let
+  val () = setup(builder_of("rm\n-rf\ntwice"), "rm twice")
+  val () = setup(builder_of("mkdir\n-p\ntwice/src/bin"), "mkdir twice")
+  val () = setup(builder_of("cp\n../../../src/helpers.bats\ntwice/src/helpers.bats"), "copy the helpers module")
+  val () = setup(builder_of("cp\n../../../bats.lock\ntwice/bats.lock"), "copy the lock")
+  val () = setup(builder_of("cp\n-R\n../../../bats_modules\ntwice/bats_modules"), "copy the locked packages")
+  val () = setup(builder_of("cp\n../driver/twice.bats\ntwice/src/bin/twice.bats"), "copy the driver")
+  val () = put_file("twice", "/bats.toml", builder_of("[package]\nname = \"twice\"\nkind = \"bin\"\n\n[dependencies]\n\"argparse\" = \"\"\n\"arith\" = \"\"\n\"array\" = \"\"\n\"builder\" = \"\"\n\"env\" = \"\"\n\"file\" = \"\"\n\"list\" = \"\"\n\"path\" = \"\"\n\"process\" = \"\"\n\"result\" = \"\"\n\"sha256\" = \"\"\n\"str\" = \"\"\n\"toml\" = \"\"\n"))
+  val c = plain_bats(t, "build\n--only\ndebug\n--only\nnative")
+  val status = run_split("twice", c, "twice_build.out", "twice_build.err")
+  val () = (if status = 0 then () else die_file("the driver of jobs-twice did not build", "", "twice_build.out"))
+  val () = twice_run("same", "CC_LOG=../twice_same.log\n", "twice_same.log", 1)
+  val () = has("twice.out", "^stand-in clang: one_dats.c failed$", "same: the compiler's message")
+in twice_run("apart", "CC_LOG=../twice_apart.log\n", "twice_apart.log", 2) end
+
 fn run_all (t: !tool): void = let
   val () = case_jobs_count(t)
   val () = case_jobs_short(t)
@@ -672,7 +715,8 @@ fn run_all (t: !tool): void = let
   val () = case_jobs_failure(t)
   val () = case_jobs_stderr(t)
   val () = case_jobs_noisy(t)
-in case_jobs_wasm(t) end
+  val () = case_jobs_wasm(t)
+in case_jobs_twice(t) end
 
 implement main0 () = let
   val given = tool_of_args()

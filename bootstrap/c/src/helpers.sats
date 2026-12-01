@@ -3854,7 +3854,55 @@ fn jobs_effective (): [j:pos | j <= 256] int j
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn cc_pool_wait {lo:agz}{no:pos}{om:nat | om <= no; om <= 524288}
+  (out_bv: !$A.borrow(byte, lo, no), om: int om): void
+
+
+
+
+
+
+
+
 fn cc_pool_drain (): void
+
+
+
 
 
 
