@@ -37,6 +37,7 @@ staload "pins_check.sats"
 staload "check_push.sats"
 staload "prcheck.sats"
 staload "fixture_shards.sats"
+staload "bootstrap.sats"
 staload "_bats_inputs.sats"
 
 
