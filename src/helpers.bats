@@ -3296,6 +3296,188 @@ fn pre_flags (pre: bool): $L.listv($P.arg_entry) =
        $L.list_vt_cons(mk_arg(bh), $L.list_vt_nil()))) end
   else $L.list_vt_nil()
 
+(* ============================================================
+   CPU features (keyword: cpu-features; .claude/rules/stamp.md)
+   ============================================================ *)
+
+(* Start of the last line of bv[0, i): 0 when it is the only line *)
+fun cpu_last_line {l:agz}{n:pos}{m:nat | m <= n}{i:nat | i <= m} .<i>.
+  (bv: !$A.borrow(byte, l, n), m: int m, i: int i): [s:nat | s <= i] int s =
+  if i <= 0 then 0
+  else if peek(bv, i - 1, m) = 10 then i
+  else cpu_last_line(bv, m, i - 1)
+
+(* bv[0, m) without a newline at its end *)
+fn cpu_trim_newline {l:agz}{n:pos}{m:nat | m <= n}
+  (bv: !$A.borrow(byte, l, n), m: int m): [e:nat | e <= m] int e =
+  if m > 0 then (if peek(bv, m - 1, m) = 10 then m - 1 else m) else 0
+
+(* Which architecture the native C compiler targets: 1 x86_64, 2 aarch64 (macOS writes arm64), 0 any
+   other or not known. The word is the first of the triple on the last line of build/.bats_cc, the
+   listing the stamp makes of the compiler (clang -dumpmachine), so the answer is the one the stamp's
+   cc line digests (cpu-features keyword) *)
+#pub fn cpu_arch_code (): int
+
+implement cpu_arch_code () = let
+  val @(p, plen) = str_into_arr("build/.bats_cc")
+  val @(fz_p, bv_p) = $A.freeze<byte>(p)
+  val whole = read_whole_m(bv_p, plen)
+  val () = $A.drop<byte>(fz_p, bv_p)
+  val () = $A.free<byte>($A.thaw<byte>(fz_p))
+in
+  case+ whole of
+  | ~whole_err(_) => 0
+  | ~whole_ok(ar, piece, size, length) => let
+      val @(fz_t, bv_t) = $A.freeze<byte>(piece)
+      val e = cpu_trim_newline(bv_t, length)
+      val s = cpu_last_line(bv_t, length, e)
+      var x86_c = @[char][7]('x', '8', '6', '_', '6', '4', '-')
+      var a64_c = @[char][8]('a', 'a', 'r', 'c', 'h', '6', '4', '-')
+      var arm_c = @[char][6]('a', 'r', 'm', '6', '4', '-')
+      val code = (if lit_at(bv_t, s, length, x86_c, 7) then 1
+        else if lit_at(bv_t, s, length, a64_c, 8) then 2
+        else if lit_at(bv_t, s, length, arm_c, 6) then 2
+        else 0): int
+      val () = $A.drop<byte>(fz_t, bv_t)
+      val () = whole_free(ar, $A.thaw<byte>(fz_t))
+    in code end
+end
+
+(* The value of the key of the architecture in the table [cpu] of doc, into vb *)
+fn cpu_get {ls:agz}{lv:agz}
+  (doc: !$T.toml_doc, sec: !$A.borrow(byte, ls, 3), code: int, vb: !$A.arr(byte, lv, 256))
+  : $R.option([k:nat | k <= 256] int k) =
+  if code = 1 then let
+    var x86_c = @[char][6]('x', '8', '6', '_', '6', '4')
+    val @(fz_k, bv_k) = $A.freeze<byte>($S.from_char_array(x86_c, 6))
+    val got = $T.get(doc, sec, 3, bv_k, 6, vb, 256)
+    val () = $A.drop<byte>(fz_k, bv_k)
+    val () = $A.free<byte>($A.thaw<byte>(fz_k))
+  in got end
+  else if code = 2 then let
+    var a64_c = @[char][7]('a', 'a', 'r', 'c', 'h', '6', '4')
+    val @(fz_k, bv_k) = $A.freeze<byte>($S.from_char_array(a64_c, 7))
+    val got = $T.get(doc, sec, 3, bv_k, 7, vb, 256)
+    val () = $A.drop<byte>(fz_k, bv_k)
+    val () = $A.free<byte>($A.thaw<byte>(fz_k))
+  in got end
+  else $R.none()
+
+(* The features that [cpu] of the bats.toml at the NUL-terminated path pa names for the architecture
+   (1 x86_64, 2 aarch64), appended to out as written; nothing when the file, the table or the key is
+   not there (cpu-features keyword) *)
+#pub fn cpu_features_put {lp:agz}{n:pos}{m:nat | m <= n; m <= 524288}
+  (pa: $A.arr(byte, lp, n), m: int m, code: int, out: !$B.builder_v >> $B.builder_v): void
+
+implement cpu_features_put (pa, m, code, out) =
+  case+ read_toml(pa, m) of
+  | ~$R.err(f) => toml_failure_free(f)
+  | ~$R.ok(doc) => let
+      var sec_c = @[char][3]('c', 'p', 'u')
+      val @(fz_s, bv_s) = $A.freeze<byte>($S.from_char_array(sec_c, 3))
+      val vb = $A.alloc<byte>(256)
+      val r = cpu_get(doc, bv_s, code, vb)
+      val k = (case+ r of | ~$R.some(x) => x | ~$R.none() => 0): [k:nat | k <= 256] int k
+      val @(fz_v, bv_v) = $A.freeze<byte>(vb)
+      val () = copy_to_builder_v(bv_v, 0, k, 256, out)
+      val () = $A.drop<byte>(fz_v, bv_v)
+      val () = $A.free<byte>($A.thaw<byte>(fz_v))
+      val () = $A.drop<byte>(fz_s, bv_s)
+      val () = $A.free<byte>($A.thaw<byte>(fz_s))
+      val () = $T.toml_free(doc)
+    in end
+
+(* The first index from i that is not a space, at most m *)
+fun cpu_skip_spaces {l:agz}{n:pos}{m:nat | m <= n}{i:nat | i <= m} .<m - i>.
+  (bv: !$A.borrow(byte, l, n), m: int m, i: int i): [s:nat | i <= s; s <= m] int s =
+  if i >= m then m
+  else if peek(bv, i, m) = 32 then cpu_skip_spaces(bv, m, i + 1)
+  else i
+
+(* The first space from i, at most m *)
+fun cpu_token_end {l:agz}{n:pos}{m:nat | m <= n}{i:nat | i <= m} .<m - i>.
+  (bv: !$A.borrow(byte, l, n), m: int m, i: int i): [e:nat | i <= e; e <= m] int e =
+  if i >= m then m
+  else if peek(bv, i, m) = 32 then i
+  else cpu_token_end(bv, m, i + 1)
+
+(* x86: each feature f of bv[i, m), written with spaces between, is the argument -mf *)
+fun cpu_x86_args {l:agz}{n:pos}{m:nat | m <= n}{i:nat | i <= m} .<m - i>.
+  (bv: !$A.borrow(byte, l, n), m: int m, i: int i): $L.listv($P.arg_entry) = let
+  val s = cpu_skip_spaces(bv, m, i)
+in
+  if s >= m then $L.list_vt_nil()
+  else let
+    val e = cpu_token_end(bv, m, s + 1)
+    var b : $B.builder_v = $B.create()
+    val () = bput_v(b, "-m")
+    val () = copy_to_builder_v(bv, s, e, m, b)
+  in $L.list_vt_cons(mk_arg(b), cpu_x86_args(bv, m, e)) end
+end
+
+(* arm64: each feature f of bv[i, m) is +f on the one -march argument *)
+fun cpu_arm_put {l:agz}{n:pos}{m:nat | m <= n}{i:nat | i <= m} .<m - i>.
+  (bv: !$A.borrow(byte, l, n), m: int m, i: int i, out: !$B.builder_v >> $B.builder_v): void = let
+  val s = cpu_skip_spaces(bv, m, i)
+in
+  if s >= m then ()
+  else let
+    val e = cpu_token_end(bv, m, s + 1)
+    val () = put_char_v(out, 43)
+    val () = copy_to_builder_v(bv, s, e, m, out)
+  in cpu_arm_put(bv, m, e, out) end
+end
+
+(* Where the name of the package an object's C belongs to ends in in_bv[19, m): the C of a dependency is
+   at build/bats_modules/<package>/..., the project's own is anywhere else *)
+fun cpu_name_end {l:agz}{n:pos}{m:nat | m <= n}{i:nat | i <= m} .<m - i>.
+  (bv: !$A.borrow(byte, l, n), m: int m, i: int i): [e:nat | i <= e; e <= m] int e =
+  if i >= m then m
+  else if peek(bv, i, m) = 47 then i
+  else cpu_name_end(bv, m, i + 1)
+
+(* The bats.toml of the package the C at in_bv belongs to, NUL-terminated *)
+fn cpu_manifest_of {li:agz}{ni:pos}{im:nat | im <= ni}
+  (in_bv: !$A.borrow(byte, li, ni), in_len: int im): $B.builder_v = let
+  var dep_c = @[char][19]('b', 'u', 'i', 'l', 'd', '/', 'b', 'a', 't', 's', '_', 'm', 'o', 'd', 'u', 'l', 'e', 's', '/')
+  var b : $B.builder_v = $B.create()
+  val () = (if in_len < 19 then () else if lit_at(in_bv, 0, in_len, dep_c, 19) then let
+      val e = cpu_name_end(in_bv, in_len, 19)
+      val () = bput_v(b, "bats_modules/")
+      val () = copy_to_builder_v(in_bv, 19, e, in_len, b)
+      val () = bput_v(b, "/")
+    in end else ())
+  val () = bput_v(b, "bats.toml")
+  val () = put_char_v(b, 0)
+in b end
+
+(* The arguments that name the CPU features the package of the C at in_bv asks for on this target:
+   -mf for each feature on x86_64, -march=armv8-a+f for them on aarch64, none on another target or
+   when the package names none. They are chosen here, at build time, from the target the compiler
+   reports; nothing is asked of the CPU the program runs on (cpu-features keyword) *)
+fn native_cpu_args {li:agz}{ni:pos}{im:nat | im <= ni}
+  (in_bv: !$A.borrow(byte, li, ni), in_len: int im): $L.listv($P.arg_entry) = let
+  val code = cpu_arch_code()
+in
+  if code = 0 then $L.list_vt_nil()
+  else let
+    val @(pa, pl) = $B.into_arr(cpu_manifest_of(in_bv, in_len))
+    var feat : $B.builder_v = $B.create()
+    val () = cpu_features_put(pa, pl, code, feat)
+    val @(fa, fl) = $B.into_arr(feat)
+    val @(fz_f, bv_f) = $A.freeze<byte>(fa)
+    val args = (if code = 1 then cpu_x86_args(bv_f, fl, 0)
+      else if cpu_skip_spaces(bv_f, fl, 0) >= fl then $L.list_vt_nil()
+      else let
+        var b : $B.builder_v = $B.create()
+        val () = bput_v(b, "-march=armv8-a")
+        val () = cpu_arm_put(bv_f, fl, 0, b)
+      in $L.list_vt_cons(mk_arg(b), $L.list_vt_nil()) end): $L.listv($P.arg_entry)
+    val () = $A.drop<byte>(fz_f, bv_f)
+    val () = $A.free<byte>($A.thaw<byte>(fz_f))
+  in args end
+end
+
 fn native_cc_argv {lph:agz}{lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 524288}
   {ni:pos}{im:nat | im <= ni; im <= 524288}
   (ph: !$A.borrow(byte, lph, 12288), phlen: int,
@@ -3343,7 +3525,8 @@ fn native_cc_argv {lph:agz}{lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 524
     | ~$L.list_vt_cons(x, tl) => $L.list_vt_cons(x, append_vt(tl, ys))
 in $L.list_vt_cons(mk_arg(b1), $L.list_vt_cons(mk_arg(b2),
     $L.list_vt_cons(mk_arg(b3), $L.list_vt_cons(mk_arg(b4),
-    $L.list_vt_cons(mk_arg(b5), append_vt(pre_flags(pre), append_vt(opt_args, tail))))))) end
+    $L.list_vt_cons(mk_arg(b5), append_vt(pre_flags(pre), append_vt(opt_args,
+      append_vt(native_cpu_args(in_bv, in_len), tail)))))))) end
 
 #pub fn wasm_cc_argv {li:agz}{lo:agz}{ni:pos}{no:pos}{im:nat | im <= ni}{om:nat | om <= no}
   (in_bv: !$A.borrow(byte, li, ni), in_len: int im,
