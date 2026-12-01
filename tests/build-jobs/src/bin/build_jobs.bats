@@ -661,6 +661,26 @@ fn case_jobs_wasm (t: !tool): void = let
   val () = overlap_is("wasm_two.log", 2, "--only wasm --jobs 2")
 in (if path_exists(join("wasm_two", "/dist/debug/web.wasm")) then () else die("--only wasm --jobs 2: no dist/debug/web.wasm", "")) end
 
+(* The project of six modules, the .dats of m2 and m5 a directory each, so their emits fail at the write (keyword: emit jobs) *)
+fn emit_failing_project {sd:nat} (dir: string sd): void = let
+  val () = project(dir)
+  val () = setup(dir_command("mkdir\n-p\n", dir, "/build/src/m2.dats"), "mkdir m2.dats")
+in setup(dir_command("mkdir\n-p\n", dir, "/build/src/m5.dats"), "mkdir m5.dats") end
+
+(* jobs-emit: a check whose emits run as children (--jobs 3) says the two failed emits, each write's error and
+   its note, in module order, exactly as --jobs 1 does in bats itself, fails with 1, and leaves the same build/ *)
+fn case_jobs_emit (t: !tool): void = let
+  val () = emit_failing_project("emit_one")
+  val s1 = bats_split(t, "emit_one", "", "check\n--jobs\n1", "emit_one.out", "emit_one.err")
+  val () = emit_failing_project("emit_three")
+  val s3 = bats_split(t, "emit_three", "", "check\n--jobs\n3", "emit_three.out", "emit_three.err")
+  val () = (if s1 = 1 && s3 = 1 then () else die_file("a check with two failing emits did not fail with 1", "", "emit_three.out"))
+  val () = text_is("emit_three.out", "warning: preprocess failed for src/m2.bats\nwarning: preprocess failed for src/m5.bats\n", "the notes of --jobs 3, in module order")
+  val () = text_is("emit_three.err", "error: cannot write 'build/src/m2.dats': Is a directory (os error 21)\nerror: cannot write 'build/src/m5.dats': Is a directory (os error 21)\n", "the write errors of --jobs 3, in module order")
+  val () = same_file("emit_one.out", "emit_three.out", "stdout of failing emits, --jobs 1 and 3")
+  val () = same_file("emit_one.err", "emit_three.err", "stderr of failing emits, --jobs 1 and 3")
+in same_tree("emit_one/build", "emit_three/build", "build/ of failing emits, --jobs 1 and 3") end
+
 fn run_all (t: !tool): void = let
   val () = case_jobs_count(t)
   val () = case_jobs_short(t)
@@ -672,6 +692,7 @@ fn run_all (t: !tool): void = let
   val () = case_jobs_failure(t)
   val () = case_jobs_stderr(t)
   val () = case_jobs_noisy(t)
+  val () = case_jobs_emit(t)
 in case_jobs_wasm(t) end
 
 implement main0 () = let
