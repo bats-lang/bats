@@ -32,12 +32,15 @@ staload "with_env.sats"
 staload "fixtures.sats"
 staload "pins.sats"
 staload "affected.sats"
+staload "fetch.sats"
 staload "merge_proof.sats"
 staload "pins_check.sats"
 staload "check_push.sats"
 staload "prcheck.sats"
 staload "fixture_shards.sats"
 staload "_bats_inputs.sats"
+
+
 
 
 
