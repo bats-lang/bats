@@ -4402,16 +4402,16 @@ end
     text_cons(k + 1) of ($A.arr(byte, lb, cap), int n, text_list(k))
 
 (* The chunks of r, oldest first: the last is the builder's own array *)
-#pub fn rope_text(r: $B.rope): [k:nat] text_list(k)
+#pub fn rope_text(r: $B.sized_rope): [k:nat] text_list(k)
 
 implement rope_text(r) = let
-  fun rev {a,b:nat} .<a>. (cs: $B.rope_list(a), acc: text_list(b)): text_list(a + b) =
+  fun rev {a,b:nat} .<a>. (cs: $B.rope_sized_list(a), acc: text_list(b)): text_list(a + b) =
     case+ cs of
-    | ~$B.rope_nil() => acc
-    | ~$B.rope_cons(x, n, tl) => rev(tl, text_cons(x, n, acc))
+    | ~$B.rope_sized_nil() => acc
+    | ~$B.rope_sized_cons(x, n, tl) => rev(tl, text_cons(x, n, acc))
 in
   case+ r of
-  | ~$B.Rope(cs, b) => let
+  | ~$B.SizedRope(cs, b) => let
       val @(last, last_len) = $B.into_arr(b)
     in rev(cs, text_cons(last, last_len, text_nil())) end
 end
@@ -4426,21 +4426,21 @@ implement text_list_free(cs) = let
     | ~text_cons(x, _, tl) => let val () = $A.free<byte>(x) in loop(tl) end
 in loop(cs) end
 
-#pub fn rput(r: !$B.rope, v: int): void
+#pub fn rput(r: !$B.sized_rope, v: int): void
 
-implement rput(r, v) = $B.rope_put(r, $AR.low_byte(v))
+implement rput(r, v) = $B.sized_rope_put(r, $AR.low_byte(v))
 
-#pub fn rbput {sn:nat} (r: !$B.rope, s: string sn): void
+#pub fn rbput {sn:nat} (r: !$B.sized_rope, s: string sn): void
 
-implement rbput(r, s) = $B.rope_bput(r, s)
+implement rbput(r, s) = $B.sized_rope_bput(r, s)
 
 (* v in decimal *)
-#pub fn rput_int(r: !$B.rope, v: int): void
+#pub fn rput_int(r: !$B.sized_rope, v: int): void
 
 implement rput_int(r, v) = let
   var b : $B.builder_v = $B.create()
   val () = put_int_v(b, v)
-in $B.rope_append(r, b) end
+in $B.sized_rope_append(r, b) end
 
 (* Whether a[0, m) and b[0, m) hold the same bytes, from j on *)
 fun same_bytes {la,lb:agz}{na,nb:pos}{m:nat | m <= na; m <= nb}{j:nat | j <= m} .<m - j>.
