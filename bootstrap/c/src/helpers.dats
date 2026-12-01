@@ -2161,12 +2161,56 @@ fn put_line_num (out: !$B.builder_v >> $B.builder_v, has: bool, v: int, off: int
 fn adv_to {i,j:nat | i < j}{k:pos} (i: int i, k: int k, j: int j): [r:int | i < r; r <= j] int r =
   if i + k <= j then i + k else j
 
+(* The end of the quoted text from t[i]: its closing '"', or n at a
+   newline or the end *)
+fun quote_close {lt:agz}{nt:pos}{i,n:nat | i <= n; n <= nt} .<n - i>.
+  (t: !$A.borrow(byte, lt, nt), i: int i, n: int n): [r:nat | i <= r; r <= n] int r =
+  if i >= n then n
+  else let val c = byte2int0($A.read<byte>(t, i)) in
+    if c = 34 then i else if c = 10 then n else quote_close(t, i + 1, n)
+  end
+
+(* The length of the staload bats wrote at t[p] beside the source's text,
+   ` staload _ = "<dir>bats_instances/<name>.dats"`, else 0 (keyword:
+   share-instance offsets) *)
+fn inserted_at {lt:agz}{nt:pos}{p,n:nat | p <= n; n <= nt}
+  (t: !$A.borrow(byte, lt, nt), p: int p, n: int n): int = let
+  var s_c = @[char][14](' ', 's', 't', 'a', 'l', 'o', 'a', 'd', ' ', '_', ' ', '=', ' ', '"')
+  var i_c = @[char][15]('b', 'a', 't', 's', '_', 'i', 'n', 's', 't', 'a', 'n', 'c', 'e', 's', '/')
+  var d_c = @[char][5]('.', 'd', 'a', 't', 's')
+in
+  if p + 14 > n then 0
+  else if ~lit_at(t, p, n, s_c, 14) then 0
+  else let
+    val q = quote_close(t, p + 14, n)
+  in
+    if q >= n then 0
+    else if q < p + 14 + 20 then 0
+    else if ~lit_at(t, q - 5, n, d_c, 5) then 0
+    else if ~has_lit(t, p + 14, q, i_c, 15) then 0
+    else q + 1 - p
+  end
+end
+
+(* acc and the bytes of the staloads bats wrote (inserted_at) on t[i, n)
+   before the line `line`, t[i] on the line cur (keyword: share-instance
+   offsets) *)
+fun inserted_before {lt:agz}{nt:pos}{i,n:nat | i <= n; n <= nt} .<n - i>.
+  (t: !$A.borrow(byte, lt, nt), i: int i, n: int n, cur: int, line: int, acc: int): int =
+  if i >= n then acc
+  else if cur >= line then acc
+  else if byte2int0($A.read<byte>(t, i)) = 10 then inserted_before(t, i + 1, n, cur + 1, line, acc)
+  else inserted_before(t, i + 1, n, cur, line, acc + inserted_at(t, i, n))
+
 (* e[i, j) with .sats and .dats as .bats and build/ and bats_instances/
    dropped (a module's shared implements are line for line with its .bats,
    keyword: share-instance), and, when adj, each line=N as line=N-off (at
-   least 0) *)
-fun remap_line {le:agz}{ne:pos}{i,j:nat | i <= j; j <= ne} .<j - i>.
+   least 0) and each byte offset B(line=N as B less the bytes bats wrote
+   on the lines of the file's text t[0, tk) before N, the offset of the
+   text Rust emitted (keyword: share-instance offsets) *)
+fun remap_line {le:agz}{ne:pos}{i,j:nat | i <= j; j <= ne}{lt:agz}{nt:pos}{tk:nat | tk <= nt} .<j - i>.
   (e: !$A.borrow(byte, le, ne), i: int i, j: int j, adj: bool, off: int,
+   t: !$A.borrow(byte, lt, nt), tk: int tk,
    out: !$B.builder_v >> $B.builder_v): void =
   if i >= j then ()
   else let
@@ -2182,31 +2226,99 @@ fun remap_line {le:agz}{ne:pos}{i,j:nat | i <= j; j <= ne} .<j - i>.
     val shared = (if i + 15 > j then false else lit_at(e, i, j, i_c, 15)): bool
     val lin = (if ~adj then false else if i + 5 > j then false
                else lit_at(e, i, j, l_c, 5)): bool
+    var o_c = @[char][6]('\(', 'l', 'i', 'n', 'e', '=')
+    val c0 = byte2int0($A.read<byte>(e, i))
+    val @(be, bv) = (if ~adj then @(i, 0) else if c0 < 48 then @(i, 0) else if c0 > 57 then @(i, 0)
+      else if i = 0 then @(i, 0) else if byte2int0($A.read<byte>(e, i - 1)) <> 32 then @(i, 0)
+      else num_at(e, i, j, 0)): @([r:nat | i <= r; r <= j] int r, int)
+    val byt = (if be <= i then false else if be + 6 > j then false
+               else lit_at(e, be, j, o_c, 6)): bool
   in
     if ext then let
       val () = bput_v(out, ".bats")
-    in remap_line(e, adv_to(i, 5, j), j, adj, off, out) end
+    in remap_line(e, adv_to(i, 5, j), j, adj, off, t, tk, out) end
     else if bld then let
       val () = bput_v(out, "")
-    in remap_line(e, adv_to(i, 6, j), j, adj, off, out) end
-    else if shared then remap_line(e, adv_to(i, 15, j), j, adj, off, out)
+    in remap_line(e, adv_to(i, 6, j), j, adj, off, t, tk, out) end
+    else if shared then remap_line(e, adv_to(i, 15, j), j, adj, off, t, tk, out)
+    else if byt then let
+      val line = (if be + 6 <= j then let val @(_, l) = num_at(e, be + 6, j, 0) in l end else 0): int
+      val back = bv - inserted_before(t, 0, tk, 1, line, 0)
+      val () = put_int_v(out, (if back > 0 then back else 0))
+    in
+      if be > i then remap_line(e, be, j, adj, off, t, tk, out)
+      else remap_line(e, i + 1, j, adj, off, t, tk, out)
+    end
     else if lin then let
       val () = bput_v(out, "line=")
       val ds = adv_to(i, 5, j)
       val @(ne, v) = num_at(e, ds, j, 0)
       val () = put_line_num(out, ne > ds, v, off)
-    in remap_line(e, ne, j, adj, off, out) end
+    in remap_line(e, ne, j, adj, off, t, tk, out) end
     else let
       val () = put_char_v(out, byte2int0($A.read<byte>(e, i)))
-    in remap_line(e, i + 1, j, adj, off, out) end
+    in remap_line(e, i + 1, j, adj, off, t, tk, out) end
   end
+
+(* The end of the path e[i, r) that a location starts with: the ": "
+   after it, or j *)
+fun path_end {le:agz}{ne:pos}{i,j:nat | i <= j; j <= ne} .<j - i>.
+  (e: !$A.borrow(byte, le, ne), i: int i, j: int j): [r:nat | i <= r; r <= j] int r =
+  if i + 1 >= j then j
+  else if byte2int0($A.read<byte>(e, i)) = 58 && byte2int0($A.read<byte>(e, i + 1)) = 32 then i
+  else path_end(e, i + 1, j)
+
+(* e[i, j) remapped (remap_line) with no file's text: its byte offsets as
+   they are *)
+fn remap_textless {le:agz}{ne:pos}{i,j:nat | i <= j; j <= ne}
+  (e: !$A.borrow(byte, le, ne), i: int i, j: int j, adj: bool, off: int,
+   out: !$B.builder_v >> $B.builder_v): void = let
+  val none = $A.alloc<byte>(1)
+  val @(fz_n, bv_n) = $A.freeze<byte>(none)
+  val () = remap_line(e, i, j, adj, off, bv_n, 0, out)
+  val () = $A.drop<byte>(fz_n, bv_n)
+in $A.free<byte>($A.thaw<byte>(fz_n)) end
+
+(* e[i, j) remapped (remap_line), its byte offsets read against the text
+   of the file at the path e[i, pe), or as they are when it cannot be
+   read (keyword: share-instance offsets) *)
+fn remap_against {le:agz}{ne:pos}{i,pe,j:nat | i < pe; pe <= j; j <= ne}
+  (e: !$A.borrow(byte, le, ne), i: int i, pe: int pe, j: int j, adj: bool, off: int,
+   out: !$B.builder_v >> $B.builder_v): void = let
+  var pb : $B.builder_v = $B.create()
+  val () = copy_to_builder_v(e, i, pe, j, pb)
+  val () = put_char_v(pb, 0)
+  val @(pa, pal) = $B.into_arr(pb)
+  val @(fz_p, bv_p) = $A.freeze<byte>(pa)
+  val () = (case+ read_whole_m(bv_p, pal) of
+    | ~whole_err(_) => remap_textless(e, i, j, adj, off, out)
+    | ~whole_ok(ar, piece, size, n) => let
+        val @(fz_t, bv_t) = $A.freeze<byte>(piece)
+        val () = remap_line(e, i, j, adj, off, bv_t, n, out)
+        val () = $A.drop<byte>(fz_t, bv_t)
+      in whole_free(ar, $A.thaw<byte>(fz_t)) end): void
+  val () = $A.drop<byte>(fz_p, bv_p)
+in $A.free<byte>($A.thaw<byte>(fz_p)) end
+
+(* e[i, j) remapped, its byte offsets read against the text of the file
+   the location names when adj (keyword: share-instance offsets) *)
+fn remap_located {le:agz}{ne:pos}{i,j:nat | i <= j; j <= ne}
+  (e: !$A.borrow(byte, le, ne), i: int i, j: int j, adj: bool, off: int,
+   out: !$B.builder_v >> $B.builder_v): void = let
+  val pe = path_end(e, i, j)
+in
+  if ~adj then remap_textless(e, i, j, adj, off, out)
+  else if pe >= j then remap_textless(e, i, j, adj, off, out)
+  else if pe <= i then remap_textless(e, i, j, adj, off, out)
+  else remap_against(e, i, pe, j, adj, off, out)
+end
 
 (* The line e[i, j): as is when keep, else remapped *)
 fn emit_line {le:agz}{ne:pos}{i,j:nat | i <= j; j <= ne}
   (e: !$A.borrow(byte, le, ne), i: int i, j: int j, keep: bool, adj: bool, off: int,
    out: !$B.builder_v >> $B.builder_v): void =
   if keep then copy_to_builder_v(e, i, j, j, out)
-  else remap_line(e, i, j, adj, off, out)
+  else remap_located(e, i, j, adj, off, out)
 
 (* Rust's remap_errors of patsopt's stderr e[i, n), line by line *)
 fun remap_errors {le:agz}{ne:pos}{i,n:nat | i <= n; n <= ne} .<n - i>.
@@ -2333,7 +2445,7 @@ fn put_location {l:agz}{m:pos}{s:nat}
   val @(text_array, text_len) = $B.into_arr(text)
   val @(fz_text, bv_text) = $A.freeze<byte>(text_array)
   val () = bput_v(out, " --> ")
-  val () = remap_line(bv_text, 0, text_len, true, off, out)
+  val () = remap_located(bv_text, 0, text_len, true, off, out)
   val () = put_char_v(out, 10)
   val () = $A.drop<byte>(fz_text, bv_text)
 in $A.free<byte>($A.thaw<byte>(fz_text)) end
