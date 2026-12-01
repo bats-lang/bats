@@ -629,15 +629,13 @@ in
   else given_none()
 end
 
-(* The bats under test (the second word of the arguments) and the package repository (the third) *)
-fn tools_of_args (): @(given, given) = let
+(* The bats under test: the second word of the arguments *)
+fn tool_of_args (): given = let
   val buf = $A.alloc<byte>(4096)
   val k = (case+ $E.args_read(buf, 4096) of | ~$R.some(k) => k | ~$R.none() => 0): [k:nat | k <= 4096] int k
-  val first = after_nul(buf, k, 0)
-  val bats = tool_of_buf(buf, k, first)
-  val repository = tool_of_buf(buf, k, after_nul(buf, k, first))
+  val result = tool_of_buf(buf, k, after_nul(buf, k, 0))
   val () = $A.free<byte>(buf)
-in @(bats, repository) end
+in result end
 
 
 (* jobs-stderr: a failing compile that writes far more than a pipe holds ends, and its first 65536 bytes are printed, then the note *)
@@ -688,27 +686,25 @@ fn twice_run {sw,sg,sl:nat} (which: string sw, env: string sg, log: string sl, e
 in overlap_is(log, expected, which) end
 
 (* jobs-twice: a second submission of one object waits for the first (bats#567): the driver, built with a copy of
-   bats's helpers module, submits one object twice with --jobs 2 and the two compiles never run at once; two
-   objects do, so the wait is of the object, not of the pool *)
-fn case_jobs_twice (t: !tool, repository: !tool): void = let
+   bats's helpers module and the checkout's lock and locked bats_modules (so no repository is fetched), submits one
+   object twice with --jobs 2 and the two compiles never run at once; two objects do, so the wait is of the object,
+   not of the pool *)
+fn case_jobs_twice (t: !tool): void = let
   val () = setup(builder_of("rm\n-rf\ntwice"), "rm twice")
   val () = setup(builder_of("mkdir\n-p\ntwice/src/bin"), "mkdir twice")
   val () = setup(builder_of("cp\n../../../src/helpers.bats\ntwice/src/helpers.bats"), "copy the helpers module")
   val () = setup(builder_of("cp\n../../../bats.lock\ntwice/bats.lock"), "copy the lock")
+  val () = setup(builder_of("cp\n-R\n../../../bats_modules\ntwice/bats_modules"), "copy the locked packages")
   val () = setup(builder_of("cp\n../driver/twice.bats\ntwice/src/bin/twice.bats"), "copy the driver")
   val () = put_file("twice", "/bats.toml", builder_of("[package]\nname = \"twice\"\nkind = \"bin\"\n\n[dependencies]\n\"argparse\" = \"\"\n\"arith\" = \"\"\n\"array\" = \"\"\n\"builder\" = \"\"\n\"env\" = \"\"\n\"file\" = \"\"\n\"list\" = \"\"\n\"path\" = \"\"\n\"process\" = \"\"\n\"result\" = \"\"\n\"sha256\" = \"\"\n\"str\" = \"\"\n\"toml\" = \"\"\n"))
-  var words : $B.builder_v = $B.create()
-  val () = put(words, "build\n--only\ndebug\n--only\nnative\n--repository\n")
-  val () = put_bats(words, repository)
-  var c : $B.builder_v = plain_bats(t, "")
-  val () = put_builder(c, words)
+  val c = plain_bats(t, "build\n--only\ndebug\n--only\nnative")
   val status = run_split("twice", c, "twice_build.out", "twice_build.err")
   val () = (if status = 0 then () else die_file("the driver of jobs-twice did not build", "", "twice_build.out"))
   val () = twice_run("same", "CC_LOG=../twice_same.log\n", "twice_same.log", 1)
   val () = has("twice.out", "^stand-in clang: one_dats.c failed$", "same: the compiler's message")
 in twice_run("apart", "CC_LOG=../twice_apart.log\n", "twice_apart.log", 2) end
 
-fn run_all (t: !tool, repository: !tool): void = let
+fn run_all (t: !tool): void = let
   val () = case_jobs_count(t)
   val () = case_jobs_short(t)
   val () = case_jobs_cores(t)
@@ -720,34 +716,24 @@ fn run_all (t: !tool, repository: !tool): void = let
   val () = case_jobs_stderr(t)
   val () = case_jobs_noisy(t)
   val () = case_jobs_wasm(t)
-in case_jobs_twice(t, repository) end
-
-fn usage (): void = let
-  val () = println! ("usage: build_jobs <absolute path of the bats under test> <absolute path of the package repository>")
-in exit_void(2) end
-
-fn tool_free (t: tool): void = let
-  val+ ~tool_mk(a, _) = t
-in $A.free<byte>(a) end
+in case_jobs_twice(t) end
 
 implement main0 () = let
-  val @(given, given_repository) = tools_of_args()
+  val given = tool_of_args()
 in
   case+ given of
   | ~given_none() => let
-      val () = (case+ given_repository of ~given_some(r) => tool_free(r) | ~given_none() => ())
-    in usage() end
-  | ~given_some(t) => (case+ given_repository of
-    | ~given_none() => let val () = tool_free(t) in usage() end
-    | ~given_some(r) => let
-        val _ = run_show(builder_of("rm\n-rf\nwork"))
-        val _ = run_show(builder_of("mkdir\nwork"))
-        val inside = chdir_to(builder_of("work"))
-        val () = (if inside then () else exit_void(1))
-        val () = run_all(t, r)
-        val _ = chdir_to(builder_of(".."))
-        val _ = run_show(builder_of("rm\n-rf\nwork"))
-        val () = println! ("build-jobs: ok")
-        val () = tool_free(t)
-      in tool_free(r) end)
+      val () = println! ("usage: build_jobs <absolute path of the bats under test>")
+    in exit_void(2) end
+  | ~given_some(t) => let
+      val _ = run_show(builder_of("rm\n-rf\nwork"))
+      val _ = run_show(builder_of("mkdir\nwork"))
+      val inside = chdir_to(builder_of("work"))
+      val () = (if inside then () else exit_void(1))
+      val () = run_all(t)
+      val _ = chdir_to(builder_of(".."))
+      val _ = run_show(builder_of("rm\n-rf\nwork"))
+      val () = println! ("build-jobs: ok")
+      val+ ~tool_mk(a, _) = t
+    in $A.free<byte>(a) end
 end

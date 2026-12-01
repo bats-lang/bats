@@ -158,7 +158,7 @@ jobs:
 
       - name: Fixture test build-jobs
         working-directory: tests/build-jobs
-        run: dist/debug/build_jobs ${{ github.workspace }}/dist/debug/bats ~/repository
+        run: dist/debug/build_jobs ${{ github.workspace }}/dist/debug/bats
 
       # The digest test is written in bats (bats#502): built, then run on the compiler under test
       - name: Build the proved-sha256 test
