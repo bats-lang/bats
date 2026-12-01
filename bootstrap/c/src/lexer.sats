@@ -112,6 +112,8 @@ datavtype span(n:int) =
   | SUnittestEnd(n) of (spos(n), spos(n))
   | SLexError(n) of (spos(n), lex_error, spos(n), spos(n), bool)
                                                       (* at; what; e1, e2; .run *)
+  | SShareBegin(n) of (spos(n), spos(n))             (* "#pub " before a shared implement (keyword: share-instance) *)
+  | SShareEnd(n) of (spos(n), spos(n))               (* the end of a shared implement *)
 
 
 datavtype spans(n:int, int) =
@@ -119,6 +121,24 @@ datavtype spans(n:int, int) =
   | {k:nat} spans_cons(n, k + 1) of (span(n), spans(n, k))
 
 fun spans_free {n:int}{k:nat} (xs: spans(n, k)): void
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

@@ -1,11 +1,11 @@
-staload "./affected.sats"
+staload "./affected.sats" staload _ = "./bats_instances/affected.dats"
 staload BATS_SELF = "./affected.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* affected -- bats affected <base> <head>: whether a change reaches nothing the heavy jobs of CI build or test (bats-lang/bats#481; keyword: affected rule) *)
 
 #include "share/atspre_staload.hats"
@@ -17,8 +17,8 @@ staload L = "list/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats"
-staload "pins.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "pins.sats" staload _ = "bats_instances/pins.dats"
 
 (* ------------------------------------------------------------------ *)
 (* THE INERT PATHS (keyword: affected rule), the one place that names

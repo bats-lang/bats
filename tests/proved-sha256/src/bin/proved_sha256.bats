@@ -514,24 +514,29 @@ in
     val s3 = copy_to(builder_of("key_project/build/src/lib.dats"), "d1_copy.txt")
     val s4 = copy_to(builder_of("key_project/build/src/lib.sats"), "d2_copy.txt")
     val s5 = copy_to(builder_of("key_project/build/.bats_depgen"), "depgen_copy.txt")
+    (* the module's shared implements, which its .dats staloads (keyword: share-instance) *)
+    val s6 = copy_to(builder_of("key_project/build/src/bats_instances/lib.dats"), "d3_copy.txt")
   in
-    if s1 <> 0 || s2 <> 0 || s3 <> 0 || s4 <> 0 || s5 <> 0 then fail("cache key", "a file of key_project/build is missing")
+    if s1 <> 0 || s2 <> 0 || s3 <> 0 || s4 <> 0 || s5 <> 0 || s6 <> 0 then fail("cache key", "a file of key_project/build is missing")
     else let
       (* the key's text: bats's digest, the toolchain's, patsopt's command, then each file patsopt read *)
       val p1 = awk_to("$1==\"bats\"{print $0}", "stamp_copy.txt", "key_p1.txt", "cache key")
       val q2 = sum_of("tool_copy.txt", "tc.txt", "cache key")
       val p2 = awk_to("{print \"toolchain \" $1}", "tc.txt", "key_p2.txt", "cache key")
       val _ = write_text(builder_of("key_p3.txt"), builder_of("patsopt -IATS build -IATS build/src -IATS build/bats_modules -o build/src/lib_dats.c -d build/src/lib.dats\n"))
+      (* the files patsopt read, in the order of the depgen list (LC_ALL=C sorted) *)
+      val q3 = sum_of("d3_copy.txt", "d3.txt", "cache key")
+      val p3 = awk_to("{print \"build/src/bats_instances/lib.dats \" $1}", "d3.txt", "key_p35.txt", "cache key")
       val q4 = sum_of("d1_copy.txt", "d1.txt", "cache key")
       val p4 = awk_to("{print \"build/src/lib.dats \" $1}", "d1.txt", "key_p4.txt", "cache key")
       val q5 = sum_of("d2_copy.txt", "d2.txt", "cache key")
       val p5 = awk_to("{print \"build/src/lib.sats \" $1}", "d2.txt", "key_p5.txt", "cache key")
-      val _ = write_text(builder_of("deps_want.txt"), builder_of("build/src/lib.dats\nbuild/src/lib.sats\n"))
+      val _ = write_text(builder_of("deps_want.txt"), builder_of("build/src/bats_instances/lib.dats\nbuild/src/lib.dats\nbuild/src/lib.sats\n"))
       val deps = same_file("depgen_copy.txt", "deps_want.txt", "cache key: the files patsopt read")
-      val cat = run_split("", builder_of("cat\nkey_p1.txt\nkey_p2.txt\nkey_p3.txt\nkey_p4.txt\nkey_p5.txt"), "key.txt", "cat.err")
+      val cat = run_split("", builder_of("cat\nkey_p1.txt\nkey_p2.txt\nkey_p3.txt\nkey_p35.txt\nkey_p4.txt\nkey_p5.txt"), "key.txt", "cat.err")
       val q6 = sum_of("key.txt", "key_want.txt", "cache key")
       val found = run_split("", builder_of("find\nkey_cache\n-type\nf\n-name\n*.c\n-exec\nbasename\n{}\n.c\n;"), "key_got.txt", "find.err")
-      val prep = p1 + q2 + p2 + q4 + p4 + q5 + p5 + deps + cat + q6 + found
+      val prep = p1 + q2 + p2 + q3 + p3 + q4 + p4 + q5 + p5 + deps + cat + q6 + found
     in
       if prep <> 0 then fail("cache key", "the key's text could not be made again")
       else same_file("key_got.txt", "key_want.txt", "cache key: the entry's name is not the sha256 of the key's text")

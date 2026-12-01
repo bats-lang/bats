@@ -108,6 +108,8 @@ implement runs_on (targets, wasm) =
   | SUnittestEnd(n) of (spos(n), spos(n))
   | SLexError(n) of (spos(n), lex_error, spos(n), spos(n), bool)
                                                       (* at; what; e1, e2; .run *)
+  | SShareBegin(n) of (spos(n), spos(n))             (* "#pub " before a shared implement (keyword: share-instance) *)
+  | SShareEnd(n) of (spos(n), spos(n))               (* the end of a shared implement *)
 
 (* The spans of a source of n bytes, k of them *)
 #pub datavtype spans(n:int, int) =
@@ -128,7 +130,8 @@ implement spans_free {n}{k} (xs) = let
           | ~SExtcode(_, _, _, _, _) => () | ~STarget(_, _, _) => ()
           | ~SStaload(_, _) => () | ~STargetBegin(_, _, _) => ()
           | ~STargetEnd(_, _) => () | ~SUnittestBegin(_, _, _, _) => ()
-          | ~SUnittestEnd(_, _) => () | ~SLexError(_, _, _, _, _) => ())
+          | ~SUnittestEnd(_, _) => () | ~SLexError(_, _, _, _, _) => ()
+          | ~SShareBegin(_, _) => () | ~SShareEnd(_, _) => ())
       in loop(tl) end
 in loop(xs) end
 
@@ -174,6 +177,12 @@ fn looking_at_pub {l:agz}{n:pos}
   (src: !$A.borrow(byte, l, n), pos: pos_t, max: int n): bool =
   lit_hash_pub(src, pos, max) &&
   is_kw_boundary(src, pos + 4, max)
+
+(* implement at pos, as a word *)
+fn looking_at_implement {l:agz}{n:pos}
+  (src: !$A.borrow(byte, l, n), pos: pos_t, max: int n): bool = let
+  var c = @[char][9]('i', 'm', 'p', 'l', 'e', 'm', 'e', 'n', 't')
+in lit_at(src, pos, max, c, 9) && is_kw_boundary(src, pos + 9, max) end
 
 fn looking_at_use {l:agz}{n:pos}
   (src: !$A.borrow(byte, l, n), pos: pos_t, max: int n): bool =
@@ -1519,6 +1528,17 @@ fun lex_main {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= n} .<n - p>.
     else if $AR.eq_int_int(b0, 37) && $AR.eq_int_int(b1, 123) then let
       val @(np, nc) = lex_extcode(src, src_len, max, spans, pos, count)
     in lex_main(src, src_len, max, spans, np, nc) end
+
+    (* #pub implement: an implement shared with the modules that staload
+       this one, its contents lexed as any code (keyword: share-instance) *)
+    else if looking_at_pub(src, pos, max) &&
+            looking_at_implement(src, skip_ws(src, adv(pos, 4, max), max), max) then let
+      val contents_start = skip_ws(src, adv(pos, 4, max), max)
+      val ep = lex_pub_lines(src, contents_start, src_len, max)
+      val () = put_typed(spans, SShareBegin(pos, contents_start))
+      val inner = lex_main(src, ep, max, spans, contents_start, count + 1)
+      val () = put_typed(spans, SShareEnd(ep, ep))
+    in lex_main(src, src_len, max, spans, ep, inner + 1) end
 
     (* #pub declaration *)
     else if looking_at_pub(src, pos, max) then let

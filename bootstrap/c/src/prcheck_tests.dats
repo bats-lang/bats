@@ -1,10 +1,10 @@
-staload "./prcheck_tests.sats"
+staload "./prcheck_tests.sats" staload _ = "./bats_instances/prcheck_tests.dats"
 staload BATS_SELF = "./prcheck_tests.sats"
 (* prcheck_tests -- the tests of bats prcheck (bats-lang/bats#424; keyword: prcheck tests) *)
 
 #include "share/atspre_staload.hats"
 
-staload "prcheck.sats"
+staload "prcheck.sats" staload _ = "bats_instances/prcheck.dats"
 
 (* ------------------------------------------------------------------ *)
 (* Tests (keyword: prcheck tests): one rejecting fixture for each check and the accepting ones; each runs the checks over a diff, a body
