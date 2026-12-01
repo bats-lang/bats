@@ -971,7 +971,7 @@ in $A.free<byte>(ba) end
    flushed, the file closed, or why not. A write that fails part way
    leaves the file cut short, so the result is the first error and
    nothing is written after it. It is linear: a caller matches it, or
-   hands it to write_settle, which says it, so a failed write is never
+   hands it to write_settled, which says it, so a failed write is never
    dropped and a file cut short is never taken for whole. The file
    package's richer answer (a full, partial, empty or failed write,
    bats-lang/file#60) will refine NotWritten; its present answer is
@@ -1125,7 +1125,9 @@ implement touch_sats_stamp () = let
   var nb : $B.builder_v = $B.create()
   val had = put_file_sha256_m(bv_p, pal, nb)
   val () = (if had then () else bput_v(nb, "1"))
-  val rc = write_settle(bv_p, pal, write_file_from_builder_m(bv_p, pal, nb))
+  val rc = (case+ write_settled(bv_p, pal, write_file_from_builder_m(bv_p, pal, nb)) of
+    | ~Settled() => 0
+    | ~Failed() => ~1): int
   val () = $A.drop<byte>(fz_p, bv_p)
   val () = $A.free<byte>($A.thaw<byte>(fz_p))
 in rc end
@@ -3130,8 +3132,11 @@ fn handle_line {l:agz}{n:pos}{m:nat | m <= n}{k:agz}{c:agz}{nc:pos}{cm:nat | cm 
             val () = put_char_v(ob, 32)
           in copy_to_builder_v(line, ps, m, m, ob) end)
         val () = put_char_v(ob, 10)
-        val w = write_settle(listp, listlen, append_file_from_builder_m(listp, listlen, ob))
-      in if w <> 0 then poke_arr(st, 0, 4, 5) else () end
+      in
+        case+ write_settled(listp, listlen, append_file_from_builder_m(listp, listlen, ob)) of
+        | ~Settled() => ()
+        | ~Failed() => poke_arr(st, 0, 4, 5)
+      end
     end
   end
 
@@ -3230,7 +3235,9 @@ fn run_preprocess {le:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
    in_bv: !$A.borrow(byte, li, ni), in_len: int im): int = let
   val @(la, ll) = $B.into_arr(suffixed_path(out_bv, out_len, ".h"))
   val @(fz_l, bv_l) = $A.freeze<byte>(la)
-  val made = write_settle(bv_l, ll, write_file_from_builder_m(bv_l, ll, $B.create()))
+  val made = (case+ write_settled(bv_l, ll, write_file_from_builder_m(bv_l, ll, $B.create())) of
+    | ~Settled() => true
+    | ~Failed() => false): bool
   val sr = spawn_child(nul | exec_bv, argv, $P.dev_null(), $P.dev_null(), $P.pipe_new())
   val rc = (case+ sr of
     | ~$R.ok(sp) => let
@@ -3271,13 +3278,13 @@ fn run_preprocess {le:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
   val () = $A.drop<byte>(fz_l, bv_l)
   val () = $A.free<byte>($A.thaw<byte>(fz_l))
   val () = (if rc <> 0 then pre_remove(out_bv, out_len) else ())
-in (if made <> 0 then 1 else rc) end
+in (if ~made then 1 else rc) end
 
 (* <C>.pre.c, the file the preprocess reads: one line that includes the C by its name, in the C's
    directory (R1). 0 when it was written. (preprocess keyword) *)
 fn write_wrapper {l:agz}{n:pos}{m:nat | 2 <= m; m <= n; m <= 524288}
   {w:agz}{nw:pos}{wm:nat | wm <= nw; wm <= 524288}
-  (in_bv: !$A.borrow(byte, l, n), in_len: int m, wp: !$A.borrow(byte, w, nw), wl: int wm): int = let
+  (in_bv: !$A.borrow(byte, l, n), in_len: int m, wp: !$A.borrow(byte, w, nw), wl: int wm): bool = let
   fun last_slash {l:agz}{n:pos}{m:nat | m <= n}{i:nat | i <= m}{r:nat | r <= m} .<i>.
     (bv: !$A.borrow(byte, l, n), m: int m, i: int i, r: int r): [q:nat | q <= m] int q =
     if i <= 0 then r
@@ -3289,7 +3296,11 @@ fn write_wrapper {l:agz}{n:pos}{m:nat | 2 <= m; m <= n; m <= 524288}
   val () = copy_to_builder_v(in_bv, base, in_len - 1, in_len - 1, cb)
   val () = bput_v(cb, "\"\n")
   val cbv = cb
-in write_settle(wp, wl, write_file_from_builder_m(wp, wl, cbv)) end
+in
+  case+ write_settled(wp, wl, write_file_from_builder_m(wp, wl, cbv)) of
+  | ~Settled() => true
+  | ~Failed() => false
+end
 
 
 (* s appended to b when on: the preprocess names its output <out>.i (preprocess keyword) *)
@@ -3534,7 +3545,7 @@ in
     val root_ok = (phlen <= 4096 && root_len(ph, 8192) > 0): bool
     val () = (if root_ok then ()
       else say_unusable(in_bv, in_len, "the compiler's resource directory is not known"))
-    val rc = (if wrote <> 0 then wrote else if ~root_ok then 1 else let
+    val rc = (if ~wrote then ~1 else if ~root_ok then 1 else let
         val (nul_exec | exec) = $P.path_of_string_proved("clang")
         val @(fz_exec, bv_exec) = $A.barr_freeze(exec)
         val argv = wasm_cc_argv(bv_w, wl, out_bv, out_len, true)
@@ -3590,7 +3601,7 @@ in
     val root_ok = (phlen <= 4096 && root_len(ph, 4096) > 0): bool
     val () = (if root_ok then ()
       else say_unusable(in_bv, in_len, "the compiler's resource directory is not known"))
-    val rc = (if wrote <> 0 then wrote else if ~root_ok then 1 else let
+    val rc = (if ~wrote then ~1 else if ~root_ok then 1 else let
         val (nul_exec | exec) = $P.path_of_string_proved("clang")
         val @(fz_exec, bv_exec) = $A.barr_freeze(exec)
         val argv = native_cc_argv(ph, phlen, out_bv, out_len, bv_w, wl, rel, true)
@@ -4733,8 +4744,9 @@ fn write_changed_gen {sn:nat | sn < $B.BUILDER_CAP} (stamp: bool, path: string s
       val () = $B.builder_free(again)
     in FileSame() end
     else (if (if stamp then touch_sats_stamp() = 0 else true) then
-      (if write_settle(bv_p, pl, write_file_from_builder_m(bv_p, pl, again)) = 0 then FileWritten()
-        else FileNotWritten())
+      (case+ write_settled(bv_p, pl, write_file_from_builder_m(bv_p, pl, again)) of
+        | ~Settled() => FileWritten()
+        | ~Failed() => FileNotWritten())
       else let
         val () = $B.builder_free(again)
       in FileNotWritten() end)): file_changed
