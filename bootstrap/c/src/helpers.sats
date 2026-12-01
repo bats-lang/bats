@@ -1132,6 +1132,8 @@ fn touch_sats_stamp (): int
 
 
 
+
+
 fn file_has_bytes_m {lp:agz}{lb:agz}{np:pos}{pm:nat | pm <= np; pm <= 524288}{nb:pos}{len:nat | len <= nb; len <= 524288}
   (path_bv: !$A.borrow(byte, lp, np), pm: int pm, bv: !$A.borrow(byte, lb, nb), len: int len): bool
 
@@ -3358,6 +3360,15 @@ fn remove_output_m {lo:agz}{n:pos}{m:nat | m <= n}
 
 
 
+
+
+
+
+
+
+
+
+
 fn wasm_cc_argv {li:agz}{lo:agz}{ni:pos}{no:pos}{im:nat | im <= ni}{om:nat | om <= no}
   (in_bv: !$A.borrow(byte, li, ni), in_len: int im,
    out_bv: !$A.borrow(byte, lo, no), out_len: int om, pre: bool): $L.listv($P.arg_entry)
@@ -4683,6 +4694,7 @@ fn sats_stamp_save (): whole_file
 
 
 fn sats_stamp_end (saved: whole_file, back: bool): void
+
 
 
 
