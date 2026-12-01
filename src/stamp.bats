@@ -393,7 +393,9 @@ fn stamp_write {lph:agz}
   val @(fz_p, bv_p) = $A.freeze<byte>(p)
   val stv = st
   val made = (if ok then
-      (if write_settle(bv_p, p_len, write_file_from_builder_m(bv_p, p_len, stv)) = 0 then StampMade() else StampNotWritten())
+      (case+ write_settled(bv_p, p_len, write_file_from_builder_m(bv_p, p_len, stv)) of
+        | ~Settled() => StampMade()
+        | ~Failed() => StampNotWritten())
     else let val () = $B.builder_free(stv) in StampPartMissing() end): stamp_made
   val () = $A.drop<byte>(fz_p, bv_p)
   val () = $A.free<byte>($A.thaw<byte>(fz_p))
@@ -407,7 +409,7 @@ implement stamp_check (ph, phlen, mark) =
   | StampPartMissing() => let
     val () = set_build_err()
   in prerr! ("error: the stamp of build/ (bats, the toolchain and the C compiler) cannot be made: a part of it could not be read (the C compiler's version or environment, patsopt's shared libraries or the linker; a message above says which)\n") end
-  (* write_settle said why, and failed the build *)
+  (* write_settled said why, and failed the build *)
   | StampNotWritten() => ()
   | StampMade() => let
     var d : $B.builder_v = $B.create()

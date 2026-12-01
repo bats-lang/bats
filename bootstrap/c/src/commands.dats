@@ -195,15 +195,6 @@ fn run_sh {sn:nat | sn < 524288} (cmd: string sn): int = let
   val () = $A.barr_free($A.barr_thaw(fz_e))
 in r end
 
-(* Writes b to the path s *)
-fn write_to {sn:nat | sn < 524288} (s: string sn, b: $B.builder_v): int = let
-  val @(pa, pa_len) = str_into_arr(s)
-  val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-  val r = write_settle(bv_p, pa_len, write_file_from_builder_m(bv_p, pa_len, b))
-  val () = $A.drop<byte>(fz_p, bv_p)
-  val () = $A.free<byte>($A.thaw<byte>(fz_p))
-in r end
-
 (* Changes to the directory s; whether it could *)
 fn chdir_to {sn:nat | sn < 524288} (s: string sn): bool = let
   val @(pa, pa_len) = str_into_arr(s)
@@ -254,15 +245,17 @@ in
 end
 
 (* Writes b to rel in the test runner's directory (build/_bats_test,
-   or build/_bats_test_wasm for wasm) *)
-fn runner_write {sn:nat | sn < 4096} (wasm: bool, rel: string sn, b: $B.builder_v): int = let
+   or build/_bats_test_wasm for wasm); whether it was written whole *)
+fn runner_write {sn:nat | sn < 4096} (wasm: bool, rel: string sn, b: $B.builder_v): bool = let
   var pb : $B.builder_v = $B.create()
   val () = (if wasm then bput_v(pb, "build/_bats_test_wasm/") else bput_v(pb, "build/_bats_test/"))
   val () = bput_v(pb, rel)
   val () = put_char_v(pb, 0)
   val @(pa, pal) = $B.into_arr(pb)
   val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-  val r = write_settle(bv_p, pal, write_file_from_builder_m(bv_p, pal, b))
+  val r = (case+ write_settled(bv_p, pal, write_file_from_builder_m(bv_p, pal, b)) of
+    | ~Settled() => true
+    | ~Failed() => false): bool
   val () = $A.drop<byte>(fz_p, bv_p)
   val () = $A.free<byte>($A.thaw<byte>(fz_p))
 in r end
@@ -313,18 +306,18 @@ fn run_runner {ls:agz}{ns:pos}{sn:nat | sn <= ns}
     else ())
   val () = bput_v(runner, "in if f > 0 then exit_void(1) else () end\n")
   val w2 = runner_write(wasm, "src/bin/_bats_test.bats", runner)
-  val w3 = (if wasm then runner_write(wasm, "_bats_test_harness.mjs", wasm_harness()) else 0): int
+  val w3 = (if wasm then runner_write(wasm, "_bats_test_harness.mjs", wasm_harness()) else true): bool
 in
   if rc <> 0 then let
     val () = prerr! ("error: cannot set up the test runner in build/\n")
   in false end
-  else if w1 <> 0 then let
+  else if ~w1 then let
     val () = prerr! ("error: cannot write the test runner's bats.toml\n")
   in false end
-  else if w2 <> 0 then let
+  else if ~w2 then let
     val () = prerr! ("error: cannot write the test runner\n")
   in false end
-  else if w3 <> 0 then let
+  else if ~w3 then let
     val () = prerr! ("error: cannot write the wasm test harness\n")
   in false end
   else if ~runner_enter(wasm) then let
@@ -584,7 +577,9 @@ in
       val _ = run_mkdir(dir)
       val @(upath, upath_len) = str_into_arr("build/upload/bats.toml")
       val @(fz_op, bv_op) = $A.freeze<byte>(upath)
-      val rc = write_settle(bv_op, upath_len, write_file_from_builder_m(bv_op, upath_len, out))
+      val rc = (case+ write_settled(bv_op, upath_len, write_file_from_builder_m(bv_op, upath_len, out)) of
+        | ~Settled() => 0
+        | ~Failed() => ~1): int
       val () = $A.drop<byte>(fz_op, bv_op)
       val () = $A.free<byte>($A.thaw<byte>(fz_op))
     in rc end
@@ -1229,9 +1224,11 @@ fn init_source_path {ln:agz}{nn:pos}{nm:nat | nm <= nn}
   val () = put_char_v(p, 0)
 in p end
 
-(* Writes b to the NUL-terminated path in p; 0 on success. *)
-fn write_to {lp:agz}{n:pos}{m:nat | m <= n; m <= 524288} (p: !$A.borrow(byte, lp, n), m: int m, b: $B.builder_v): int =
-  write_settle(p, m, write_file_from_builder_m(p, m, b))
+(* Writes b to the NUL-terminated path in p; whether it was written whole. *)
+fn write_to {lp:agz}{n:pos}{m:nat | m <= n; m <= 524288} (p: !$A.borrow(byte, lp, n), m: int m, b: $B.builder_v): bool =
+  case+ write_settled(p, m, write_file_from_builder_m(p, m, b)) of
+  | ~Settled() => true
+  | ~Failed() => false
 
 (* bats init <kind>: as the Rust bats's cmd_init. arg: the kind argument
    in arg[0, alen). *)
@@ -1293,16 +1290,16 @@ implement do_init {la} (arg, alen, claude) =
         val () = bput_v(gi, "build/\ndist/\ndocs/\nbats_modules/\n")
         val r3 = write_to(bv_gp, gp_len, gi)
       in
-        if r1 <> 0 then let
+        if ~r1 then let
           val () = prerr! ("error: cannot write bats.toml")
           val () = prerr_newline()
         in set_build_err() end
-        else if r2 <> 0 then let
+        else if ~r2 then let
           val () = prerr! ("error: cannot write ")
           val () = prerr_seg(bv_sp, 0, splen - 1, splen)
           val () = prerr_newline()
         in set_build_err() end
-        else if r3 <> 0 then let
+        else if ~r3 then let
           val () = prerr! ("error: cannot write .gitignore")
           val () = prerr_newline()
         in set_build_err() end
@@ -1371,16 +1368,16 @@ implement do_add(bv, pkg_start, pkg_len, max) = let
   val () = bput_v(dependency_line, "\"")
   val () = copy_to_builder_v(bv, pkg_start, pkg_start + pkg_len, max, dependency_line)
   val () = bput_v(dependency_line, "\" = \"\"\n")
-  val rc = write_settle(bv_tp, tp_len, append_file_from_builder_m(bv_tp, tp_len, dependency_line))
+  val () = (case+ write_settled(bv_tp, tp_len, append_file_from_builder_m(bv_tp, tp_len, dependency_line)) of
+    | ~Settled() => let
+        val () = print! ("added '")
+        val () = print_borrow(bv, pkg_start, pkg_start + pkg_len, max)
+      in println! ("' to [dependencies]") end
+    (* write_settled said which file and why *)
+    | ~Failed() => ())
   val () = $A.drop<byte>(fz_tp, bv_tp)
-  val () = $A.free<byte>($A.thaw<byte>(fz_tp))
 in
-  if rc = 0 then let
-      val () = print! ("added '")
-      val () = print_borrow(bv, pkg_start, pkg_start + pkg_len, max)
-    in println! ("' to [dependencies]") end
-  (* write_settle said which file and why *)
-  else ()
+  $A.free<byte>($A.thaw<byte>(fz_tp))
 end
 
 (* ============================================================
@@ -1455,16 +1452,16 @@ in
       val built = out
     in
       if removed > 0 then let
-        val rc = write_settle(bv_tp, tp_len, write_file_from_builder_m(bv_tp, tp_len, built))
+        val () = (case+ write_settled(bv_tp, tp_len, write_file_from_builder_m(bv_tp, tp_len, built)) of
+          | ~Settled() => let
+              val () = print! ("removed '")
+              val () = print_borrow(bv, pkg_start, pkg_start + pkg_len, max)
+            in println! ("' from [dependencies]") end
+          (* write_settled said which file and why *)
+          | ~Failed() => ())
         val () = $A.drop<byte>(fz_tp, bv_tp)
-        val () = $A.free<byte>($A.thaw<byte>(fz_tp))
       in
-        if rc = 0 then let
-            val () = print! ("removed '")
-            val () = print_borrow(bv, pkg_start, pkg_start + pkg_len, max)
-          in println! ("' from [dependencies]") end
-        (* write_settle said which file and why *)
-        else ()
+        $A.free<byte>($A.thaw<byte>(fz_tp))
       end
       else let
         val () = $A.drop<byte>(fz_tp, bv_tp)
