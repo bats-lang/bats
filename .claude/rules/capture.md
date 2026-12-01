@@ -20,4 +20,4 @@ Why: bats#440 read git's file list with one 4096-byte read, closed the pipe whil
 
 Research (bats#444 comment): Rust `Command::output` and Python `capture_output` read everything and have no limit case; Go keeps a prefix and suffix of a long stderr and says so in the text; Node `execFile` `maxBuffer` makes it an error but terminates the child; `popen` leaves it to the caller. This form drains like Rust and makes the limit a constructor like Node, without killing the child.
 
-The old `run_cmd_capture` stays one version beside the new form (repository-prototype#381; removal: bats#461).
+The old `run_cmd_capture` is removed (bats#461): no caller was left, in bats or in a dependent (it is bats's own helper, not a published package).
