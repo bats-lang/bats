@@ -2569,6 +2569,180 @@ fun copy_path_deps {n:nat} .<n>. (ds: !pdeps(n)): bool =
     in r end
 
 (* ============================================================
+   Modules of another package's src/ (keyword: source-modules, #668)
+   ============================================================ *)
+
+(* src[i, m) appended to out with each "#target wasm begin" read as
+   "#target native begin", so a module written for wasm is built native *)
+fun native_text {l:agz}{n:pos}{m:nat | m <= n}{i:nat | i <= m} .<m - i>.
+  (src: !$A.borrow(byte, l, n), m: int m, i: int i, out: !$B.builder_v >> $B.builder_v): void =
+  if i >= m then ()
+  else let
+    var w_c = @[char][18]('#', 't', 'a', 'r', 'g', 'e', 't', ' ', 'w', 'a', 's', 'm', ' ', 'b', 'e', 'g', 'i', 'n')
+    val hit = (if i + 18 <= m then lit_at(src, i, m, w_c, 18) else false): bool
+  in
+    if hit then let
+      val () = bput_v(out, "#target native begin")
+    in if i + 18 <= m then native_text(src, m, i + 18, out) else () end
+    else let
+      val () = put_char_v(out, peek(src, i, m))
+    in native_text(src, m, i + 1, out) end
+  end
+
+(* "error: source module '<name>': <what> '<path>/src/<name>.bats'" to stderr *)
+fn source_module_error {lm,lp:agz}{sn:nat}
+  (m: !$A.arr(byte, lm, 256), mk: int, p: !$A.arr(byte, lp, 256), pl: int, what: string sn): void = let
+  var b : $B.builder_v = $B.create()
+  val () = bput_v(b, "error: source module '")
+  val () = put_name(m, mk, b)
+  val () = bput_v(b, "': ")
+  val () = bput_v(b, what)
+  val () = bput_v(b, " '")
+  val () = put_name(p, pl, b)
+  val () = bput_v(b, "/src/")
+  val () = put_name(m, mk, b)
+  val () = bput_v(b, ".bats'\n")
+in prerr_builder(b) end
+
+(* The text t[0, n), as it is or, when native, with its wasm blocks read as native *)
+fn staged_text {lt:agz}{nt:pos}{n:nat | n <= nt}
+  (t: !$A.borrow(byte, lt, nt), n: int n, native: bool): $B.builder_v = let
+  var out : $B.builder_v = $B.create()
+  val () = (if native then native_text(t, n, 0, out) else copy_to_builder_v(t, 0, n, n, out))
+in out end
+
+(* The text t[0, n) written to the path d[0, dm), as it is or, when native,
+   with its wasm blocks read as native; false, writing nothing, when it does
+   not fit a builder (524288 bytes: a full one is a module cut short) *)
+fn write_staged {lt,ld,lm,lp:agz}{nt:pos}{n:nat | n <= nt}{nd:pos}{dm:nat | dm <= nd; dm <= 524288}
+  (t: !$A.borrow(byte, lt, nt), n: int n, native: bool, d: !$A.borrow(byte, ld, nd), dm: int dm,
+   m: !$A.arr(byte, lm, 256), mk: int, p: !$A.arr(byte, lp, 256), pl: int): bool = let
+  val out = staged_text(t, n, native)
+in
+  if $B.length(out) >= 524288 then let
+    val () = $B.builder_free(out)
+    val () = source_module_error(m, mk, p, pl, "more than 524287 bytes in")
+  in false end
+  else (case+ write_settled(d, dm, write_file_from_builder_m(d, dm, out)) of
+        | ~Settled() => true
+        | ~Failed() => false)
+end
+
+(* Writes src/<name>.bats from the src/<name>.bats of the package directory
+   p[0, pl), as it is or, when native, with its wasm blocks read as native;
+   false after reporting an error *)
+fn stage_module {lm,lp:agz}
+  (m: !$A.arr(byte, lm, 256), mk: int, p: !$A.arr(byte, lp, 256), pl: int, native: bool): bool = let
+  var sb : $B.builder_v = $B.create()
+  val () = put_name(p, pl, sb)
+  val () = bput_v(sb, "/src/")
+  val () = put_name(m, mk, sb)
+  val () = bput_v(sb, ".bats")
+  val () = put_char_v(sb, 0)
+  val @(sa, sal) = $B.into_arr(sb)
+  val @(fz_s, bv_s) = $A.freeze<byte>(sa)
+  var db : $B.builder_v = $B.create()
+  val () = bput_v(db, "src/")
+  val () = put_name(m, mk, db)
+  val () = bput_v(db, ".bats")
+  val () = put_char_v(db, 0)
+  val @(da, dal) = $B.into_arr(db)
+  val @(fz_d, bv_d) = $A.freeze<byte>(da)
+  val ok = (case+ read_whole_m(bv_s, sal) of
+    | ~whole_err(_) => let
+        val () = source_module_error(m, mk, p, pl, "cannot read")
+      in false end
+    | ~whole_ok(ar, piece, size, n) => let
+        val @(fz_t, bv_t) = $A.freeze<byte>(piece)
+        val done = write_staged(bv_t, n, native, bv_d, dal, m, mk, p, pl)
+        val () = $A.drop<byte>(fz_t, bv_t)
+        val () = whole_free(ar, $A.thaw<byte>(fz_t))
+      in done end): bool
+  val () = $A.drop<byte>(fz_d, bv_d)
+  val () = $A.free<byte>($A.thaw<byte>(fz_d))
+  val () = $A.drop<byte>(fz_s, bv_s)
+  val () = $A.free<byte>($A.thaw<byte>(fz_s))
+in ok end
+
+(* Stages the module named by na[0, nk) from the package directory
+   pa[0, pl), and frees both; an empty name is none *)
+fn stage_entry {lm,lp:agz}
+  (na: $A.arr(byte, lm, 256), nk: int, pa: $A.arr(byte, lp, 256), pl: int, native: bool): bool = let
+  val ok = (if nk <= 0 then true else stage_module(na, nk, pa, pl, native)): bool
+  val () = $A.free<byte>(pa)
+  val () = $A.free<byte>(na)
+in ok end
+
+(* Stages each module named by the keys keys[off, len) of doc's section
+   sec: the key is the module, its value the package directory *)
+fun stage_keys {lk,lsec:agz}{nb:pos}{off:nat | off <= 65536} .<65536 - off>.
+  (doc: !$T.toml_doc, sec: !$A.borrow(byte, lsec, nb), sl: int nb,
+   keys: !$A.borrow(byte, lk, 65536), off: int off, len: int, native: bool): bool =
+  if off >= len then true
+  else let
+    val z = $S.find_null_bv_at(keys, off, 65536)
+    val kl = z - off
+    fn next (doc: !$T.toml_doc, sec: !$A.borrow(byte, lsec, nb), sl: int nb,
+             keys: !$A.borrow(byte, lk, 65536), native: bool): bool =
+      if z >= 65536 then true else stage_keys(doc, sec, sl, keys, z + 1, len, native)
+  in
+    if kl <= 0 then next(doc, sec, sl, keys, native)
+    else let
+      val ka = $A.alloc<byte>(kl)
+      val () = fill_key(ka, kl, keys, off, 0)
+      val @(fz_k, bv_k) = $A.freeze<byte>(ka)
+      val vb = $A.alloc<byte>(256)
+      val vr = $T.get(doc, sec, sl, bv_k, kl, vb, 256)
+      val () = $A.drop<byte>(fz_k, bv_k)
+      val () = $A.free<byte>($A.thaw<byte>(fz_k))
+      val vl = (case+ vr of | ~$R.some(x) => x | ~$R.none() => 0): pos_t
+      val @(fz_v, bv_v) = $A.freeze<byte>(vb)
+      val pa = $A.alloc<byte>(256)
+      val pl = copy_name(bv_v, 0, vl, 256, pa, 0)
+      val () = $A.drop<byte>(fz_v, bv_v)
+      val () = $A.free<byte>($A.thaw<byte>(fz_v))
+      val na = $A.alloc<byte>(256)
+      val nk = copy_name(keys, off, z, 65536, na, 0)
+      val ok = stage_entry(na, nk, pa, pl, native)
+    in
+      if ok then next(doc, sec, sl, keys, native) else false
+    end
+  end
+
+(* Stages the modules of doc's section sec *)
+fn stage_section {lsec:agz}{nb:pos}
+  (doc: !$T.toml_doc, sec: !$A.borrow(byte, lsec, nb), sl: int nb, native: bool): bool = let
+  val kb = $A.alloc<byte>(65536)
+  val kl = (case+ $T.keys(doc, sec, sl, kb, 65536) of
+    | ~$R.some(x) => x | ~$R.none() => 0): int
+  val @(fz_kb, bv_kb) = $A.freeze<byte>(kb)
+  val ok = stage_keys(doc, sec, sl, bv_kb, 0, kl, native)
+  val () = $A.drop<byte>(fz_kb, bv_kb)
+  val () = $A.free<byte>($A.thaw<byte>(fz_kb))
+in ok end
+
+(* Before build, check, test or lock: src/ gets each module that bats.toml
+   names in [modules] (copied as it is) and in [native-modules] (its wasm
+   blocks read as native), from the src/ of the package directory its
+   value names; false after the first error *)
+fn stage_sources (): bool =
+  case+ read_manifest() of
+  | ~$R.err(f) => let val () = toml_failure_free(f) in true end
+  | ~$R.ok(doc) => let
+      var mod_c = @[char][7]('m', 'o', 'd', 'u', 'l', 'e', 's')
+      val @(fz_m, bv_m) = $A.freeze<byte>($S.from_char_array(mod_c, 7))
+      val ok1 = stage_section(doc, bv_m, 7, false)
+      val () = $A.drop<byte>(fz_m, bv_m)
+      val () = $A.free<byte>($A.thaw<byte>(fz_m))
+      var nat_c = @[char][14]('n', 'a', 't', 'i', 'v', 'e', '-', 'm', 'o', 'd', 'u', 'l', 'e', 's')
+      val @(fz_n, bv_n) = $A.freeze<byte>($S.from_char_array(nat_c, 14))
+      val ok2 = (if ok1 then stage_section(doc, bv_n, 14, true) else false): bool
+      val () = $A.drop<byte>(fz_n, bv_n)
+      val () = $A.free<byte>($A.thaw<byte>(fz_n))
+      val () = $T.toml_free(doc)
+    in ok2 end
+
+(* ============================================================
    Validation before building (Rust: project::preprocess_all and
    preprocess_one, emit::validate, BatsError::display_fancy)
    ============================================================ *)
@@ -4110,15 +4284,8 @@ fn locked_deps {n:nat}{lr:agz}
   val @(cst, cs) = project_cons(err)
 in locked_with(cst, cs, err, ds, repo, rl) end
 
-(* Before build, check or test: with a bats.lock, bats_modules holds
-   exactly the versions it locks (locked_deps); without one, every #use
-   package of src/ that is not a path dependency must be in bats_modules,
-   and the missing ones are fetched from the repository repo[0, rplen),
-   or reported when there is none (Rust: build::resolve_deps). false
-   after an error. *)
-
-
-implement resolve_deps {lr} (repo, rplen) = let
+(* resolve_deps after the source modules are in src/: the dependencies *)
+fn resolve_staged {lr:agz} (repo: !$A.borrow(byte, lr, 4096), rplen: int): bool = let
   val ds = project_pdeps()
   (* Path dependencies are copied first, fresh each time *)
   val copied = copy_path_deps(ds)
@@ -4158,6 +4325,21 @@ in
   end
 end
 
+(* Before build, check or test: src/ gets the modules bats.toml names
+   (stage_sources); with a bats.lock, bats_modules holds
+   exactly the versions it locks (locked_deps); without one, every #use
+   package of src/ that is not a path dependency must be in bats_modules,
+   and the missing ones are fetched from the repository repo[0, rplen),
+   or reported when there is none (Rust: build::resolve_deps). false
+   after an error. *)
+
+
+implement resolve_deps {lr} (repo, rplen) =
+  if ~stage_sources() then let
+    val () = set_build_err()
+  in false end
+  else resolve_staged(repo, rplen)
+
 (* Resolves the #use packages of src/ under the project's constraints
    cs and writes bats.lock, when cst says they were read; otherwise
    reports err, Rust's message about them; consumes err *)
@@ -4196,6 +4378,7 @@ implement do_lock {lr} (dev, dry_run, repo, rplen) =
   if rplen <= 0 then let
     val () = set_build_err()
   in prerr! ("error: 'bats lock' requires --repository <dir>\n") end
+  else if ~stage_sources() then set_build_err()
   else let
     var err : $B.builder_v = $B.create()
     val () = bput_v(err, "error: ")
