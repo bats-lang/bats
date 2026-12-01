@@ -1,5 +1,8 @@
 (* with_env -- bats with-env <env-file> <command> [args...] (bats-lang/bats#277).
 
+   Deprecated (keyword: with-env): callers use python-dotenv's `dotenv -f FILE run -- cmd` (bats-lang/bats#599);
+   this subcommand is removed by bats-lang/bats#600.
+
    A shell that reads no profile gets a machine's bats settings
    (BATS_SLOTS, BATS_LOCK_DIR, BATS_CACHE_DIR, BATS_REPOSITORY, and whatever
    else the machine sets, such as pwa's PWA_TEST_SLOTS) from a file: the
