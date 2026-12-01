@@ -4,6 +4,7 @@ paths:
   - src/built.bats
   - tests/check-push/**
   - scripts/bootstrap-c.sh
+  - src/bootstrap.bats
 ---
 
 # bats check-push: the first-minute checks of a push (bats#575, from quire#973)
@@ -16,7 +17,7 @@ paths:
 
 ## The built commit (keyword: built-commit)
 
-**Why it is not `_bats_facts`.** The compiler's own commit cannot be in `bootstrap/c`: a commit cannot name itself, so the seed would change with every commit and `Verify bootstrap/c matches sources` could never pass. `scripts/bootstrap-c.sh` therefore unsets `BATS_COMMIT`: the seed has `BuiltUnnamed`, the same for every commit, and a compiler made from it is unnamed. `_bats_facts` would also need git to name a commit and, in a shallow clone (CI's), could not count it. Research: no comparable tool embeds a commit that the commit's own build output contains. Go's `-ldflags -X` and Rust's `build.rs` take the commit from the build, as here, and the Linux kernel's `LOCALVERSION` likewise.
+**Why it is not `_bats_facts`.** The compiler's own commit cannot be in `bootstrap/c`: a commit cannot name itself, so the seed would change with every commit and `Verify bootstrap/c matches sources` could never pass. `bats _bootstrap` therefore runs its build with `BATS_COMMIT` empty (as unset): the seed has `BuiltUnnamed`, the same for every commit, and a compiler made from it is unnamed. `_bats_facts` would also need git to name a commit and, in a shallow clone (CI's), could not count it. Research: no comparable tool embeds a commit that the commit's own build output contains. Go's `-ldflags -X` and Rust's `build.rs` take the commit from the build, as here, and the Linux kernel's `LOCALVERSION` likewise.
 
 **Naming the compiler** (what check 2 asks): in a checkout of bats at the pin, `make -C bootstrap/c debug/bats` (the seed, unnamed), then `BATS_COMMIT=<pin> bootstrap/c/debug/bats build --repository <dir>`; `dist/debug/bats` is then built from the pin and knows it. A compiler the setup action builds from the seed is unnamed, so CI does not run this check; the hook does, on the worker's machine.
 

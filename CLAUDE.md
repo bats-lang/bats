@@ -17,7 +17,7 @@ dist/debug/bats build --repository /home/moshez/src/bats-lang/repository-prototy
 
 ## Bootstrap seed
 
-`bootstrap/c/` is the checked-in C output of the compiler (`bats build --to-c`), normalized by `scripts/bootstrap-c.sh` so it is byte-identical on every machine. It is the only thing needed to get a working `bats` from scratch:
+`bootstrap/c/` is the checked-in C output of the compiler (`bats build --to-c`), normalized by `bats _bootstrap <repository> [<out-dir>]` so it is byte-identical on every machine (an internal command: not in `bats --help`; `src/bootstrap.bats`, keyword: bootstrap-seed). It is the only thing needed to get a working `bats` from scratch:
 
 ```bash
 cp -R bootstrap/c /tmp/seed && make -C /tmp/seed debug/bats
@@ -30,7 +30,7 @@ gh run download <run id> --name bootstrap-c-regenerated-<head sha> --dir /tmp/bo
 rm -rf bootstrap/c && cp -R /tmp/bootstrap-c-new bootstrap/c
 ```
 
-`scripts/bootstrap-c.sh dist/debug/bats ../repository-prototype` is the command the artifact is made by.
+`dist/debug/bats _bootstrap ../repository-prototype` is the command the artifact is made by. CI reaches it through `scripts/bootstrap-c.sh`, now one call of `bats _bootstrap`, until the templates of `check.yml` and `relock.yml` call it (bats-lang/repository-prototype#784, #785); the script is then deleted (#665).
 
 CI builds the compiler from `bootstrap/c`, regenerates, and fails if the result differs. It also checks the fixpoint (the compiler built by itself emits the same C). Never edit `bootstrap/c/` by hand.
 
