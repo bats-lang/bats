@@ -1036,6 +1036,8 @@ fn write_wasm_stubs(): int
 
 
 
+
+
 fn check_wasm_binary {l:agz}{n:pos}{m:nat | m <= n; m <= 524288}
   (path: !$A.borrow(byte, l, n), m: int m): target
 
