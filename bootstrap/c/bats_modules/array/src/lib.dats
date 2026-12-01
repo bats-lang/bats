@@ -1,4 +1,4 @@
-staload "./lib.sats"
+staload "./lib.sats" staload _ = "./bats_instances/lib.dats"
 staload BATS_SELF = "./lib.sats"
 (* array -- linear memory safety library for bats *)
 (* Typed arrays with linear ownership -- no raw pointers. *)

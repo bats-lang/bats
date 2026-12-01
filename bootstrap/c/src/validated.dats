@@ -1,11 +1,11 @@
-staload "./validated.sats"
+staload "./validated.sats" staload _ = "./bats_instances/validated.dats"
 staload BATS_SELF = "./validated.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "file/src/lib.dats"
-staload "result/src/lib.dats"
-staload "sha256/src/lib.dats"
-staload "str/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "sha256/src/lib.dats" staload _ = "sha256/src/bats_instances/lib.dats"
+staload "str/src/lib.dats" staload _ = "str/src/bats_instances/lib.dats"
 (* validated -- what validate_project has already judged (bats#296).
 
    Before check, build or test, validate_project lexes every .bats file of
@@ -52,8 +52,8 @@ staload R = "result/src/lib.sats"
 staload SHA = "sha256/src/lib.sats"
 staload S = "str/src/lib.sats"
 
-staload "helpers.sats"
-staload "_bats_inputs.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "_bats_inputs.sats" staload _ = "bats_instances/_bats_inputs.dats"
 
 (* The sha256 of the text, as 64 hex digits *)
 fn key_of (text: $B.builder_v): [l:agz] $A.arr(byte, l, 64) = let

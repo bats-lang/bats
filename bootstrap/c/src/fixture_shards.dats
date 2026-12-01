@@ -1,13 +1,13 @@
-staload "./fixture_shards.sats"
+staload "./fixture_shards.sats" staload _ = "./bats_instances/fixture_shards.dats"
 staload BATS_SELF = "./fixture_shards.sats"
-staload "array/src/lib.dats"
-staload "arith/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "file/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* fixture_shards -- which of the fixture groups (tests/<group>/check.sh) a job of check.yml runs (bats#619, bats#621; keyword: fixture-shards).
    bats fixture-shards plan <pins file> <tests dir> <output file>
      checks the pins file, prints the groups of every shard, fails unless each group is in exactly one shard,

@@ -1,18 +1,18 @@
-staload "./helpers.sats"
+staload "./helpers.sats" staload _ = "./bats_instances/helpers.dats"
 staload BATS_SELF = "./helpers.sats"
-staload "argparse/src/lib.dats"
-staload "array/src/lib.dats"
-staload "arith/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "file/src/lib.dats"
-staload "list/src/lib.dats"
-staload "path/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
-staload "str/src/lib.dats"
-staload "sha256/src/lib.dats"
-staload "toml/src/lib.dats"
+staload "argparse/src/lib.dats" staload _ = "argparse/src/bats_instances/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "path/src/lib.dats" staload _ = "path/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "str/src/lib.dats" staload _ = "str/src/bats_instances/lib.dats"
+staload "sha256/src/lib.dats" staload _ = "sha256/src/bats_instances/lib.dats"
+staload "toml/src/lib.dats" staload _ = "toml/src/bats_instances/lib.dats"
 (* helpers -- shared utilities for the bats compiler *)
 
 #include "share/atspre_staload.hats"
@@ -2161,8 +2161,10 @@ fn put_line_num (out: !$B.builder_v >> $B.builder_v, has: bool, v: int, off: int
 fn adv_to {i,j:nat | i < j}{k:pos} (i: int i, k: int k, j: int j): [r:int | i < r; r <= j] int r =
   if i + k <= j then i + k else j
 
-(* e[i, j) with .sats and .dats as .bats and build/ dropped, and, when
-   adj, each line=N as line=N-off (at least 0) *)
+(* e[i, j) with .sats and .dats as .bats and build/ and bats_instances/
+   dropped (a module's shared implements are line for line with its .bats,
+   keyword: share-instance), and, when adj, each line=N as line=N-off (at
+   least 0) *)
 fun remap_line {le:agz}{ne:pos}{i,j:nat | i <= j; j <= ne} .<j - i>.
   (e: !$A.borrow(byte, le, ne), i: int i, j: int j, adj: bool, off: int,
    out: !$B.builder_v >> $B.builder_v): void =
@@ -2172,10 +2174,12 @@ fun remap_line {le:agz}{ne:pos}{i,j:nat | i <= j; j <= ne} .<j - i>.
     var d_c = @[char][5]('.', 'd', 'a', 't', 's')
     var b_c = @[char][6]('b', 'u', 'i', 'l', 'd', '/')
     var l_c = @[char][5]('l', 'i', 'n', 'e', '=')
+    var i_c = @[char][15]('b', 'a', 't', 's', '_', 'i', 'n', 's', 't', 'a', 'n', 'c', 'e', 's', '/')
     val ext = (if i + 5 > j then false
                else if lit_at(e, i, j, s_c, 5) then true
                else lit_at(e, i, j, d_c, 5)): bool
     val bld = (if i + 6 > j then false else lit_at(e, i, j, b_c, 6)): bool
+    val shared = (if i + 15 > j then false else lit_at(e, i, j, i_c, 15)): bool
     val lin = (if ~adj then false else if i + 5 > j then false
                else lit_at(e, i, j, l_c, 5)): bool
   in
@@ -2185,6 +2189,7 @@ fun remap_line {le:agz}{ne:pos}{i,j:nat | i <= j; j <= ne} .<j - i>.
     else if bld then let
       val () = bput_v(out, "")
     in remap_line(e, adv_to(i, 6, j), j, adj, off, out) end
+    else if shared then remap_line(e, adv_to(i, 15, j), j, adj, off, out)
     else if lin then let
       val () = bput_v(out, "line=")
       val ds = adv_to(i, 5, j)
@@ -2212,8 +2217,10 @@ fun remap_errors {le:agz}{ne:pos}{i,n:nat | i <= n; n <= ne} .<n - i>.
     val j = line_end_at(e, i, n)
     var t_c = @[char][11]('_', 'b', 'a', 't', 's', '_', 'e', 'n', 't', 'r', 'y')
     var d_c = @[char][5]('.', 'd', 'a', 't', 's')
+    var i_c = @[char][15]('b', 'a', 't', 's', '_', 'i', 'n', 's', 't', 'a', 'n', 'c', 'e', 's', '/')
     val keep = has_lit(e, i, j, t_c, 11)
-    val adj = has_lit(e, i, j, d_c, 5)
+    (* a module's shared implements have no prelude lines (keyword: share-instance) *)
+    val adj = has_lit(e, i, j, d_c, 5) && ~has_lit(e, i, j, i_c, 15)
     val () = emit_line(e, i, j, keep, adj, off, out)
     val () = put_char_v(out, 10)
   in if j >= n then () else remap_errors(e, j + 1, n, off, out) end
@@ -4761,6 +4768,27 @@ implement dats_when (sats_ok, path, b) =
   in end
   else $B.builder_free(b)
 
+(* The shared implements of a module bats writes itself, at path under
+   build/src/bats_instances: none, but there to staload (keyword:
+   share-instance); written when its .sats is in place (sats_ok) *)
+
+
+implement instances_none (sats_ok, path) =
+  if ~sats_ok then ()
+  else let
+    var db : $B.builder_v = $B.create()
+    val () = bput_v(db, "build/src/bats_instances")
+    val () = put_char_v(db, 0)
+    val @(da, dl) = $B.into_arr(db)
+    val @(fz_d, bv_d) = $A.freeze<byte>(da)
+    val () = $R.discard<int><$F.io_error>(file_mkdir_m(bv_d, dl, 493))
+    val () = $A.drop<byte>(fz_d, bv_d)
+    val () = $A.free<byte>($A.thaw<byte>(fz_d))
+    var b : $B.builder_v = $B.create()
+    val () = bput_v(b, "(* written by bats: no shared implements *)\n")
+    val _ = write_changed(path, b)
+  in end
+
 
 (* ============================================================
    A .sats that only moved: its declarations the same, at other lines
@@ -4899,13 +4927,25 @@ implement sats_moved (before, path, pm) =
    .sats's "size" is the length of that text, so it is still a negative
    only: a different length is a different interface. *)
 
-(* Whether the NUL-terminated path ends in ".sats" *)
+(* Whether the NUL-terminated path ends in ".sats", or is a module's
+   shared implements (bats_instances/<name>.dats), which are line for
+   line with its .bats and so move as its .sats does (keyword:
+   share-instance) *)
 fn is_sats_path {lp:agz}{n:pos}{m:nat | m <= n} (p: !$A.borrow(byte, lp, n), m: int m): bool = let
   val z = find_null_bv_from(p, 0, m)
+  val sats = (z >= 5 && peek(p, z - 5, m) = 46 && peek(p, z - 4, m) = 115
+    && peek(p, z - 3, m) = 97 && peek(p, z - 2, m) = 116
+    && peek(p, z - 1, m) = 115): bool
+  val dats = (z >= 5 && peek(p, z - 5, m) = 46 && peek(p, z - 4, m) = 100
+    && peek(p, z - 3, m) = 97 && peek(p, z - 2, m) = 116
+    && peek(p, z - 1, m) = 115): bool
+  val bs = find_basename_start(p, 0, m, ~1)
+  var c = @[char][15]('b', 'a', 't', 's', '_', 'i', 'n', 's', 't', 'a', 'n', 'c', 'e', 's', '/')
 in
-  z >= 5 && peek(p, z - 5, m) = 46 && peek(p, z - 4, m) = 115
-  && peek(p, z - 3, m) = 97 && peek(p, z - 2, m) = 116
-  && peek(p, z - 1, m) = 115
+  if sats then true
+  else if ~dats then false
+  else if bs < 15 then false
+  else lit_at(p, bs - 15, m, c, 15)
 end
 
 (* src[i, k) written to dst from j without the line feeds that follow a

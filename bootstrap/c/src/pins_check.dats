@@ -1,11 +1,11 @@
-staload "./pins_check.sats"
+staload "./pins_check.sats" staload _ = "./bats_instances/pins_check.dats"
 staload BATS_SELF = "./pins_check.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* pins_check -- bats pins-check <base> <head>: what the review of a pure pin or relock pull request verifies, as a command (bats-lang/bats#427; keyword: pins-check) *)
 
 #include "share/atspre_staload.hats"
@@ -17,10 +17,10 @@ staload L = "list/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats"
-staload "pins.sats"
-staload "merge_proof.sats"
-staload "check_push.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "pins.sats" staload _ = "bats_instances/pins.dats"
+staload "merge_proof.sats" staload _ = "bats_instances/merge_proof.dats"
+staload "check_push.sats" staload _ = "bats_instances/check_push.dats"
 
 (* ------------------------------------------------------------------ *)
 (* The command line, kept as spans of the command (keyword: pins-check). ~1 for a start is "not given". *)

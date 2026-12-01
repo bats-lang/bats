@@ -1,12 +1,12 @@
-staload "./stamp.sats"
+staload "./stamp.sats" staload _ = "./bats_instances/stamp.dats"
 staload BATS_SELF = "./stamp.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
-staload "sha256/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "sha256/src/lib.dats" staload _ = "sha256/src/bats_instances/lib.dats"
 (* stamp -- who made build/, and whether this bats may trust it
    (bats-lang/bats#267).
 
@@ -75,9 +75,9 @@ staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 staload SHA = "sha256/src/lib.sats"
 
-staload "helpers.sats"
-staload "cache.sats"
-staload "_bats_inputs.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "cache.sats" staload _ = "bats_instances/cache.dats"
+staload "_bats_inputs.sats" staload _ = "bats_instances/_bats_inputs.dats"
 
 (* The flag templates, one line each, written out here and not read off
    the argument lists in helpers.bats (native_cc_argv, wasm_cc_argv, patsopt_only) and

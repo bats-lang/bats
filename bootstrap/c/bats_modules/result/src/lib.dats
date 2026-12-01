@@ -1,4 +1,4 @@
-staload "./lib.sats"
+staload "./lib.sats" staload _ = "./bats_instances/lib.dats"
 staload BATS_SELF = "./lib.sats"
 (* result -- linear result and option types *)
 (* Must pattern-match to consume. Errors cannot be ignored. *)
