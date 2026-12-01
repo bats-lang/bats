@@ -1483,11 +1483,13 @@ fn say (m: $B.builder_v): void =
 (* The step of fetch that failed *)
 datatype fetch_step = StepMake | StepUnpack | StepStamp
 
-(* Writes the stamp s to path when go, else drops it; 0 when written *)
+(* Writes the stamp s to path when go, else drops it; whether it was written *)
 fn write_stamp {lp:agz}{n:pos}{m:nat | m <= n; m <= 524288}
-  (go: bool, path: !$A.borrow(byte, lp, n), m: int m, s: $B.builder_v): int =
-  if go then write_settle(path, m, write_file_from_builder_m(path, m, s))
-  else let val () = $B.builder_free(s) in ~1 end
+  (go: bool, path: !$A.borrow(byte, lp, n), m: int m, s: $B.builder_v): bool =
+  if go then (case+ write_settled(path, m, write_file_from_builder_m(path, m, s)) of
+    | ~Settled() => true
+    | ~Failed() => false)
+  else let val () = $B.builder_free(s) in false end
 
 (* Says that fetch failed at step, for the package a[0, k) *)
 fn fetch_failed {la:agz} (a: !$A.arr(byte, la, 256), k: nlen, step: fetch_step): void = let
@@ -1560,7 +1562,7 @@ fn fetch {lc,la:agz}{nc:pos}{ac:nat | ac <= nc; ac <= 524288}
   val () = $A.drop<byte>(fz_s, bv_s)
   val () = $A.free<byte>($A.thaw<byte>(fz_s))
 in
-  if written = 0 then let
+  if written then let
     var msg : $B.builder_v = $B.create()
     val () = bput_v(msg, "fetched ")
     val () = put_name(a, k, msg)
@@ -2050,11 +2052,13 @@ fn finish_lock (st: int, n: int, lock: $B.builder_v, dry: bool): void =
     val @(lp, lp_len) = str_into_arr("bats.lock")
     val @(fz_lp, bv_lp) = $A.freeze<byte>(lp)
     (* said, and the build failed, if bats.lock cannot be written *)
-    val written = write_settle(bv_lp, lp_len, write_file_from_builder_m(bv_lp, lp_len, lock))
+    val written = (case+ write_settled(bv_lp, lp_len, write_file_from_builder_m(bv_lp, lp_len, lock)) of
+      | ~Settled() => true
+      | ~Failed() => false): bool
     val () = $A.drop<byte>(fz_lp, bv_lp)
     val () = $A.free<byte>($A.thaw<byte>(fz_lp))
   in
-    if written <> 0 then ()
+    if ~written then ()
     else if is_quiet() then ()
     else if n = 0 then prerr! ("wrote bats.lock (no dependencies)\n")
     else prerr! ("wrote bats.lock (", n, " dependencies)\n")

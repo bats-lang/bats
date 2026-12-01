@@ -319,10 +319,12 @@ fn relative_c {lr,lo:agz}{nr,no:pos}{rm:nat | rm <= nr; rm <= 524288}{om:nat | o
                 val r = put_c(bv_c, n, m, bv_p, pl, pl - 6, bv_m, ml, ml - 10, pl, ml, bw)
               in writer_close(bw, r) end
             | ~$R.err(e) => NotWritten(e)): write_result
-          val said = write_settle(bv_n, nl, written)
+          val said = (case+ write_settled(bv_n, nl, written) of
+            | ~Settled() => CPlaced()
+            | ~Failed() => CNotWritten()): c_placed
           val () = $A.drop<byte>(fz_c, bv_c)
           val () = whole_free(ar, $A.thaw<byte>(fz_c))
-        in (if said = 0 then CPlaced() else CNotWritten()) end)): c_placed
+        in said end)): c_placed
   (* the rewritten C into place, else patsopt's as it is; after a failed
      write neither, and what was written is removed *)
   val placed = (case+ rewrite of
@@ -498,9 +500,7 @@ in (if rc = 0 then 0 else if rc = 124 then 124 else if rc = 125 then 125 else 1)
 
 (* The key of patsopt's run on in into out, as 64 hex digits appended to
    hex; false when one of its parts cannot be had, and then the run is
-   not cached. The lookup of every module of a pass reads the pass's one
-   graph of --depgen's answers (build/.bats_graph, shared-cache, bats#681),
-   so patsopt --depgen runs once for the batch, not once for each module *)
+   not cached *)
 fn module_key {lph,lo,li:agz}{no,ni:pos}{om:nat | om <= no; om <= 524288}{im:nat | im <= ni; im <= 524288}
   (ph: !$A.borrow(byte, lph, 12288), phlen: int,
    out_bv: !$A.borrow(byte, lo, no), out_len: int om,
@@ -516,7 +516,7 @@ fn module_key {lph,lo,li:agz}{no,ni:pos}{om:nat | om <= no; om <= 524288}{im:nat
   val () = bput_v(key, " -d ")
   val () = copy_to_builder_v(in_bv, 0, in_len - 1, in_len, key)
   val () = put_char_v(key, 10)
-  val lrc = (if tool then list_inputs(ph, phlen, in_bv, in_len, true) else 1): int
+  val lrc = (if tool then list_inputs(ph, phlen, in_bv, in_len, false) else 1): int
   val () = (if lrc = 124 then cap_stopped(true, in_bv, in_len)
     else if lrc = 125 then cap_stopped(false, in_bv, in_len) else ())
   val listed = (lrc = 0): bool
@@ -830,7 +830,9 @@ implement closure_key_write(list_bv, list_len, out_bv, out_len) =
         val hashed = (if named && nl = 64 then list_key_text(bv_na, nl, bv_c, n, m, b) else false): bool
         val fits = ($B.length(b) < 524288): bool
         val bf = b
-        val wrote = (if hashed && fits then (write_settle(out_bv, out_len, write_file_from_builder_m(out_bv, out_len, bf)) = 0)
+        val wrote = (if hashed && fits then (case+ write_settled(out_bv, out_len, write_file_from_builder_m(out_bv, out_len, bf)) of
+            | ~Settled() => true
+            | ~Failed() => false)
           else let val () = $B.builder_free(bf) in false end): bool
         val () = $A.drop<byte>(fz_na, bv_na)
         val () = $A.free<byte>($A.thaw<byte>(fz_na))
@@ -900,10 +902,12 @@ fn memo_record {lph,ln,lo,li:agz}{nn:pos}{nl:nat | nl <= nn}{no,ni:pos}{om:nat |
               val () = copy_to_builder_v(bv_b, 0, bl, bl, content)
               (* said, and the build fails, if the key cannot be written;
                  a key cut short is never moved to its place *)
-              val wrote = write_settle(bv_t, tl, write_file_from_builder_m(bv_t, tl, content))
+              val wrote = (case+ write_settled(bv_t, tl, write_file_from_builder_m(bv_t, tl, content)) of
+                | ~Settled() => true
+                | ~Failed() => false): bool
               val @(ka, kl) = $B.into_arr(path_with_m(out_bv, out_len, ".key"))
               val @(fz_k, bv_k) = $A.freeze<byte>(ka)
-              val _ = (if wrote = 0 then sh_script("mv -f \"$1\" \"$2\"",
+              val _ = (if wrote then sh_script("mv -f \"$1\" \"$2\"",
                   $L.list_vt_cons(path_arg_m(bv_t, tl), $L.list_vt_cons(path_arg_m(bv_k, kl), $L.list_vt_nil())))
                 else 0): int
               val () = $A.drop<byte>(fz_k, bv_k)

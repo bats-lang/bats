@@ -50,9 +50,11 @@ fn preprocess_changed {l1,l2,l3,ls:agz}{nsa:pos}{msa:nat | msa <= nsa; msa <= 52
   (* the .src first emptied, before anything of the module is written: a
      .src that still holds the old hash, beside a .dats or .sats cut short
      by a write that failed, would make them fresh (bats-lang/bats#359) *)
-  val emptied = write_settle(bv_sa, sl, write_file_from_builder_m(bv_sa, sl, $B.create()))
+  val emptied = (case+ write_settled(bv_sa, sl, write_file_from_builder_m(bv_sa, sl, $B.create())) of
+    | ~Settled() => true
+    | ~Failed() => false): bool
 in
-  if emptied <> 0 then let
+  if ~emptied then let
     val () = $B.builder_free(hs)
   in ~1 end
   else case+ read_whole_m(src_bv, sm) of
@@ -85,7 +87,7 @@ in
          before its #pub ones, as a static test's snippet is, changes no
          module that staloads it, so only this module is checked again. *)
       val [ks:int] sc = rope_text(sats)
-      val r1 = (if file_has_rope(sats_bv, ss, sc) then 0
+      val r1 = (if file_has_rope(sats_bv, ss, sc) then true
         else let
           val before = (if is_test_mode() then read_whole_m(sats_bv, ss)
                         else whole_err($F.NotFound())): whole_file
@@ -94,21 +96,25 @@ in
           val saved = (if is_test_mode() then sats_stamp_save()
                        else whole_err($F.NotFound())): whole_file
           val stamped = touch_sats_stamp()
-          val r = (if stamped = 0 then write_settle(sats_bv, ss, write_file_from_rope(sats_bv, ss, sc))
-            else ~1): int
-          val moved = (if r = 0 then sats_moved(before, sats_bv, ss)
+          val r = (if stamped = 0 then (case+ write_settled(sats_bv, ss, write_file_from_rope(sats_bv, ss, sc)) of
+              | ~Settled() => true
+              | ~Failed() => false)
+            else false): bool
+          val moved = (if r then sats_moved(before, sats_bv, ss)
             else let
               val () = (case+ before of
                 | ~whole_ok(ar, p, _, _) => whole_free(ar, p)
                 | ~whole_err(_) => ())
             in false end): bool
           val () = sats_stamp_end(saved, moved)
-        in r end): int
+        in r end): bool
       val () = text_list_free(sc)
       val [kd:int] dc = rope_text(dats)
       (* a write that failed stops the module: nothing more of it is written *)
-      val r2 = (if r1 = 0 then write_settle(dats_bv, sd, write_file_from_rope(dats_bv, sd, dc))
-        else ~1): int
+      val r2 = (if r1 then (case+ write_settled(dats_bv, sd, write_file_from_rope(dats_bv, sd, dc)) of
+          | ~Settled() => true
+          | ~Failed() => false)
+        else false): bool
       val () = text_list_free(dc)
       (* <dats>.pre: its prelude line count, for mapping patsopt's line
          numbers back to the .bats (Rust: DatsFile.prelude_offset) *)
@@ -122,16 +128,20 @@ in
       var nb : $B.builder_v = $B.create()
       val () = put_int_v(nb, pre_lines)
       val nbv = nb
-      val r3 = (if r1 = 0 && r2 = 0 then write_settle(bv_pa, pa_len, write_file_from_builder_m(bv_pa, pa_len, nbv))
-        else let val () = $B.builder_free(nbv) in ~1 end): int
+      val r3 = (if r1 && r2 then (case+ write_settled(bv_pa, pa_len, write_file_from_builder_m(bv_pa, pa_len, nbv)) of
+          | ~Settled() => true
+          | ~Failed() => false)
+        else let val () = $B.builder_free(nbv) in false end): bool
       val () = $A.drop<byte>(fz_pa, bv_pa)
       val () = $A.free<byte>($A.thaw<byte>(fz_pa))
       val rc0 = (if safety_errors > 0 then safety_errors
-        else if r1 = 0 then (if r2 = 0 then (if r3 = 0 then 0 else ~1) else ~1) else ~1): int
+        else if r1 && r2 && r3 then 0 else ~1): int
       (* <dats>.src: the source's hash when the emission succeeded, else
          it stays empty (above), so that a failed emission is never fresh;
          a hash that cannot be written whole is a failure too *)
-      val rc = (if rc0 = 0 then write_settle(bv_sa, sl, write_file_from_builder_m(bv_sa, sl, hs))
+      val rc = (if rc0 = 0 then (case+ write_settled(bv_sa, sl, write_file_from_builder_m(bv_sa, sl, hs)) of
+          | ~Settled() => 0
+          | ~Failed() => ~1)
         else let
           val () = $B.builder_free(hs)
         in rc0 end): int
@@ -553,7 +563,9 @@ implement write_native_runtime_h (dir, dlen) = let
   val () = put_char_v(pb, 0)
   val @(pa, pa_len) = $B.into_arr(pb)
   val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-  val rc = write_settle(bv_p, pa_len, write_file_from_builder_m(bv_p, pa_len, b))
+  val rc = (case+ write_settled(bv_p, pa_len, write_file_from_builder_m(bv_p, pa_len, b)) of
+    | ~Settled() => 0
+    | ~Failed() => ~1): int
   val () = $A.drop<byte>(fz_p, bv_p)
   val () = $A.free<byte>($A.thaw<byte>(fz_p))
   (* the stubs *)
@@ -571,7 +583,9 @@ implement write_native_runtime_h (dir, dlen) = let
     val () = put_char_v(sp, 0)
     val @(spa, spa_len) = $B.into_arr(sp)
     val @(fz_s, bv_s) = $A.freeze<byte>(spa)
-    val rc = write_settle(bv_s, spa_len, write_file_from_builder_m(bv_s, spa_len, sb))
+    val rc = (case+ write_settled(bv_s, spa_len, write_file_from_builder_m(bv_s, spa_len, sb)) of
+      | ~Settled() => 0
+      | ~Failed() => ~1): int
     val () = $A.drop<byte>(fz_s, bv_s)
     val () = $A.free<byte>($A.thaw<byte>(fz_s))
   in rc end
@@ -626,7 +640,9 @@ implement write_wasm_runtime_h() = let
   val () = bput_v(b, "#endif\n")
   val @(p, p_len) = str_into_arr("build/_bats_wasm_runtime.h")
   val @(fz_p, bv_p) = $A.freeze<byte>(p)
-  val rc = write_settle(bv_p, p_len, write_file_from_builder_m(bv_p, p_len, b))
+  val rc = (case+ write_settled(bv_p, p_len, write_file_from_builder_m(bv_p, p_len, b)) of
+    | ~Settled() => 0
+    | ~Failed() => ~1): int
   val () = $A.drop<byte>(fz_p, bv_p)
   val () = $A.free<byte>($A.thaw<byte>(fz_p))
 in rc end
@@ -661,7 +677,9 @@ implement write_wasm_runtime_c() = let
   val () = bput_v(b, "else{*(void**)ptr=ward_fl_over;ward_fl_over=ptr;}}\n")
   val @(p, p_len) = str_into_arr("build/_bats_wasm_runtime.c")
   val @(fz_p, bv_p) = $A.freeze<byte>(p)
-  val rc = write_settle(bv_p, p_len, write_file_from_builder_m(bv_p, p_len, b))
+  val rc = (case+ write_settled(bv_p, p_len, write_file_from_builder_m(bv_p, p_len, b)) of
+    | ~Settled() => 0
+    | ~Failed() => ~1): int
   val () = $A.drop<byte>(fz_p, bv_p)
   val () = $A.free<byte>($A.thaw<byte>(fz_p))
 in rc end
@@ -678,7 +696,9 @@ implement write_wasm_stubs() = let
     val () = bput_v(sb, stub)
     val @(pp, pp_len) = str_into_arr(path)
     val @(fz_pp, bv_pp) = $A.freeze<byte>(pp)
-    val rc = write_settle(bv_pp, pp_len, write_file_from_builder_m(bv_pp, pp_len, sb))
+    val rc = (case+ write_settled(bv_pp, pp_len, write_file_from_builder_m(bv_pp, pp_len, sb)) of
+      | ~Settled() => 0
+      | ~Failed() => ~1): int
     val () = $A.drop<byte>(fz_pp, bv_pp)
     val () = $A.free<byte>($A.thaw<byte>(fz_pp))
   in rc end
@@ -2015,11 +2035,12 @@ in
                     val () = put_char_v(ep, 0)
                     val @(epa, epa_len) = $B.into_arr(ep)
                     val @(fz_ep, bv_ep) = $A.freeze<byte>(epa)
-                    val ew = write_settle(bv_ep, epa_len, write_file_from_builder_m(bv_ep, epa_len, entry))
+                    val () = (case+ write_settled(bv_ep, epa_len, write_file_from_builder_m(bv_ep, epa_len, entry)) of
+                      | ~Settled() => ()
+                      (* write_settled said why, and failed the build *)
+                      | ~Failed() => ())
                     val () = $A.drop<byte>(fz_ep, bv_ep)
                     val () = $A.free<byte>($A.thaw<byte>(fz_ep))
-                    (* write_settle said why, and failed the build *)
-                    val () = (if ew <> 0 then set_build_err() else ())
 
                     (* Step 6: Run patsopt on all .dats files *)
                     (* patsopt for dep modules *)
