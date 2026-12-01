@@ -194,7 +194,7 @@ ATSINSflab(__patsflab_bats_inputs_sha256):
 /*
 emit_instr: loc0 = build/src/_bats_inputs.dats: 168(line=7, offs=35) -- 234(line=7, offs=101)
 */
-ATSINSmove(tmpret0, ATSPMVstring("cb406cb064b72b436490a9388580bf9ba5556d0f52d2174b56a44a19b4032920")) ;
+ATSINSmove(tmpret0, ATSPMVstring("9b14d5b1fe88990124d9cbe48de23888113e8541635ef494ce2028b98e90f40f")) ;
 ATSfunbody_end()
 ATSreturn(tmpret0) ;
 } /* end of [build_057_src_057__bats_inputs_056_sats__bats_inputs_sha256] */
