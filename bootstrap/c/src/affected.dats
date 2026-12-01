@@ -7,6 +7,7 @@ staload "list/src/lib.dats"
 staload "process/src/lib.dats"
 staload "result/src/lib.dats"
 (* affected -- bats affected <base> <head>: whether a change reaches nothing the heavy jobs of CI build or test (bats-lang/bats#481; keyword: affected rule) *)
+(* Deprecated (keyword: affected rule): check.yml decides with dorny/paths-filter since bats#597; this subcommand is removed by bats#598 *)
 
 #include "share/atspre_staload.hats"
 
