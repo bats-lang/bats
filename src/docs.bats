@@ -408,14 +408,13 @@ fn write_page {l:agz}{nf:pos}{fl:nat | fl <= nf}{off,e:nat | off <= e}
     val () = put_char_v(outp, 0)
     val @(oa, oal) = $B.into_arr(outp)
     val @(fz_o, bv_o) = $A.freeze<byte>(oa)
-    val rc = write_settle(bv_o, oal, write_file_from_builder_m(bv_o, oal, page))
+    val rc = (case+ write_settled(bv_o, oal, write_file_from_builder_m(bv_o, oal, page)) of
+      | ~Settled() => 1
+      (* write_settled said which file and why *)
+      | ~Failed() => ~1): int
     val () = $A.drop<byte>(fz_o, bv_o)
     val () = $A.free<byte>($A.thaw<byte>(fz_o))
-  in
-    (* write_settle said which file and why *)
-    if rc <> 0 then ~1
-    else 1
-  end
+  in rc end
 
 (* Writes docs/<module>.md for each file of xs (paths in files), in
    order, adding each written module to idx. Returns count plus the
@@ -469,12 +468,14 @@ fn write_index {l:agz}{n:pos}
     val () = $A.free<byte>($A.thaw<byte>(fz_i))
     val @(ip, ip_len) = str_into_arr("docs/index.md")
     val @(fz_ip, bv_ip) = $A.freeze<byte>(ip)
-    val rc = write_settle(bv_ip, ip_len, write_file_from_builder_m(bv_ip, ip_len, ib))
+    val written = (case+ write_settled(bv_ip, ip_len, write_file_from_builder_m(bv_ip, ip_len, ib)) of
+      | ~Settled() => true
+      | ~Failed() => false): bool
     val () = $A.drop<byte>(fz_ip, bv_ip)
     val () = $A.free<byte>($A.thaw<byte>(fz_ip))
   in
-    (* write_settle said which file and why *)
-    if rc <> 0 then ~1
+    (* write_settled said which file and why *)
+    if ~written then ~1
     else let
       val () = if is_quiet() then () else prerr! ("generated docs (", count, " module(s))\n")
     in 0 end
