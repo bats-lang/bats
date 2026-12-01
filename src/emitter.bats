@@ -36,7 +36,7 @@ fun _byte_to_col {l:agz}{n:pos}{i:int | i >= ~1}{p:nat | i < p; p <= n} .<i + 1>
 (* Copy bytes from source borrow to a rope (text of any length) *)
 fun emit_range {ls:agz}{ns:pos}{s,e:int} .<max(e - s, 0)>.
   (src: !$A.borrow(byte, ls, ns), start: int s, end_pos: int e,
-   max: int ns, out: !$B.rope): void =
+   max: int ns, out: !$B.sized_rope): void =
   if start >= end_pos then ()
   else let
     val () = rput(out, peek(src, start, max))
@@ -45,7 +45,7 @@ fun emit_range {ls:agz}{ns:pos}{s,e:int} .<max(e - s, 0)>.
 (* Copy bytes, transforming .bats" → .sats" for staload paths. *)
 fun emit_range_stald {ls:agz}{ns:pos}{s,e:int} .<max(e - s, 0)>.
   (src: !$A.borrow(byte, ls, ns), start: int s, end_pos: int e,
-   max: int ns, out: !$B.rope): void =
+   max: int ns, out: !$B.sized_rope): void =
   if start >= end_pos then ()
   else let
     val b = peek(src, start, max)
@@ -63,7 +63,7 @@ fun emit_range_stald {ls:agz}{ns:pos}{s,e:int} .<max(e - s, 0)>.
 (* The newlines of src[start, end_pos), so line numbers stay put *)
 fun emit_blanks {ls:agz}{ns:pos}{s,e:int} .<max(e - s, 0)>.
   (src: !$A.borrow(byte, ls, ns), start: int s, end_pos: int e,
-   max: int ns, out: !$B.rope): void =
+   max: int ns, out: !$B.sized_rope): void =
   if start >= end_pos then ()
   else let
     val b = peek(src, start, max)
@@ -91,11 +91,11 @@ fun find_main0 {l:agz}{n:pos}{p,e:nat | p <= e; e <= n} .<e - p>.
 
 fn emit_range_v {ls:agz}{ns:pos}
   (src: !$A.borrow(byte, ls, ns), start: pos_t, end_pos: pos_t,
-   max: int ns, out: !$B.rope): void =
+   max: int ns, out: !$B.sized_rope): void =
   emit_range(src, start, end_pos, max, out)
 
 (* The sats declaration of the renamed entry point, when there is one *)
-fn put_main0_decl(out: !$B.rope): void =
+fn put_main0_decl(out: !$B.sized_rope): void =
   if !g_main0_renamed then rbput(out, "\nfun __BATS_main0 (): void\n")
   else ()
 
@@ -104,7 +104,7 @@ fn put_main0_decl(out: !$B.rope): void =
    never come here, so their text is never renamed. *)
 fn emit_code_v {ls:agz}{ns:pos}{ss,se:nat | ss <= se; se <= ns}
   (src: !$A.borrow(byte, ls, ns), ss: int ss, se: int se,
-   max: int ns, out: !$B.rope): void =
+   max: int ns, out: !$B.sized_rope): void =
   if !g_main0_renamed then emit_range_v(src, ss, se, max, out)
   else let
     val p = find_main0(src, ss, se, max)
@@ -119,12 +119,12 @@ fn emit_code_v {ls:agz}{ns:pos}{ss,se:nat | ss <= se; se <= ns}
 
 fn emit_range_stald_v {ls:agz}{ns:pos}
   (src: !$A.borrow(byte, ls, ns), start: pos_t, end_pos: pos_t,
-   max: int ns, out: !$B.rope): void =
+   max: int ns, out: !$B.sized_rope): void =
   emit_range_stald(src, start, end_pos, max, out)
 
 fn emit_blanks_v {ls:agz}{ns:pos}
   (src: !$A.borrow(byte, ls, ns), start: pos_t, end_pos: pos_t,
-   max: int ns, out: !$B.rope): void =
+   max: int ns, out: !$B.sized_rope): void =
   emit_blanks(src, start, end_pos, max, out)
 
 (* ============================================================
@@ -135,7 +135,7 @@ fn emit_blanks_v {ls:agz}{ns:pos}
 fn emit_qualified {ls:agz}{ns:pos}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns,
    as0: spos(ns), ae: spos(ns), ms: spos(ns), me: spos(ns),
-   out: !$B.rope): void = let
+   out: !$B.sized_rope): void = let
   val () = rput(out, 36)  (* $ *)
   val () = emit_range_v(src, as0, ae, src_max, out)
   val () = rput(out, 46)  (* . *)
@@ -149,7 +149,7 @@ in emit_range_v(src, ms, me, src_max, out) end
 fn emit_dep_stld {ls:agz}{ns:pos}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns,
    pkg_s: spos(ns), pkg_e: spos(ns),
-   out: !$B.rope): void = let
+   out: !$B.sized_rope): void = let
   (* staload " *)
   val () = rput(out, 115)
   val () = rput(out, 116)
@@ -184,7 +184,7 @@ in end
 fn emit_dep_stld_sats {ls:agz}{ns:pos}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns,
    pkg_s: spos(ns), pkg_e: spos(ns), alias_s: spos(ns), alias_e: spos(ns),
-   out: !$B.rope): void = let
+   out: !$B.sized_rope): void = let
   (* staload  *)
   val () = rput(out, 115)
   val () = rput(out, 116)
@@ -246,7 +246,7 @@ fn span_range {n:int} (sp: !span(n)): @(spos(n), spos(n)) =
 (* An unsafe construct outside $UNSAFE at ss: reported, blanked *)
 fn emit_rejected {ls:agz}{ns:pos}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, ss: spos(ns), se: spos(ns),
-   sats: !$B.rope, dats: !$B.rope): void = let
+   sats: !$B.sized_rope, dats: !$B.sized_rope): void = let
   val () = println! ("error: unsafe construct at line ", _byte_to_line(src, 0, ss, 1), " column ", _byte_to_col(src, ss - 1, ss), " outside $UNSAFE block")
   val () = emit_blanks_v(src, ss, se, src_max, dats)
 in emit_blanks_v(src, ss, se, src_max, sats) end
@@ -255,7 +255,7 @@ in emit_blanks_v(src, ss, se, src_max, sats) end
    it adds *)
 fn emit_code_span {ls:agz}{ns:pos}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, sp: !span(ns),
-   sats: !$B.rope, dats: !$B.rope,
+   sats: !$B.sized_rope, dats: !$B.sized_rope,
    is_unsafe: bool): int =
   case+ sp of
   | SPass(ss, se, verbatim) => let
@@ -337,7 +337,7 @@ fn is_marker {n:int} (sp: !span(n)): bool =
 (* sp blanked in sats and dats *)
 fn emit_blank_span {ls:agz}{ns:pos}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, sp: !span(ns),
-   sats: !$B.rope, dats: !$B.rope): void = let
+   sats: !$B.sized_rope, dats: !$B.sized_rope): void = let
   val @(ss, se) = span_range(sp)
   val () = emit_blanks_v(src, ss, se, src_max, sats)
 in emit_blanks_v(src, ss, se, src_max, dats) end
@@ -346,7 +346,7 @@ in emit_blanks_v(src, ss, se, src_max, dats) end
    is a block marker; the number of errors it adds *)
 fn emit_one {ls:agz}{ns:pos}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, sp: !span(ns),
-   sats: !$B.rope, dats: !$B.rope,
+   sats: !$B.sized_rope, dats: !$B.sized_rope,
    is_unsafe: bool, ts: int): int =
   if ts > 0 then let
     val () = emit_blank_span(src, src_max, sp, sats, dats)
@@ -360,7 +360,7 @@ fn emit_one {ls:agz}{ns:pos}
    for the sats (with its alias) or the dats; 1 when there was one *)
 fn prelude_line {ls:agz}{ns:pos}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, sp: !span(ns),
-   prelude: !$B.rope, ts: int, for_sats: bool): int =
+   prelude: !$B.sized_rope, ts: int, for_sats: bool): int =
   if ts > 0 then 0
   else case+ sp of
     | SUse(_, _, _, ps, pe, as0, ae) =>
@@ -376,7 +376,7 @@ fn prelude_line {ls:agz}{ns:pos}
    errors, added to errors. *)
 fun emit_spans {ls:agz}{ns:pos}{k:nat} .<k>.
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   sats: !$B.rope, dats: !$B.rope,
+   sats: !$B.sized_rope, dats: !$B.sized_rope,
    build_target: target, is_unsafe: bool, errors: int, ts: int): int =
   case+ xs of
   | spans_nil() => errors
@@ -389,7 +389,7 @@ fun emit_spans {ls:agz}{ns:pos}{k:nat} .<k>.
    blanked block; the number of them *)
 fun build_prelude {ls:agz}{ns:pos}{k:nat} .<k>.
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   prelude: !$B.rope, build_target: target, ts: int): int =
+   prelude: !$B.sized_rope, build_target: target, ts: int): int =
   case+ xs of
   | spans_nil() => 0
   | spans_cons(sp, tl) => let
@@ -400,7 +400,7 @@ fun build_prelude {ls:agz}{ns:pos}{k:nat} .<k>.
    not in a blanked block *)
 fun build_prelude_sats {ls:agz}{ns:pos}{k:nat} .<k>.
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   prelude: !$B.rope, build_target: target, ts: int): void =
+   prelude: !$B.sized_rope, build_target: target, ts: int): void =
   case+ xs of
   | spans_nil() => ()
   | spans_cons(sp, tl) => let
@@ -522,7 +522,7 @@ implement collect_tests (src, src_max, xs, out) =
 (* "  if i = <k> then <name> ()\n  else " for each entry of t[p, e) *)
 fun put_dispatch {l:agz}{nt:pos}{m:nat | m <= nt}{p:nat | p <= m} .<m - p>.
   (t: !$A.borrow(byte, l, nt), m: int m, p: int p, e: int, k: int,
-   dats: !$B.rope): void =
+   dats: !$B.sized_rope): void =
   if p >= e then ()
   else if p >= m then ()
   else let
@@ -530,7 +530,7 @@ fun put_dispatch {l:agz}{nt:pos}{m:nat | m <= nt}{p:nat | p <= m} .<m - p>.
     val () = rbput(dats, "if i = ")
     val () = rput_int(dats, k)
     val () = rbput(dats, " then ")
-    val () = $B.rope_copy(dats, t, p + 1, ne)
+    val () = $B.sized_rope_copy(dats, t, p + 1, ne)
     val () = rbput(dats, " ()\n  else ")
   in
     if ne >= m then ()
@@ -541,7 +541,7 @@ fun put_dispatch {l:agz}{nt:pos}{m:nat | m <= nt}{p:nat | p <= m} .<m - p>.
    __bats_test to sats, its implementation to dats *)
 fn put_dispatch_decl {l:agz}{nt:pos}{tlen:nat | tlen <= nt}
   (k: int, t: !$A.borrow(byte, l, nt), tlen: int tlen,
-   sats: !$B.rope, dats: !$B.rope): void =
+   sats: !$B.sized_rope, dats: !$B.sized_rope): void =
   if k <= 0 then ()
   else let
     val () = rbput(sats, "\nfun __bats_test (i: int): bool\n")
@@ -554,7 +554,7 @@ fn put_dispatch_decl {l:agz}{nt:pos}{tlen:nat | tlen <= nt}
    order), for bats test's runner to call *)
 fn put_test_dispatch {ls:agz}{ns:pos}{k:nat}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   sats: !$B.rope, dats: !$B.rope): void =
+   sats: !$B.sized_rope, dats: !$B.sized_rope): void =
   if ~is_test_mode() then () else let
   var tb : $B.builder_v = $B.create()
   val k = collect_tests(src, src_max, xs, tb)
@@ -569,7 +569,7 @@ in $A.free<byte>($A.thaw<byte>(fz_t)) end
    dats prelude, both self-staloads included, the number of errors) *)
 #pub fn do_emit {ls:agz}{ns:pos}{k:nat}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   build_target: target, is_unsafe: bool, sats: !$B.rope, dats: !$B.rope
+   build_target: target, is_unsafe: bool, sats: !$B.sized_rope, dats: !$B.sized_rope
   ): @(int, int)
 
 implement do_emit (src, src_max, xs, build_target, is_unsafe, sats, dats) = let
