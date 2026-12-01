@@ -38,18 +38,14 @@ staload "lock.sats"
 
 
 
-
-
-
 fn preprocess_one
-  {l1,l2,l3,ln:agz}{n1,n2,n3,nn:pos}{m1:nat | m1 <= n1; m1 <= 524288}{nm:nat | nm <= nn; nm <= 524288}
+  {l1,l2,l3:agz}{n1,n2,n3:pos}{m1:nat | m1 <= n1; m1 <= 524288}
   {m2:nat | m2 <= n2; m2 <= 524288}{m3:nat | m3 <= n3; m3 <= 524288}
   (src_bv: !$A.borrow(byte, l1, n1), sm: int m1,
    sats_bv: !$A.borrow(byte, l2, n2), ss: int m2,
    dats_bv: !$A.borrow(byte, l3, n3), sd: int m3,
    build_target: target, is_unsafe: bool,
-   target_changed: bool,
-   note_bv: !$A.borrow(byte, ln, nn), nm: int nm): void
+   target_changed: bool): int
 
 
 
@@ -167,152 +163,6 @@ fn preprocess_one
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-fn emit_main (): bool
 
 
 
@@ -779,7 +629,13 @@ fn write_native_runtime_h {l:agz}
 
 
 
+
+
+
+
 fn write_wasm_runtime_h(): int
+
+
 
 
 
@@ -836,7 +692,11 @@ fn write_wasm_runtime_c(): int
 
 
 
+
+
 fn write_wasm_stubs(): int
+
+
 
 
 
@@ -1366,6 +1226,12 @@ fn do_build {lt:agz}
 
 
 fn do_build_plain(release: profile, build_target: target): void
+
+
+
+
+
+
 
 
 

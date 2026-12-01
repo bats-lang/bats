@@ -1132,6 +1132,8 @@ fn touch_sats_stamp (): int
 
 
 
+
+
 fn file_has_bytes_m {lp:agz}{lb:agz}{np:pos}{pm:nat | pm <= np; pm <= 524288}{nb:pos}{len:nat | len <= nb; len <= 524288}
   (path_bv: !$A.borrow(byte, lp, np), pm: int pm, bv: !$A.borrow(byte, lb, nb), len: int len): bool
 
@@ -3358,6 +3360,15 @@ fn remove_output_m {lo:agz}{n:pos}{m:nat | m <= n}
 
 
 
+
+
+
+
+
+
+
+
+
 fn wasm_cc_argv {li:agz}{lo:agz}{ni:pos}{no:pos}{im:nat | im <= ni}{om:nat | om <= no}
   (in_bv: !$A.borrow(byte, li, ni), in_len: int im,
    out_bv: !$A.borrow(byte, lo, no), out_len: int om, pre: bool): $L.listv($P.arg_entry)
@@ -3854,290 +3865,7 @@ fn jobs_effective (): [j:pos | j <= 256] int j
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn cc_pool_drain (): void
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-fn self_exe_note (): void
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-datavtype emit_lock =
-  | EmitLocked of ($F.fd)
-  | EmitNotNeeded of ()   (* an emit in bats itself: no child runs beside it *)
-  | EmitUnlocked of ()   (* said on stderr; the build fails *)
-
-
-fn emit_lock_held (lk: !emit_lock): bool
-
-
-
-
-
-
-
-fn emit_lock_take (): emit_lock
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-fn emit_lock_give (lk: emit_lock): void
-
-
-
-
-
-
-
-
-
-
-fn emit_start {ls,ln:agz}{ns,nn:pos}{ms:nat | ms <= ns; ms <= 524288}{nm:nat | nm <= nn; nm <= 524288}
-  (rest: $B.builder_v, src_bv: !$A.borrow(byte, ls, ns), ms: int ms,
-   note_bv: !$A.borrow(byte, ln, nn), nm: int nm): bool
 
 
 
@@ -4966,6 +4694,7 @@ fn sats_stamp_save (): whole_file
 
 
 fn sats_stamp_end (saved: whole_file, back: bool): void
+
 
 
 

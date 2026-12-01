@@ -971,7 +971,7 @@ in $A.free<byte>(ba) end
    flushed, the file closed, or why not. A write that fails part way
    leaves the file cut short, so the result is the first error and
    nothing is written after it. It is linear: a caller matches it, or
-   hands it to write_settle, which says it, so a failed write is never
+   hands it to write_settled, which says it, so a failed write is never
    dropped and a file cut short is never taken for whole. The file
    package's richer answer (a full, partial, empty or failed write,
    bats-lang/file#60) will refine NotWritten; its present answer is
@@ -1125,7 +1125,9 @@ implement touch_sats_stamp () = let
   var nb : $B.builder_v = $B.create()
   val had = put_file_sha256_m(bv_p, pal, nb)
   val () = (if had then () else bput_v(nb, "1"))
-  val rc = write_settle(bv_p, pal, write_file_from_builder_m(bv_p, pal, nb))
+  val rc = (case+ write_settled(bv_p, pal, write_file_from_builder_m(bv_p, pal, nb)) of
+    | ~Settled() => 0
+    | ~Failed() => ~1): int
   val () = $A.drop<byte>(fz_p, bv_p)
   val () = $A.free<byte>($A.thaw<byte>(fz_p))
 in rc end
@@ -3130,8 +3132,11 @@ fn handle_line {l:agz}{n:pos}{m:nat | m <= n}{k:agz}{c:agz}{nc:pos}{cm:nat | cm 
             val () = put_char_v(ob, 32)
           in copy_to_builder_v(line, ps, m, m, ob) end)
         val () = put_char_v(ob, 10)
-        val w = write_settle(listp, listlen, append_file_from_builder_m(listp, listlen, ob))
-      in if w <> 0 then poke_arr(st, 0, 4, 5) else () end
+      in
+        case+ write_settled(listp, listlen, append_file_from_builder_m(listp, listlen, ob)) of
+        | ~Settled() => ()
+        | ~Failed() => poke_arr(st, 0, 4, 5)
+      end
     end
   end
 
@@ -3230,7 +3235,9 @@ fn run_preprocess {le:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
    in_bv: !$A.borrow(byte, li, ni), in_len: int im): int = let
   val @(la, ll) = $B.into_arr(suffixed_path(out_bv, out_len, ".h"))
   val @(fz_l, bv_l) = $A.freeze<byte>(la)
-  val made = write_settle(bv_l, ll, write_file_from_builder_m(bv_l, ll, $B.create()))
+  val made = (case+ write_settled(bv_l, ll, write_file_from_builder_m(bv_l, ll, $B.create())) of
+    | ~Settled() => true
+    | ~Failed() => false): bool
   val sr = spawn_child(nul | exec_bv, argv, $P.dev_null(), $P.dev_null(), $P.pipe_new())
   val rc = (case+ sr of
     | ~$R.ok(sp) => let
@@ -3271,13 +3278,13 @@ fn run_preprocess {le:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
   val () = $A.drop<byte>(fz_l, bv_l)
   val () = $A.free<byte>($A.thaw<byte>(fz_l))
   val () = (if rc <> 0 then pre_remove(out_bv, out_len) else ())
-in (if made <> 0 then 1 else rc) end
+in (if ~made then 1 else rc) end
 
 (* <C>.pre.c, the file the preprocess reads: one line that includes the C by its name, in the C's
    directory (R1). 0 when it was written. (preprocess keyword) *)
 fn write_wrapper {l:agz}{n:pos}{m:nat | 2 <= m; m <= n; m <= 524288}
   {w:agz}{nw:pos}{wm:nat | wm <= nw; wm <= 524288}
-  (in_bv: !$A.borrow(byte, l, n), in_len: int m, wp: !$A.borrow(byte, w, nw), wl: int wm): int = let
+  (in_bv: !$A.borrow(byte, l, n), in_len: int m, wp: !$A.borrow(byte, w, nw), wl: int wm): bool = let
   fun last_slash {l:agz}{n:pos}{m:nat | m <= n}{i:nat | i <= m}{r:nat | r <= m} .<i>.
     (bv: !$A.borrow(byte, l, n), m: int m, i: int i, r: int r): [q:nat | q <= m] int q =
     if i <= 0 then r
@@ -3289,7 +3296,11 @@ fn write_wrapper {l:agz}{n:pos}{m:nat | 2 <= m; m <= n; m <= 524288}
   val () = copy_to_builder_v(in_bv, base, in_len - 1, in_len - 1, cb)
   val () = bput_v(cb, "\"\n")
   val cbv = cb
-in write_settle(wp, wl, write_file_from_builder_m(wp, wl, cbv)) end
+in
+  case+ write_settled(wp, wl, write_file_from_builder_m(wp, wl, cbv)) of
+  | ~Settled() => true
+  | ~Failed() => false
+end
 
 
 (* s appended to b when on: the preprocess names its output <out>.i (preprocess keyword) *)
@@ -3534,7 +3545,7 @@ in
     val root_ok = (phlen <= 4096 && root_len(ph, 8192) > 0): bool
     val () = (if root_ok then ()
       else say_unusable(in_bv, in_len, "the compiler's resource directory is not known"))
-    val rc = (if wrote <> 0 then wrote else if ~root_ok then 1 else let
+    val rc = (if ~wrote then ~1 else if ~root_ok then 1 else let
         val (nul_exec | exec) = $P.path_of_string_proved("clang")
         val @(fz_exec, bv_exec) = $A.barr_freeze(exec)
         val argv = wasm_cc_argv(bv_w, wl, out_bv, out_len, true)
@@ -3590,7 +3601,7 @@ in
     val root_ok = (phlen <= 4096 && root_len(ph, 4096) > 0): bool
     val () = (if root_ok then ()
       else say_unusable(in_bv, in_len, "the compiler's resource directory is not known"))
-    val rc = (if wrote <> 0 then wrote else if ~root_ok then 1 else let
+    val rc = (if ~wrote then ~1 else if ~root_ok then 1 else let
         val (nul_exec | exec) = $P.path_of_string_proved("clang")
         val @(fz_exec, bv_exec) = $A.barr_freeze(exec)
         val argv = native_cc_argv(ph, phlen, out_bv, out_len, bv_w, wl, rel, true)
@@ -3740,16 +3751,10 @@ implement jobs_effective () = let
   val slots = jobs_pos(slots_wanted())
 in jobs_div(req, slots, 0) end
 
-(* build-jobs: the kind of a compile; its constructor says which step runs after it succeeded; CcEmit is a module's emit run by a child bats (keyword: emit jobs), holding the read end of its stdout *)
+(* build-jobs: the kind of a compile; its constructor says which step runs after it succeeded *)
 datavtype cc_kind =
   | CcNative of (profile)
   | CcWasm of ()
-  | CcEmit of ($F.fd)
-
-(* build-jobs: what a clang job is told to make, a native or a wasm object *)
-datavtype compile_kind =
-  | CompileNative of (profile)
-  | CompileWasm of ()
 
 (* build-jobs: a spawned compile, its stderr pipe's read end, its object's and C's paths and the note printed when it fails *)
 datavtype cc_job =
@@ -3762,81 +3767,9 @@ datavtype cc_pool =
 
 val g_pool = ref<cc_pool>(cc_pool_mk(0, $L.list_vt_nil()))
 
-(* emit jobs: the bytes chunk[j, k) to stdout (err = false) or stderr *)
-fun relay_bytes {lc:agz}{k:nat | k <= 4096}{j:nat | j <= k} .<k - j>.
-  (chunk: !$A.arr(byte, lc, 4096), k: int k, j: int j, err: bool): void =
-  if j >= k then ()
-  else let
-    val c = int2char0(byte2int0($A.get<byte>(chunk, j)))
-    val () = (if err then prerr_char(c) else print_char(c))
-  in relay_bytes(chunk, k, j + 1, err) end
-
-(* emit jobs: fd read to its end, every byte written to stdout (err = false) or stderr as it comes, so no text
-   is cut at a buffer's size; false when a read failed, or at 64 TiB (capture_read's metric) *)
-fun relay_read {lc:agz}{g,r:nat | r < 1048576; g <= 67108864} .<67108864 - g, 1048576 - r>.
-  (fd: !$F.fd, chunk: !$A.arr(byte, lc, 4096), err: bool, mebi: int g, rest: int r): bool =
-  if mebi >= 67108864 then false
-  else case+ $F.file_read(fd, chunk, 4096) of
-  | ~$R.err(_) => false
-  | ~$R.ok(k) =>
-    if k <= 0 then true
-    else let
-      val () = relay_bytes(chunk, k, 0, err)
-      val @(mebi2, rest2) = capture_add(mebi, rest, k)
-    in relay_read(fd, chunk, err, mebi2, rest2) end
-
-(* emit jobs: "error: the emit of '<src>' <what>" on stderr, and the build fails *)
-fn emit_said {li:agz}{ni:pos}{im:nat | im <= ni}{sn:nat}
-  (src_bv: !$A.borrow(byte, li, ni), im: int im, what: string sn): void = let
-  var msg : $B.builder_v = $B.create()
-  val () = bput_v(msg, "error: the emit of '")
-  val () = copy_to_builder_v(src_bv, 0, im, im, msg)
-  val () = bput_v(msg, "' ")
-  val () = bput_v(msg, what)
-  val () = bput_v(msg, "\n")
-  val () = prerr_builder(msg)
-in set_build_err() end
-
-(* emit jobs: an emit job ends: its stdout, then its stderr, relayed to their ends (the child writes its
-   stderr only after its stdout's text, and little of it: a failed write's line), the child waited for, then
-   what its status says (emit_status_of): the stamp moved, the build failed, the note printed *)
-fn emit_job_end {li,ln:agz}{ni,nn:pos}{im:nat | im <= ni}{nm:nat | nm <= nn}
-  (out_fd: $F.fd, child: $P.child, err_fd: $F.fd,
-   src_bv: !$A.borrow(byte, li, ni), im: int im,
-   note_bv: !$A.borrow(byte, ln, nn), nm: int nm): void = let
-  val chunk = $A.alloc<byte>(4096)
-  val out_read = relay_read(out_fd, chunk, false, 0, 0)
-  val () = $R.discard<int><$F.io_error>($F.file_close(out_fd))
-  val err_read = relay_read(err_fd, chunk, true, 0, 0)
-  val () = $R.discard<int><$F.io_error>($F.file_close(err_fd))
-  val () = $A.free<byte>(chunk)
-  val () = (if out_read && err_read then () else emit_said(src_bv, im, "wrote output that could not be read"))
-  (* the status's bits: 1 the emit failed, 2 the build failed, 4 the stamp moved (emit_status) *)
-  val failed = (case+ $P.child_wait_outcome(child) of
-    | ~$P.child_exited(st) => let
-        val () = (if (st / 4) mod 2 = 1 then names_set_fresh(false) else ())
-        val () = (if (st / 2) mod 2 = 1 then set_build_err() else ())
-      in st mod 2 = 1 || st > 7 end
-    | ~$P.child_signaled(_) => let
-        val () = emit_said(src_bv, im, "was ended by a signal")
-      in true end
-    | ~$P.child_wait_failed(_) => let
-        val () = emit_said(src_bv, im, "could not be waited for")
-      in true end
-    | ~$P.child_wait_unexpected(_) => let
-        val () = emit_said(src_bv, im, "ended neither by an exit nor by a signal")
-      in true end): bool
-in
-  if failed && nm > 0 then let
-    val () = set_build_err()
-  in print_borrow(note_bv, 0, nm, nm) end
-  else ()
-end
-
-(* build-jobs: a compile ends, as cc_job_end says *)
-fn cc_compile_end {lo,li,ln:agz}{no,ni,nn:pos}{om:nat | om <= no; om <= 524288}{im:nat | im <= ni; im <= 524288}{nm:nat | nm <= nn; nm <= 524288}
-  (kind: compile_kind, child: $P.child, fd: $F.fd, oa: $A.arr(byte, lo, no), om: int om,
-   ia: $A.arr(byte, li, ni), im: int im, na: $A.arr(byte, ln, nn), nm: int nm): void = let
+(* build-jobs: a job ends: stderr read to its end (the first 65536 bytes kept), the child waited for, then in order the verbose line, the stderr text, the note and the build error, or the key of its object *)
+fn cc_job_end (job: cc_job): void = let
+  val+ ~cc_job_mk(kind, child, fd, oa, om, ia, im, na, nm) = job
   val eb = $A.alloc<byte>(65536)
   val chunk = $A.alloc<byte>(4096)
   val @(elen, _mebi, _rest, ended) = capture_read(fd, eb, 65536, chunk, 0, 0, 0)
@@ -3852,7 +3785,7 @@ fn cc_compile_end {lo,li,ln:agz}{no,ni,nn:pos}{om:nat | om <= no; om <= 524288}{
   val @(fz_n, bv_n) = $A.freeze<byte>(na)
   val @(fz_e, bv_e) = $A.freeze<byte>(eb)
   val () = (case+ kind of
-    | ~CompileNative(rel) => let
+    | ~CcNative(rel) => let
         val () = (if is_verbose() then let
           val () = print! ("  + cc -c -o ")
           val () = print_borrow(bv_o, 0, om, om)
@@ -3868,7 +3801,7 @@ fn cc_compile_end {lo,li,ln:agz}{no,ni,nn:pos}{om:nat | om <= no; om <= 524288}{
             else ()) end
         else native_object_record(rel, bv_o, om, bv_i, im)
       end
-    | ~CompileWasm() =>
+    | ~CcWasm() =>
       if ec <> 0 then let
         val () = print_borrow(bv_e, 0, elen, 65536)
       in set_build_err() end
@@ -3881,24 +3814,6 @@ fn cc_compile_end {lo,li,ln:agz}{no,ni,nn:pos}{om:nat | om <= no; om <= 524288}{
   val () = $A.free<byte>($A.thaw<byte>(fz_i))
   val () = $A.drop<byte>(fz_o, bv_o)
 in $A.free<byte>($A.thaw<byte>(fz_o)) end
-
-(* build-jobs: a job ends: stderr read to its end (the first 65536 bytes kept), the child waited for, then in order the verbose line, the stderr text, the note and the build error, or the key of its object *)
-fn cc_job_end (job: cc_job): void = let
-  val+ ~cc_job_mk(kind, child, fd, oa, om, ia, im, na, nm) = job
-in
-  case+ kind of
-  | ~CcEmit(out_fd) => let
-      val @(fz_i, bv_i) = $A.freeze<byte>(ia)
-      val @(fz_n, bv_n) = $A.freeze<byte>(na)
-      val () = emit_job_end(out_fd, child, fd, bv_i, im, bv_n, nm)
-      val () = $A.drop<byte>(fz_n, bv_n)
-      val () = $A.free<byte>($A.thaw<byte>(fz_n))
-      val () = $A.drop<byte>(fz_i, bv_i)
-      val () = $A.free<byte>($A.thaw<byte>(fz_i))
-    in $A.free<byte>(oa) end
-  | ~CcNative(rel) => cc_compile_end(CompileNative(rel), child, fd, oa, om, ia, im, na, nm)
-  | ~CcWasm() => cc_compile_end(CompileWasm(), child, fd, oa, om, ia, im, na, nm)
-end
 
 (* build-jobs: ends the oldest jobs until fewer than j are left; the count left and the jobs, oldest first *)
 fun cc_make_room {n:nat | n <= 256}{j:pos | j <= 256} .<n>.
@@ -3960,7 +3875,7 @@ in cc_drain_list(xs) end
 
 (* build-jobs: starts clang with argv and queues the job; 0, or ~1 when it cannot be started (the queue is ended first, so the messages stay in order) *)
 fn cc_start {lo,li,ln:agz}{no,ni,nn:pos}{om:nat | om <= no; om <= 524288}{im:nat | im <= ni; im <= 524288}{nm:nat | nm <= nn; nm <= 524288}
-  (kind: compile_kind, argv: $L.listv($P.arg_entry),
+  (kind: cc_kind, argv: $L.listv($P.arg_entry),
    out_bv: !$A.borrow(byte, lo, no), om: int om,
    in_bv: !$A.borrow(byte, li, ni), im: int im,
    note_bv: !$A.borrow(byte, ln, nn), nm: int nm): int = let
@@ -3989,199 +3904,12 @@ in
       var nb : $B.builder_v = $B.create()
       val () = copy_to_builder_v(note_bv, 0, nm, nm, nb)
       val @(na, nl) = $B.into_arr(nb)
-      val job_kind = (case+ kind of
-        | ~CompileNative(rel) => CcNative(rel)
-        | ~CompileWasm() => CcWasm()): cc_kind
-      val () = cc_pool_submit(cc_job_mk(job_kind, child, err_fd, oa, ol, ia, il, na, nl))
+      val () = cc_pool_submit(cc_job_mk(kind, child, err_fd, oa, ol, ia, il, na, nl))
     in 0 end
   | ~$R.err(_) => let
-      val () = (case+ kind of ~CompileNative(_) => () | ~CompileWasm() => ())
+      val () = (case+ kind of ~CcNative(_) => () | ~CcWasm() => ())
       val () = cc_pool_drain()
     in ~1 end
-end
-
-(* emit jobs: the path this bats was started by, argv[0], that a child emit runs; made absolute when it names a
-   directory and is relative, since a build may run after a chdir (bats test's build/_bats_test); a bare name is
-   looked up on PATH again, as the shell found it. Unknown when there is none. *)
-datavtype self_exe =
-  | {l:agz}{n:pos}{m:nat | m <= n; m <= 524288} SelfAt of ($A.arr(byte, l, n), int m)
-  | SelfUnknown of ()
-
-val g_self_exe = ref<self_exe>(SelfUnknown())
-
-(* emit jobs: the first NUL of buf[p, k), else k *)
-fun self_nul {l:agz}{k:nat | k <= 4096}{p:nat | p <= k} .<k - p>.
-  (buf: !$A.arr(byte, l, 4096), k: int k, p: int p): [r:nat | p <= r; r <= k] int r =
-  if p >= k then p
-  else if byte2int0($A.get<byte>(buf, p)) = 0 then p
-  else self_nul(buf, k, p + 1)
-
-(* emit jobs: whether buf[p, e) holds a '/' *)
-fun self_slash {l:agz}{e:nat | e <= 4096}{p:nat | p <= e} .<e - p>.
-  (buf: !$A.arr(byte, l, 4096), e: int e, p: int p): bool =
-  if p >= e then false
-  else if byte2int0($A.get<byte>(buf, p)) = 47 then true
-  else self_slash(buf, e, p + 1)
-
-fn self_exe_keep (b: $B.builder_v): void = let
-  val @(a, m) = $B.into_arr(b)
-  var kept : self_exe = SelfAt(a, m)
-  val () = ref_exch_elt<self_exe>(g_self_exe, kept)
-in
-  case+ kept of
-  | ~SelfAt(old, _) => $A.free<byte>(old)
-  | ~SelfUnknown() => ()
-end
-
-(* emit jobs: notes argv[0] and the directory it is relative to, before anything changes the directory *)
-
-
-implement self_exe_note () = let
-  val buf = $A.alloc<byte>(4096)
-  val k = (case+ $E.args_read(buf, 4096) of | ~$R.some(k) => k | ~$R.none() => 0): [k:nat | k <= 4096] int k
-  val e = self_nul(buf, k, 0)
-  val first = peek_arr(buf, 0, 4096)
-  val slash = self_slash(buf, e, 0)
-  val relative_dir = (e > 0 && first <> 47 && slash): bool
-  val cwd = $A.alloc<byte>(4096)
-  val read = (case+ $E.cwd_read(cwd, 4096) of | ~$R.some(c) => c | ~$R.none() => 0): [c:nat | c <= 4096] int c
-  val c = (if relative_dir then read else 0): [c:nat | c <= 4096] int c
-  val @(fz_c, bv_c) = $A.freeze<byte>(cwd)
-  val @(fz_b, bv_b) = $A.freeze<byte>(buf)
-  var b : $B.builder_v = $B.create()
-  val () = (if c > 0 then let
-      val () = copy_to_builder_v(bv_c, 0, c, 4096, b)
-    in bput_v(b, "/") end else ())
-  val () = copy_to_builder_v(bv_b, 0, e, 4096, b)
-  val () = $A.drop<byte>(fz_b, bv_b)
-  val () = $A.free<byte>($A.thaw<byte>(fz_b))
-  val () = $A.drop<byte>(fz_c, bv_c)
-  val () = $A.free<byte>($A.thaw<byte>(fz_c))
-  val path = b
-in
-  (* a relative path whose directory cannot be named is not kept: a child could not find it after a chdir *)
-  if e > 0 && (c > 0 || ~relative_dir) then self_exe_keep(path) else $B.builder_free(path)
-end
-
-(* emit jobs: the noted path appended to out; false when none is known *)
-fn self_exe_put (out: !$B.builder_v >> $B.builder_v): bool = let
-  var taken : self_exe = SelfUnknown()
-  val () = ref_exch_elt<self_exe>(g_self_exe, taken)
-in
-  case+ taken of
-  | ~SelfUnknown() => false
-  | ~SelfAt(a, m) => let
-      val @(fz, bv) = $A.freeze<byte>(a)
-      val () = copy_to_builder_v(bv, 0, m, m, out)
-      val () = $A.drop<byte>(fz, bv)
-      var back : self_exe = SelfAt($A.thaw<byte>(fz), m)
-      val () = ref_exch_elt<self_exe>(g_self_exe, back)
-      val () = (case+ back of
-        | ~SelfAt(old, _) => $A.free<byte>(old)
-        | ~SelfUnknown() => ())
-    in true end
-end
-
-(* emit jobs: the lock a child emit holds while it writes the stamp and its .sats (flock(2) on the directory
-   build, so no file is added to build/), so two children never read and rewrite the stamp at once; held until
-   emit_lock_give or the child's end *)
-
-
-
-
-
-(* emit jobs: whether the stamp may be written: false only when the lock was refused *)
-
-
-implement emit_lock_held (lk) =
-  case+ lk of
-  | EmitLocked(_) => true
-  | EmitNotNeeded() => true
-  | EmitUnlocked() => false
-
-
-
-implement emit_lock_take () = let
-  val @(pa, pl) = str_into_arr("build")
-  val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-  val opened = file_open_m(bv_p, pl, $F.ReadOnly(), $F.OpenExisting(), 0)
-  val () = $A.drop<byte>(fz_p, bv_p)
-  val () = $A.free<byte>($A.thaw<byte>(fz_p))
-  fn refused (e: $F.io_error): emit_lock = let
-    var msg : $B.builder_v = $B.create()
-    val () = bput_v(msg, "error: cannot lock 'build': ")
-    val () = put_os_error(e, msg)
-    val () = bput_v(msg, "\n")
-    val () = prerr_builder(msg)
-    val () = set_build_err()
-  in EmitUnlocked() end
-in
-  case+ opened of
-  | ~$R.err(e) => refused(e)
-  | ~$R.ok(fd) =>
-    (case+ $F.fd_lock(fd, $F.LockExclusive(), $F.LockWaits()) of
-    | ~$R.ok(_) => EmitLocked(fd)
-    | ~$R.err(e) => let
-        val () = $R.discard<int><$F.io_error>($F.file_close(fd))
-      in refused(e) end)
-end
-
-
-
-implement emit_lock_give (lk) =
-  case+ lk of
-  | ~EmitLocked(fd) => $R.discard<int><$F.io_error>($F.file_close(fd))
-  | ~EmitNotNeeded() => ()
-  | ~EmitUnlocked() => ()
-
-(* emit jobs: starts this bats as `<self> _emit <rest...>` (rest: the words after argv[0], each ended by a NUL) and queues the job, its stdout and stderr piped back
-   and relayed in order when it ends; the note is printed when the emit fails. false, with nothing started and
-   every earlier job ended (so the caller's own emit keeps the order), when no path is known or the spawn fails. *)
-
-
-
-
-implement emit_start (rest, src_bv, ms, note_bv, nm) = let
-  var eb0 : $B.builder_v = $B.create()
-  val known = self_exe_put(eb0)
-  val eb = eb0
-in
-  if ~known then let
-    val () = $B.builder_free(eb)
-    val () = $B.builder_free(rest)
-    val () = cc_pool_drain()
-  in false end
-  else let
-    var a0 : $B.builder_v = $B.create()
-    val _ = self_exe_put(a0)
-    val argv = $L.list_vt_cons(mk_arg(a0), split_null_to_list(rest))
-    val (nul_exec | exec, _) = path_of_builder(eb)
-    val @(fz_exec, bv_exec) = $A.barr_freeze(exec)
-    (* the oldest jobs end first, so no more than j children run (build-jobs) *)
-    val () = cc_pool_room()
-    val sr = spawn_child(nul_exec | bv_exec, argv, $P.dev_null(), $P.pipe_new(), $P.pipe_new())
-    val () = $A.cborrow_drop(fz_exec, bv_exec)
-    val () = $A.barr_free($A.barr_thaw(fz_exec))
-  in
-    case+ sr of
-    | ~$R.ok(sp) => let
-        val+ ~$P.spawn_pipes_mk(child, sin_p, sout_p, serr_p) = sp
-        val () = $P.pipe_end_close(sin_p)
-        val+ ~$P.pipe_fd(out_fd) = sout_p
-        val+ ~$P.pipe_fd(err_fd) = serr_p
-        val @(oa, ol) = $B.into_arr($B.create())
-        var ib : $B.builder_v = $B.create()
-        val () = copy_to_builder_v(src_bv, 0, find_null_bv_from(src_bv, 0, ms), ms, ib)
-        val @(ia, il) = $B.into_arr(ib)
-        var nb : $B.builder_v = $B.create()
-        val () = copy_to_builder_v(note_bv, 0, nm, nm, nb)
-        val @(na, nl) = $B.into_arr(nb)
-        val () = cc_pool_submit(cc_job_mk(CcEmit(out_fd), child, err_fd, oa, ol, ia, il, na, nl))
-      in true end
-    | ~$R.err(_) => let
-        val () = cc_pool_drain()
-      in false end
-  end
 end
 
 (* build-jobs: the division of the count by the slots and the value of --jobs *)
@@ -4222,7 +3950,7 @@ implement run_cc_noted(ph, phlen, out_bv, out_len, in_bv, in_len, rel, note_bv, 
   val () = key_drop(out_bv, out_len)
   (* the text the object is made from, before cc reads the headers (preprocess keyword) *)
   val _ = preprocess_native(ph, phlen, out_bv, out_len, in_bv, in_len, rel)
-in cc_start(CompileNative(rel), argv, out_bv, out_len, in_bv, in_len, note_bv, note_len) end
+in cc_start(CcNative(rel), argv, out_bv, out_len, in_bv, in_len, note_bv, note_len) end
 
 implement run_cc(ph, phlen, out_bv, out_len, in_bv, in_len, rel) = let
   val none = $A.alloc<byte>(1)
@@ -4236,7 +3964,7 @@ implement run_wasm_cc(in_bv, in_len, out_bv, out_len) = let
   val argv = wasm_cc_argv(in_bv, in_len, out_bv, out_len, false)
   val none = $A.alloc<byte>(1)
   val @(fz_none, bv_none) = $A.freeze<byte>(none)
-  val rc = cc_start(CompileWasm(), argv, out_bv, out_len, in_bv, in_len, bv_none, 0)
+  val rc = cc_start(CcWasm(), argv, out_bv, out_len, in_bv, in_len, bv_none, 0)
   val () = $A.drop<byte>(fz_none, bv_none)
   val () = $A.free<byte>($A.thaw<byte>(fz_none))
 in rc end
@@ -5016,8 +4744,9 @@ fn write_changed_gen {sn:nat | sn < $B.BUILDER_CAP} (stamp: bool, path: string s
       val () = $B.builder_free(again)
     in FileSame() end
     else (if (if stamp then touch_sats_stamp() = 0 else true) then
-      (if write_settle(bv_p, pl, write_file_from_builder_m(bv_p, pl, again)) = 0 then FileWritten()
-        else FileNotWritten())
+      (case+ write_settled(bv_p, pl, write_file_from_builder_m(bv_p, pl, again)) of
+        | ~Settled() => FileWritten()
+        | ~Failed() => FileNotWritten())
       else let
         val () = $B.builder_free(again)
       in FileNotWritten() end)): file_changed
