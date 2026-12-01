@@ -388,6 +388,8 @@ staload "_bats_inputs.sats"
 
 
 
+
+
 fn toolchain_digest {lph:agz}
   (ph: !$A.borrow(byte, lph, 12288), phlen: int, out: !$B.builder_v >> $B.builder_v): bool
 
@@ -812,6 +814,10 @@ fn memo_fresh_in_check (out_b: $B.builder_v, in_b: $B.builder_v): bool
 
 fn closure_key_write {ll,lo:agz}{nl,no:pos}{lm:nat | lm <= nl; lm <= 524288}{om:nat | om <= no; om <= 524288}
   (list_bv: !$A.borrow(byte, ll, nl), list_len: int lm, out_bv: !$A.borrow(byte, lo, no), out_len: int om): bool
+
+
+
+
 
 
 
