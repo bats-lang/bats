@@ -35,6 +35,7 @@ staload "fixtures.sats"
 staload "pins.sats"
 staload "affected.sats"
 staload "merge_proof.sats"
+staload "lint.sats"
 staload "pins_check.sats"
 staload "check_push.sats"
 staload "prcheck.sats"
@@ -132,6 +133,7 @@ fn print_usage(): void = let
   val () = println! ("                               Clone the package repository at a full commit; prints BATS_REPOSITORY=<dir>")
   val () = println! ("  record-commit <commit>       Check the commit is in this repository; prints BATS_COMMIT=<commit>")
   val () = println! ("  check-pins <file>...         Fail the CI inputs that move: uses:, -latest images, versions, npm, curl (a moving input turns a passing commit red later; keyword: inputs of CI that move)")
+  val () = println! ("  lint                         Fail a source line over the width of 100 columns (keyword: lint)")
   val () = println! ("  affected <base> <head>       Print inert=true when only markdown files outside tests/ and bootstrap/ changed between two revisions (keyword: affected rule)")
   val () = println! ("  merge-proof <reviewed-sha> <head> [--repository <dir>]")
   val () = println! ("                               Print OK when the head is the reviewed head plus a merge of main (keyword: merge-proof)")
@@ -807,7 +809,7 @@ implement __BATS_main0 () = let
   (* bats with-env runs the command it is given; argv[1] is read before
      bats's own arguments are, so the command's own flags (--help, --) are
      its alone *)
-  val () = (if with_env_main () then () else if fixtures_main () then () else if pins_main () then () else if affected_main () then () else if merge_proof_main () then () else if pins_check_main () then () else if check_push_main () then () else if prcheck_main () then () else if fixture_shards_main () then () else bats_main ())
+  val () = (if with_env_main () then () else if fixtures_main () then () else if pins_main () then () else if lint_main () then () else if affected_main () then () else if merge_proof_main () then () else if pins_check_main () then () else if check_push_main () then () else if prcheck_main () then () else if fixture_shards_main () then () else bats_main ())
 in
   if has_build_err () then exit_void (if get_cap_exit () <> 0 then get_cap_exit () else 1)
   else if get_exit_code () <> 0 then exit_void (get_exit_code ())
