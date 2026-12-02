@@ -712,6 +712,8 @@ fn toolchain_digest {lph:agz}
 
 
 
+
+
 fn closure_key_equal {lk:agz}{nk:pos}{mk:nat | mk <= nk; mk <= 524288}
   (key_bv: !$A.borrow(byte, lk, nk), mk: int mk): bool
 

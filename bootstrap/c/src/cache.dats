@@ -500,7 +500,9 @@ in (if rc = 0 then 0 else if rc = 124 then 124 else if rc = 125 then 125 else 1)
 
 (* The key of patsopt's run on in into out, as 64 hex digits appended to
    hex; false when one of its parts cannot be had, and then the run is
-   not cached *)
+   not cached. The lookup of every module of a pass reads the pass's one
+   graph of --depgen's answers (build/.bats_graph, shared-cache, bats#681),
+   so patsopt --depgen runs once for the batch, not once for each module *)
 fn module_key {lph,lo,li:agz}{no,ni:pos}{om:nat | om <= no; om <= 524288}{im:nat | im <= ni; im <= 524288}
   (ph: !$A.borrow(byte, lph, 12288), phlen: int,
    out_bv: !$A.borrow(byte, lo, no), out_len: int om,
@@ -516,7 +518,7 @@ fn module_key {lph,lo,li:agz}{no,ni:pos}{om:nat | om <= no; om <= 524288}{im:nat
   val () = bput_v(key, " -d ")
   val () = copy_to_builder_v(in_bv, 0, in_len - 1, in_len, key)
   val () = put_char_v(key, 10)
-  val lrc = (if tool then list_inputs(ph, phlen, in_bv, in_len, false) else 1): int
+  val lrc = (if tool then list_inputs(ph, phlen, in_bv, in_len, true) else 1): int
   val () = (if lrc = 124 then cap_stopped(true, in_bv, in_len)
     else if lrc = 125 then cap_stopped(false, in_bv, in_len) else ())
   val listed = (lrc = 0): bool
