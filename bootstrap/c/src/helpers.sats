@@ -268,7 +268,6 @@ fn file_chmod_m {l:agz}{n:pos}{m:nat | m <= n; m <= 524288}
 
 
 
-
 fn is_verbose(): bool
 
 fn is_quiet(): bool
@@ -284,11 +283,6 @@ fn set_quiet(v: bool): void
 fn set_test_mode(v: bool): void
 
 fn set_cold(v: bool): void
-
-
-fn set_deny_deprecated(v: bool): void
-
-fn is_deny_deprecated(): bool
 
 
 
@@ -339,8 +333,6 @@ fn get_exit_code(): int
 
 
 fn get_cap_exit(): int
-
-
 
 
 
