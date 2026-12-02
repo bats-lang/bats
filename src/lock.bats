@@ -3019,6 +3019,7 @@ fn add_lex_error {pn:pos}{pm:nat | pm <= pn; pm <= 524288} {lp,ls:agz}{ns:pos}
         | UnterminatedString() => bput_v(m, "unterminated string literal")
         | UnterminatedExtcode() => bput_v(m, "unterminated extcode block")
         | UnterminatedUnsafe() => bput_v(m, "unterminated $UNSAFE begin...end block")
+        | MalformedDeprecated() => bput_v(m, "#deprecated must come right before a '#pub fun' or '#pub fn' declaration")
         | UnterminatedUnittest() =>
           if run then bput_v(m, "unterminated $UNITTEST.run begin...end block")
           else bput_v(m, "unterminated $UNITTEST begin...end block")): void
@@ -3696,6 +3697,246 @@ fn check_foreign {lf,ld:agz}{nf,nd:pos}{fm:nat | fm <= nf; fm <= VMAX}{dm:nat | 
   val () = project_free(whole2)
 in c end
 
+(* ============================================================
+   Deprecated functions (keyword: deprecated, bats#558)
+   ============================================================ *)
+
+(* names, with the name each #deprecated of xs marks appended, then a NUL *)
+fun deprecated_names_of {ls:agz}{ns:pos}{k:nat} .<k>.
+  (src: !$A.borrow(byte, ls, ns), sm: int ns, xs: !spans(ns, k),
+   names: !$B.builder_v >> $B.builder_v): void =
+  case+ xs of
+  | spans_nil() => ()
+  | spans_cons(sp, tl) => let
+      val () = (case+ sp of
+        | SDeprecated(_, _, s, e) => let
+            val () = copy_to_builder_v(src, s, e, sm, names)
+          in put_char_v(names, 0) end
+        | _ => ()): void
+    in deprecated_names_of(src, sm, tl, names) end
+
+(* names, with the names the #deprecated of the file at the NUL-terminated
+   path p[0, pm) mark *)
+fn deprecated_names_file {lp:agz}{pn:pos}{pm:nat | pm <= pn; pm <= 524288}
+  (p: !$A.borrow(byte, lp, pn), pm: int pm, names: !$B.builder_v >> $B.builder_v): void =
+  case+ read_whole_m(p, pm) of
+  | ~whole_err(_) => ()
+  | ~whole_ok(ar, piece, sm, n) => let
+      val @(fz_s, bv_s) = $A.freeze<byte>(piece)
+      val xs = lex_spans(bv_s, n, sm)
+      val () = deprecated_names_of(bv_s, sm, xs, names)
+      val () = spans_free(xs)
+      val () = $A.drop<byte>(fz_s, bv_s)
+    in whole_free(ar, $A.thaw<byte>(fz_s)) end
+
+(* names, with the names the #deprecated of each file of the NUL-separated
+   list files[off, len) mark *)
+fun deprecated_names_list {lf:agz}{nf:pos}{fm:nat | fm <= nf; fm <= VMAX}{off:nat | off <= fm} .<fm - off>.
+  (files: !$A.borrow(byte, lf, nf), fm: int fm, off: int off, len: int,
+   names: !$B.builder_v >> $B.builder_v): void =
+  if off >= len then ()
+  else let
+    val e = nul_in(files, off, fm)
+    var pb : $B.builder_v = $B.create()
+    val () = copy_to_builder_v(files, off, e + 1, fm, pb)
+    val @(pa, pal) = $B.into_arr(pb)
+    val @(fz_p, bv_p) = $A.freeze<byte>(pa)
+    val () = deprecated_names_file(bv_p, pal, names)
+    val () = $A.drop<byte>(fz_p, bv_p)
+    val () = $A.free<byte>($A.thaw<byte>(fz_p))
+  in if e >= fm then () else deprecated_names_list(files, fm, e + 1, len, names) end
+
+(* Whether the k bytes of nb from i are those of src from a *)
+fun deprecated_same {ln,ls:agz}{nn,ns:pos}{nm:nat | nm <= nn}{i,a:int}{k:nat} .<k>.
+  (nb: !$A.borrow(byte, ln, nn), nm: int nm, i: int i, src: !$A.borrow(byte, ls, ns), sm: int ns,
+   a: int a, k: int k): bool =
+  if k <= 0 then true
+  else if peek(nb, i, nm) = peek(src, a, sm) then deprecated_same(nb, nm, i + 1, src, sm, a + 1, k - 1)
+  else false
+
+(* Whether src[a, b) is one of the NUL-separated names nb[i, len) *)
+fun deprecated_listed {ln,ls:agz}{nn,ns:pos}{nm:nat | nm <= nn}{i:nat | i <= nm}{a,b:nat | a <= b} .<nm - i>.
+  (nb: !$A.borrow(byte, ln, nn), nm: int nm, i: int i, len: int,
+   src: !$A.borrow(byte, ls, ns), sm: int ns, a: int a, b: int b): bool =
+  if i >= len then false
+  else let
+    val e = nul_in(nb, i, nm)
+  in
+    if e - i = b - a && deprecated_same(nb, nm, i, src, sm, a, b - a) then true
+    else if e >= nm then false
+    else deprecated_listed(nb, nm, e + 1, len, src, sm, a, b)
+  end
+
+(* Past the end of the identifier that starts at i *)
+fun deprecated_ident_end {ls:agz}{ns:pos}{i:nat | i < ns} .<ns - i>.
+  (src: !$A.borrow(byte, ls, ns), sm: int ns, i: int i): [j:int | i < j; j <= ns] int j =
+  if i + 1 >= sm then sm
+  else if is_ident_byte(peek(src, i + 1, sm)) then deprecated_ident_end(src, sm, i + 1)
+  else i + 1
+
+(* The start of the spaces, tabs and newlines that end right before p *)
+fun deprecated_back_blank {ls:agz}{ns:pos}{p:nat} .<p>.
+  (src: !$A.borrow(byte, ls, ns), sm: int ns, p: int p): [q:nat | q <= p] int q =
+  if p <= 0 then 0
+  else let val b = peek(src, p - 1, sm) in
+    if b = 32 || b = 9 || b = 10 || b = 13 then deprecated_back_blank(src, sm, p - 1) else p
+  end
+
+(* The "{" of the group whose "}" is at p, or 0 *)
+fun deprecated_open_brace {ls:agz}{ns:pos}{p:nat} .<p>.
+  (src: !$A.borrow(byte, ls, ns), sm: int ns, p: int p): [r:nat | r <= p] int r =
+  if p <= 0 then 0
+  else if peek(src, p - 1, sm) = 123 then p - 1
+  else deprecated_open_brace(src, sm, p - 1)
+
+(* Whether the word "implement" ends at q *)
+fn deprecated_implement_at {ls:agz}{ns:pos}{q:nat}
+  (src: !$A.borrow(byte, ls, ns), sm: int ns, q: int q): bool = let
+  var c = @[char][9]('i', 'm', 'p', 'l', 'e', 'm', 'e', 'n', 't')
+in
+  if q < 9 then false
+  else if ~lit_at(src, q - 9, sm, c, 9) then false
+  else ~is_ident_byte(peek(src, q - 10, sm))
+end
+
+(* Whether the name at p is what an implement implements, after its
+   {...} groups: the function's body, not a use of it *)
+fun deprecated_after_implement {ls:agz}{ns:pos}{p:nat} .<p>.
+  (src: !$A.borrow(byte, ls, ns), sm: int ns, p: int p): bool = let
+  val q = deprecated_back_blank(src, sm, p)
+in
+  if q <= 0 then false
+  else if peek(src, q - 1, sm) = 125 then deprecated_after_implement(src, sm, deprecated_open_brace(src, sm, q - 1))
+  else deprecated_implement_at(src, sm, q)
+end
+
+(* cnt, with the error for the use src[i, j) of the deprecated function
+   it names, which the package pkg[0, km) declares, in the file at the
+   NUL-terminated path p[0, pl) *)
+fn deprecated_error {lp,ls,lk:agz}{pn,ns,nk:pos}{pm:nat | pm <= pn; pm <= 524288}{km:nat | km <= nk}
+  (p: !$A.borrow(byte, lp, pn), pm: int pm, pl: pos_t,
+   src: !$A.borrow(byte, ls, ns), sm: int ns, n: pos_t, i: pos_t, j: pos_t,
+   pkg: !$A.borrow(byte, lk, nk), km: int km, cnt: int, errs: !$B.builder_v >> $B.builder_v): int = let
+  var m : $B.builder_v = $B.create()
+  val () = bput_v(m, "a use of '")
+  val () = copy_to_builder_v(src, i, j, sm, m)
+  val () = bput_v(m, "', which package '")
+  val () = copy_to_builder_v(pkg, 0, km, km, m)
+  val () = bput_v(m, "' marks #deprecated (--deny-deprecated)")
+  var fy : $B.builder_v = $B.create()
+  val () = put_fancy(false, p, pm, base_start(p, pm, pl), pl, src, sm, n, i, m, fy)
+in add_error(cnt, fy, errs) end
+
+(* cnt, with an error for each use in the code src[i, e) of a name of
+   nb[0, len): a word that is not a field or member (after "." or "$")
+   and not the name an implement implements *)
+fun deprecated_scan {lp,ls,ln,lk:agz}{pn,ns,nn,nk:pos}{pm:nat | pm <= pn; pm <= 524288}{nm:nat | nm <= nn}{km:nat | km <= nk}{i:nat} .<max(ns - i, 0)>.
+  (p: !$A.borrow(byte, lp, pn), pm: int pm, pl: pos_t,
+   src: !$A.borrow(byte, ls, ns), sm: int ns, n: pos_t, i: int i, e: int,
+   nb: !$A.borrow(byte, ln, nn), nm: int nm, len: int,
+   pkg: !$A.borrow(byte, lk, nk), km: int km, cnt: int, errs: !$B.builder_v >> $B.builder_v): int =
+  if i >= e then cnt
+  else if i >= sm then cnt
+  else if ~is_ident_byte(peek(src, i, sm)) then
+    deprecated_scan(p, pm, pl, src, sm, n, i + 1, e, nb, nm, len, pkg, km, cnt, errs)
+  else let
+    val j = deprecated_ident_end(src, sm, i)
+    val prev = peek(src, i - 1, sm)
+    val hit = (if prev = 46 || prev = 36 || is_ident_byte(prev) then false
+               else if ~deprecated_listed(nb, nm, 0, len, src, sm, i, j) then false
+               else ~deprecated_after_implement(src, sm, i)): bool
+    val c = (if hit then deprecated_error(p, pm, pl, src, sm, n, i, j, pkg, km, cnt, errs) else cnt): int
+  in deprecated_scan(p, pm, pl, src, sm, n, j, e, nb, nm, len, pkg, km, c, errs) end
+
+(* cnt, with the errors for the uses in the code spans of xs *)
+fun deprecated_uses_in {lp,ls,ln,lk:agz}{pn,ns,nn,nk:pos}{pm:nat | pm <= pn; pm <= 524288}{nm:nat | nm <= nn}{km:nat | km <= nk}{k:nat} .<k>.
+  (p: !$A.borrow(byte, lp, pn), pm: int pm, pl: pos_t,
+   src: !$A.borrow(byte, ls, ns), sm: int ns, n: pos_t, xs: !spans(ns, k),
+   nb: !$A.borrow(byte, ln, nn), nm: int nm, len: int,
+   pkg: !$A.borrow(byte, lk, nk), km: int km, cnt: int, errs: !$B.builder_v >> $B.builder_v): int =
+  case+ xs of
+  | spans_nil() => cnt
+  | spans_cons(sp, tl) => let
+      val c = (case+ sp of
+        | SPass(s, e, verbatim) =>
+          if verbatim then cnt
+          else deprecated_scan(p, pm, pl, src, sm, n, s, e, nb, nm, len, pkg, km, cnt, errs)
+        | _ => cnt): int
+    in deprecated_uses_in(p, pm, pl, src, sm, n, tl, nb, nm, len, pkg, km, c, errs) end
+
+(* cnt, with the errors for the uses in the file at the NUL-terminated
+   path p[0, pl) *)
+fn deprecated_uses_file {lp,ln,lk:agz}{pn,nn,nk:pos}{pm:nat | pm <= pn; pm <= 524288}{nm:nat | nm <= nn}{km:nat | km <= nk}
+  (p: !$A.borrow(byte, lp, pn), pm: int pm, pl: pos_t,
+   nb: !$A.borrow(byte, ln, nn), nm: int nm, nlen: int,
+   pkg: !$A.borrow(byte, lk, nk), km: int km, cnt: int, errs: !$B.builder_v >> $B.builder_v): int =
+  case+ read_whole_m(p, pm) of
+  | ~whole_err(_) => cnt
+  | ~whole_ok(ar, piece, sm, n) => let
+      val @(fz_s, bv_s) = $A.freeze<byte>(piece)
+      val xs = lex_spans(bv_s, n, sm)
+      val c = deprecated_uses_in(p, pm, pl, bv_s, sm, n, xs, nb, nm, nlen, pkg, km, cnt, errs)
+      val () = spans_free(xs)
+      val () = $A.drop<byte>(fz_s, bv_s)
+      val () = whole_free(ar, $A.thaw<byte>(fz_s))
+    in c end
+
+(* cnt, with the errors for the uses in each file of the NUL-separated
+   list files[off, len) *)
+fun deprecated_uses_list {lf,ln,lk:agz}{nf,nn,nk:pos}{fm:nat | fm <= nf; fm <= VMAX}{off:nat | off <= fm}{nm:nat | nm <= nn}{km:nat | km <= nk} .<fm - off>.
+  (files: !$A.borrow(byte, lf, nf), fm: int fm, off: int off, len: int,
+   nb: !$A.borrow(byte, ln, nn), nm: int nm, nlen: int,
+   pkg: !$A.borrow(byte, lk, nk), km: int km, cnt: int, errs: !$B.builder_v >> $B.builder_v): int =
+  if off >= len then cnt
+  else let
+    val e = nul_in(files, off, fm)
+    var pb : $B.builder_v = $B.create()
+    val () = copy_to_builder_v(files, off, e + 1, fm, pb)
+    val pl = e - off
+    val @(pa, pal) = $B.into_arr(pb)
+    val @(fz_p, bv_p) = $A.freeze<byte>(pa)
+    val c = deprecated_uses_file(bv_p, pal, pl, nb, nm, nlen, pkg, km, cnt, errs)
+    val () = $A.drop<byte>(fz_p, bv_p)
+    val () = $A.free<byte>($A.thaw<byte>(fz_p))
+  in if e >= fm then c else deprecated_uses_list(files, fm, e + 1, len, nb, nm, nlen, pkg, km, c, errs) end
+
+(* The [package] name of ./bats.toml in nb, and its length; 0 when it
+   cannot be read *)
+fn own_package_name {l:agz} (nb: !$A.arr(byte, l, 256)): nlen =
+  case+ read_manifest() of
+  | ~$R.err(e) => let val () = toml_failure_free(e) in 0 end
+  | ~$R.ok(doc) => let
+      var sec_c = @[char][7]('p', 'a', 'c', 'k', 'a', 'g', 'e')
+      val @(fz_s, bv_s) = $A.freeze<byte>($S.from_char_array(sec_c, 7))
+      var key_c = @[char][4]('n', 'a', 'm', 'e')
+      val @(fz_k, bv_k) = $A.freeze<byte>($S.from_char_array(key_c, 4))
+      val nk = (case+ $T.get(doc, bv_s, 7, bv_k, 4, nb, 256) of
+        | ~$R.some(x) => x | ~$R.none() => 0): nlen
+      val () = $A.drop<byte>(fz_k, bv_k)
+      val () = $A.free<byte>($A.thaw<byte>(fz_k))
+      val () = $A.drop<byte>(fz_s, bv_s)
+      val () = $A.free<byte>($A.thaw<byte>(fz_s))
+      val () = $T.toml_free(doc)
+    in nk end
+
+(* cnt, with an error for each use, in the package's files files[0, fm),
+   of a function one of them marks #deprecated (keyword: deprecated) *)
+fn check_deprecated {lf:agz}{nf:pos}{fm:nat | fm <= nf; fm <= VMAX}
+  (files: !$A.borrow(byte, lf, nf), fm: int fm, cnt: int, errs: !$B.builder_v >> $B.builder_v): int = let
+  var names : $B.builder_v = $B.create()
+  val () = deprecated_names_list(files, fm, 0, fm, names)
+  val @(na, nl) = $B.into_arr(names)
+  val @(fz_n, bv_n) = $A.freeze<byte>(na)
+  val pkg = $A.alloc<byte>(256)
+  val pk = own_package_name(pkg)
+  val @(fz_k, bv_k) = $A.freeze<byte>(pkg)
+  val c = (if nl <= 0 then cnt else deprecated_uses_list(files, fm, 0, fm, bv_n, nl, nl, bv_k, pk, cnt, errs)): int
+  val () = $A.drop<byte>(fz_k, bv_k)
+  val () = $A.free<byte>($A.thaw<byte>(fz_k))
+  val () = $A.drop<byte>(fz_n, bv_n)
+  val () = $A.free<byte>($A.thaw<byte>(fz_n))
+in c end
+
 (* Prints cnt errors as Rust does; whether there were none *)
 fn report_errors (cnt: int, errs: $B.builder_v): bool =
   if cnt <= 0 then let val () = $B.builder_free(errs) in true end
@@ -3744,6 +3985,8 @@ fn validate_collect (errs: !$B.builder_v >> $B.builder_v, warns: !$B.builder_v >
   val c5 = check_dep_cycles(bv_x, reuse, bv_d, dlen, 0, dlen, c4, errs, pend)
   val c6 = check_cycles(bv_x, reuse, cycles_name_src(), bv_s, slen, 0, slen, c5, errs, pend)
   val c7 = check_foreign(reuse, bv_s, slen, bv_d, dlen, c6, errs, warns)
+  (* deprecated: not recorded as passed or failed, since the flag is not in the records' key *)
+  val c8 = (if is_deny_deprecated() then check_deprecated(bv_s, slen, c7, errs) else c7): int
   val () = $A.drop<byte>(fz_d, bv_d)
   val () = $A.free<byte>($A.thaw<byte>(fz_d))
   val () = $A.drop<byte>(fz_s, bv_s)
@@ -3751,7 +3994,7 @@ fn validate_collect (errs: !$B.builder_v >> $B.builder_v, warns: !$B.builder_v >
   val () = $A.drop<byte>(fz_x, bv_x)
   val () = $A.free<byte>($A.thaw<byte>(fz_x))
   val () = record_passed(c7 = 0, pend)
-in c7 end
+in c8 end
 
 (* Before check, build or test: the errors Rust's preprocess_all finds in
    the package's modules, its dependencies, src/lib.bats and its binaries,
