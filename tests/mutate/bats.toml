@@ -1,0 +1,3 @@
+[package]
+name = "mutate-fixture"
+kind = "lib"

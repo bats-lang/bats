@@ -268,6 +268,7 @@ fn file_chmod_m {l:agz}{n:pos}{m:nat | m <= n; m <= 524288}
 
 
 
+
 fn is_verbose(): bool
 
 fn is_quiet(): bool
@@ -283,6 +284,11 @@ fn set_quiet(v: bool): void
 fn set_test_mode(v: bool): void
 
 fn set_cold(v: bool): void
+
+
+fn set_deny_deprecated(v: bool): void
+
+fn is_deny_deprecated(): bool
 
 
 
@@ -333,6 +339,8 @@ fn get_exit_code(): int
 
 
 fn get_cap_exit(): int
+
+
 
 
 
@@ -3865,290 +3873,7 @@ fn jobs_effective (): [j:pos | j <= 256] int j
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn cc_pool_drain (): void
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-fn self_exe_note (): void
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-datavtype emit_lock =
-  | EmitLocked of ($F.fd)
-  | EmitNotNeeded of ()   (* an emit in bats itself: no child runs beside it *)
-  | EmitUnlocked of ()   (* said on stderr; the build fails *)
-
-
-fn emit_lock_held (lk: !emit_lock): bool
-
-
-
-
-
-
-
-fn emit_lock_take (): emit_lock
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-fn emit_lock_give (lk: emit_lock): void
-
-
-
-
-
-
-
-
-
-
-fn emit_start {ls,ln:agz}{ns,nn:pos}{ms:nat | ms <= ns; ms <= 524288}{nm:nat | nm <= nn; nm <= 524288}
-  (rest: $B.builder_v, src_bv: !$A.borrow(byte, ls, ns), ms: int ms,
-   note_bv: !$A.borrow(byte, ln, nn), nm: int nm): bool
 
 
 
