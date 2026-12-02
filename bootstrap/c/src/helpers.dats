@@ -249,6 +249,7 @@ val g_verbose = ref<bool>(false)
 val g_quiet = ref<bool>(false)
 val g_test_mode = ref<bool>(false)
 val g_cold = ref<bool>(false)
+val g_deny_deprecated = ref<bool>(false)
 val g_names_fresh = ref<bool>(false)
 val g_lock_dev = ref<bool>(false)
 val g_repo: ref(string) = ref("")
@@ -282,6 +283,11 @@ val g_cap_exit = ref<int>(0)
 
 
 
+
+
+
+
+(* --deny-deprecated: a use of a function the package marks #deprecated is an error (keyword: deprecated) *)
 
 
 
@@ -344,6 +350,8 @@ implement set_verbose(v) = !g_verbose := v
 implement set_quiet(v) = !g_quiet := v
 implement set_test_mode(v) = !g_test_mode := v
 implement set_cold(v) = !g_cold := v
+implement set_deny_deprecated(v) = !g_deny_deprecated := v
+implement is_deny_deprecated() = !g_deny_deprecated
 implement names_fresh () = !g_names_fresh
 implement names_set_fresh (v) = !g_names_fresh := v
 implement set_lock_dev(v) = !g_lock_dev := v
