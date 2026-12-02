@@ -39,6 +39,7 @@ staload "pins_check.sats"
 staload "check_push.sats"
 staload "prcheck.sats"
 staload "fixture_shards.sats"
+staload "mutate.sats"
 staload "_bats_inputs.sats"
 
 (* The subcommands *)
@@ -137,6 +138,8 @@ fn print_usage(): void = let
   val () = println! ("                               Print OK when the head is the reviewed head plus a merge of main (keyword: merge-proof)")
   val () = println! ("  pins-check <base> <head> [--compiler <dir>] [--repository <dir>] [--require-contains <sha>]")
   val () = println! ("                               Print OK when base...head moves only pins that exist, ahead, with the sidecars' sha256 (keyword: pins-check)")
+  val () = println! ("  mutate [--list] [--inplace] [--known <file>] [--only <lemma>]... [--repository <dir>] <module.bats>...")
+  val () = println! ("                               Check that the compiler rejects a false variant of each lemma of the modules; exit 1 when one is accepted (keyword: mutate)")
   val () = println! ("  check-push [--repository <dir>]")
   val () = println! ("                               Run the first-minute checks of a push: the locks against the pinned package repository, the compiler against its pin, BATS_PATSOPT_MEM_MB (keyword: check-push)")
   val () = println! ("  prcheck --diff <file> --body <file> [--ticket <file>] [--checks \"1 2 ..\"] [--width <n>] [--repo <owner/name>] [--branch <name>] [--resolve]")
@@ -807,7 +810,7 @@ implement __BATS_main0 () = let
   (* bats with-env runs the command it is given; argv[1] is read before
      bats's own arguments are, so the command's own flags (--help, --) are
      its alone *)
-  val () = (if with_env_main () then () else if fixtures_main () then () else if pins_main () then () else if affected_main () then () else if merge_proof_main () then () else if pins_check_main () then () else if check_push_main () then () else if prcheck_main () then () else if fixture_shards_main () then () else bats_main ())
+  val () = (if with_env_main () then () else if fixtures_main () then () else if pins_main () then () else if affected_main () then () else if merge_proof_main () then () else if mutate_main () then () else if pins_check_main () then () else if check_push_main () then () else if prcheck_main () then () else if fixture_shards_main () then () else bats_main ())
 in
   if has_build_err () then exit_void (if get_cap_exit () <> 0 then get_cap_exit () else 1)
   else if get_exit_code () <> 0 then exit_void (get_exit_code ())
