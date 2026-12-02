@@ -681,6 +681,112 @@ fn case_jobs_emit (t: !tool): void = let
   val () = same_file("emit_one.err", "emit_three.err", "stderr of failing emits, --jobs 1 and 3")
 in same_tree("emit_one/build", "emit_three/build", "build/ of failing emits, --jobs 1 and 3") end
 
+(* Module n of dir changed so that its .sats changes: a second public function (keyword: emit jobs) *)
+fn changed_module {sd,sn:nat} (dir: string sd, n: string sn): void = let
+  var path : $B.builder_v = $B.create()
+  val () = put(path, dir)
+  val () = put(path, "/src/m")
+  val () = put(path, n)
+  val () = put(path, ".bats")
+  var text : $B.builder_v = $B.create()
+  val () = put(text, "#include \"share/atspre_staload.hats\"\n\n#pub fn f_")
+  val () = put(text, n)
+  val () = put(text, " (): int\n\n#pub fn g_")
+  val () = put(text, n)
+  val () = put(text, " (): int\n\nimplement f_")
+  val () = put(text, n)
+  val () = put(text, " () = ")
+  val () = put(text, n)
+  val () = put(text, "\n\nimplement g_")
+  val () = put(text, n)
+  val () = put(text, " () = 0\n")
+in (if write_text(path, text) then () else die("cannot write a module of ", dir)) end
+
+(* The project in dir, checked once with --jobs 1, so its build/ and stamp are there for the next check *)
+fn checked_project {sd:nat} (t: !tool, dir: string sd): void = let
+  val () = project(dir)
+  val s = bats_split(t, dir, "", "check\n--jobs\n1", "first.out", "first.err")
+in (if s = 0 then () else die_file("the first check of ", dir, "first.err")) end
+
+(* The mode of dir/build set; false when it cannot be *)
+fn build_mode {sd:nat} (dir: string sd, mode: int): bool = let
+  val @(pa, pn) = exact_path(join(dir, "/build"))
+  val @(fz, bv) = $A.freeze<byte>(pa)
+  val r = $F.file_chmod(bv, pn, mode)
+  val () = $A.drop<byte>(fz, bv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in
+  case+ r of
+  | ~$R.ok(_) => true
+  | ~$R.err(_) => false
+end
+
+(* Whether dir/build can be opened for reading, as bats's lock test opens it (emit_locks_refused) *)
+fn build_opens {sd:nat} (dir: string sd): bool = let
+  val @(pa, pn) = exact_path(join(dir, "/build"))
+  val @(fz, bv) = $A.freeze<byte>(pa)
+  val opened = $F.file_open(bv, pn, $F.ReadOnly(), $F.OpenExisting(), 0)
+  val () = $A.drop<byte>(fz, bv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in
+  case+ opened of
+  | ~$R.ok(fd) => let
+      val () = $R.discard<int><$F.io_error>($F.file_close(fd))
+    in true end
+  | ~$R.err(_) => false
+end
+
+(* jobs-locks-refused: a build/ that cannot be opened, so not locked (EACCES, the arm ENOLCK takes): a --jobs 3
+   check runs every emit in bats itself and says, writes and answers exactly what --jobs 1 does *)
+fn case_jobs_locks_refused (t: !tool): void = let
+  val () = checked_project(t, "locks_one")
+  val () = checked_project(t, "locks_three")
+  val () = (if build_mode("locks_one", 192) && build_mode("locks_three", 192) then ()
+    else die("cannot set the mode of build/ to 0300", ""))
+in
+  if build_opens("locks_three") then let
+    val _ = build_mode("locks_one", 448)
+    val _ = build_mode("locks_three", 448)
+  in println! ("SKIP locks-refused (build/ was opened: run as a user without CAP_DAC_READ_SEARCH)") end
+  else let
+    val () = changed_module("locks_one", "2")
+    val () = changed_module("locks_one", "5")
+    val () = changed_module("locks_three", "2")
+    val () = changed_module("locks_three", "5")
+    val s1 = bats_split(t, "locks_one", "", "check\n--jobs\n1", "locks_one.out", "locks_one.err")
+    val s3 = bats_split(t, "locks_three", "", "check\n--jobs\n3", "locks_three.out", "locks_three.err")
+    val () = (if build_mode("locks_one", 448) && build_mode("locks_three", 448) then ()
+      else die("cannot set the mode of build/ back to 0700", ""))
+    val () = (if s1 = 0 then () else die_file("--jobs 1 with a build/ that refuses its lock failed", "", "locks_one.err"))
+    val () = (if s3 = 0 then () else die_file("--jobs 3 with a build/ that refuses its lock failed", "", "locks_three.err"))
+    val () = same_file("locks_one.out", "locks_three.out", "stdout of a build/ that refuses its lock, --jobs 1 and 3")
+    val () = same_file("locks_one.err", "locks_three.err", "stderr of a build/ that refuses its lock, --jobs 1 and 3")
+  in same_tree("locks_one/build", "locks_three/build", "build/ that refuses its lock, --jobs 1 and 3") end
+end
+
+(* jobs-stamp: five .sats change in one --jobs 3 check, so the children take the emit lock in turn: the stamp,
+   build/ and what is said are those of --jobs 1 *)
+fn case_jobs_stamp (t: !tool): void = let
+  val () = checked_project(t, "stamp_one")
+  val () = checked_project(t, "stamp_three")
+  val () = changed_module("stamp_one", "1")
+  val () = changed_module("stamp_one", "2")
+  val () = changed_module("stamp_one", "3")
+  val () = changed_module("stamp_one", "4")
+  val () = changed_module("stamp_one", "5")
+  val () = changed_module("stamp_three", "1")
+  val () = changed_module("stamp_three", "2")
+  val () = changed_module("stamp_three", "3")
+  val () = changed_module("stamp_three", "4")
+  val () = changed_module("stamp_three", "5")
+  val s1 = bats_split(t, "stamp_one", "", "check\n--jobs\n1", "stamp_one.out", "stamp_one.err")
+  val s3 = bats_split(t, "stamp_three", "", "check\n--jobs\n3", "stamp_three.out", "stamp_three.err")
+  val () = (if s1 = 0 && s3 = 0 then () else die_file("a check of five changed .sats failed", "", "stamp_three.err"))
+  val () = same_file("stamp_one/build/.sats_changed", "stamp_three/build/.sats_changed", "the stamp of five changed .sats, --jobs 1 and 3")
+  val () = same_file("stamp_one.out", "stamp_three.out", "stdout of five changed .sats, --jobs 1 and 3")
+  val () = same_file("stamp_one.err", "stamp_three.err", "stderr of five changed .sats, --jobs 1 and 3")
+in same_tree("stamp_one/build", "stamp_three/build", "build/ of five changed .sats, --jobs 1 and 3") end
+
 fn run_all (t: !tool): void = let
   val () = case_jobs_count(t)
   val () = case_jobs_short(t)
@@ -693,6 +799,8 @@ fn run_all (t: !tool): void = let
   val () = case_jobs_stderr(t)
   val () = case_jobs_noisy(t)
   val () = case_jobs_emit(t)
+  val () = case_jobs_locks_refused(t)
+  val () = case_jobs_stamp(t)
 in case_jobs_wasm(t) end
 
 implement main0 () = let

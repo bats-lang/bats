@@ -3801,6 +3801,23 @@ fn emit_said {li:agz}{ni:pos}{im:nat | im <= ni}{sn:nat}
   val () = prerr_builder(msg)
 in set_build_err() end
 
+(* emit jobs: whether a child emit had the emit lock, its exit status's bit 8 *)
+datatype emit_lock_seen =
+  | EmitLockTaken of ()
+  | EmitLockRefused of ()
+
+(* emit jobs: a child emit's exit status, decoded once: its bits 1 the emit failed, 2 the build failed, 4 the
+   stamp moved, 8 the lock was refused; any other code is one an emit never gives *)
+datavtype emit_status =
+  | EmitEnded of (bool, bool, bool, emit_lock_seen)
+  | EmitStatusUnexpected of (int)
+
+fn emit_status_of (st: int): emit_status =
+  if st >= 0 && st <= 15 then
+    EmitEnded(st mod 2 = 1, (st / 2) mod 2 = 1, (st / 4) mod 2 = 1,
+      (if st >= 8 then EmitLockRefused() else EmitLockTaken()))
+  else EmitStatusUnexpected(st)
+
 (* emit jobs: an emit job ends: its stdout, then its stderr, relayed to their ends (the child writes its
    stderr only after its stdout's text, and little of it: a failed write's line), the child waited for, then
    what its status says (emit_status_of): the stamp moved, the build failed, the note printed *)
@@ -3815,12 +3832,30 @@ fn emit_job_end {li,ln:agz}{ni,nn:pos}{im:nat | im <= ni}{nm:nat | nm <= nn}
   val () = $R.discard<int><$F.io_error>($F.file_close(err_fd))
   val () = $A.free<byte>(chunk)
   val () = (if out_read && err_read then () else emit_said(src_bv, im, "wrote output that could not be read"))
-  (* the status's bits: 1 the emit failed, 2 the build failed, 4 the stamp moved (emit_status) *)
   val failed = (case+ $P.child_wait_outcome(child) of
-    | ~$P.child_exited(st) => let
-        val () = (if (st / 4) mod 2 = 1 then names_set_fresh(false) else ())
-        val () = (if (st / 2) mod 2 = 1 then set_build_err() else ())
-      in st mod 2 = 1 || st > 7 end
+    | ~$P.child_exited(st) =>
+      (case+ emit_status_of(st) of
+      | ~EmitEnded(failed, broke, moved, lock) => let
+          val () = (if moved then names_set_fresh(false) else ())
+          val () = (if broke then set_build_err() else ())
+        in
+          case+ lock of
+          | EmitLockTaken() => failed
+          (* said once, here: the child said nothing of it (emit_lock_take); its .src stays empty *)
+          | EmitLockRefused() => let
+              val () = emit_said(src_bv, im, "could not lock 'build'")
+            in false end
+        end
+      | ~EmitStatusUnexpected(code) => let
+          var msg : $B.builder_v = $B.create()
+          val () = bput_v(msg, "error: the emit of '")
+          val () = copy_to_builder_v(src_bv, 0, im, im, msg)
+          val () = bput_v(msg, "' exited with ")
+          val () = put_int_v(msg, code)
+          val () = bput_v(msg, ", which an emit never gives\n")
+          val () = prerr_builder(msg)
+          val () = set_build_err()
+        in true end)
     | ~$P.child_signaled(_) => let
         val () = emit_said(src_bv, im, "was ended by a signal")
       in true end
@@ -4013,6 +4048,14 @@ datavtype self_exe =
 
 val g_self_exe = ref<self_exe>(SelfUnknown())
 
+(* emit jobs: whether build/ takes the emit lock, tested once before the first child emit; Serial runs every emit in bats itself *)
+datavtype emit_mode =
+  | EmitModeUntested of ()
+  | EmitModeLocks of ()
+  | EmitModeSerial of ()
+
+val g_emit_mode = ref<emit_mode>(EmitModeUntested())
+
 (* emit jobs: the first NUL of buf[p, k), else k *)
 fun self_nul {l:agz}{k:nat | k <= 4096}{p:nat | p <= k} .<k - p>.
   (buf: !$A.arr(byte, l, 4096), k: int k, p: int p): [r:nat | p <= r; r <= k] int r =
@@ -4092,7 +4135,50 @@ end
 #pub datavtype emit_lock =
   | EmitLocked of ($F.fd)
   | EmitNotNeeded of ()   (* an emit in bats itself: no child runs beside it *)
-  | EmitUnlocked of ()   (* said on stderr; the build fails *)
+  | EmitUnlocked of ()   (* refused: the child exits with bit 8, said by its parent *)
+
+(* emit jobs: whether this child's emit lock was refused, for its exit status's bit 8 *)
+val g_emit_lock_refused = ref<bool>(false)
+
+#pub fn emit_lock_refused (): bool
+
+implement emit_lock_refused () = !g_emit_lock_refused
+
+(* emit jobs: whether build/ refuses a lock: opened and locked at once, before any child emit; busy proves that locks work *)
+fn emit_locks_refused (): bool = let
+  val @(pa, pl) = str_into_arr("build")
+  val @(fz_p, bv_p) = $A.freeze<byte>(pa)
+  val opened = file_open_m(bv_p, pl, $F.ReadOnly(), $F.OpenExisting(), 0)
+  val () = $A.drop<byte>(fz_p, bv_p)
+  val () = $A.free<byte>($A.thaw<byte>(fz_p))
+in
+  case+ opened of
+  | ~$R.err(_) => true
+  | ~$R.ok(fd) => let
+      val refused = (case+ $F.fd_lock(fd, $F.LockExclusive(), $F.LockFailsAtOnce()) of
+        | ~$R.ok(_) => false
+        | ~$R.err(e) => (case+ e of $F.WouldBlock() => false | _ => true)): bool
+      (* the close releases the lock *)
+      val () = $R.discard<int><$F.io_error>($F.file_close(fd))
+    in refused end
+end
+
+(* emit jobs: whether emits run in bats itself, the lock tested the first time it is asked *)
+fn emit_serial (): bool = let
+  var taken : emit_mode = EmitModeUntested()
+  val () = ref_exch_elt<emit_mode>(g_emit_mode, taken)
+  val serial = (case+ taken of
+    | ~EmitModeUntested() => emit_locks_refused()
+    | ~EmitModeLocks() => false
+    | ~EmitModeSerial() => true): bool
+  var back : emit_mode = (if serial then EmitModeSerial() else EmitModeLocks()): emit_mode
+  val () = ref_exch_elt<emit_mode>(g_emit_mode, back)
+in
+  case+ back of
+  | ~EmitModeUntested() => serial
+  | ~EmitModeLocks() => serial
+  | ~EmitModeSerial() => serial
+end
 
 (* emit jobs: whether the stamp may be written: false only when the lock was refused *)
 #pub fn emit_lock_held (lk: !emit_lock): bool
@@ -4111,23 +4197,19 @@ implement emit_lock_take () = let
   val opened = file_open_m(bv_p, pl, $F.ReadOnly(), $F.OpenExisting(), 0)
   val () = $A.drop<byte>(fz_p, bv_p)
   val () = $A.free<byte>($A.thaw<byte>(fz_p))
-  fn refused (e: $F.io_error): emit_lock = let
-    var msg : $B.builder_v = $B.create()
-    val () = bput_v(msg, "error: cannot lock 'build': ")
-    val () = put_os_error(e, msg)
-    val () = bput_v(msg, "\n")
-    val () = prerr_builder(msg)
-    val () = set_build_err()
+  (* nothing said here: the parent says it once, from the exit status's bit 8 (emit_job_end) *)
+  fn refused (): emit_lock = let
+    val () = !g_emit_lock_refused := true
   in EmitUnlocked() end
 in
   case+ opened of
-  | ~$R.err(e) => refused(e)
+  | ~$R.err(_) => refused()
   | ~$R.ok(fd) =>
     (case+ $F.fd_lock(fd, $F.LockExclusive(), $F.LockWaits()) of
     | ~$R.ok(_) => EmitLocked(fd)
-    | ~$R.err(e) => let
+    | ~$R.err(_) => let
         val () = $R.discard<int><$F.io_error>($F.file_close(fd))
-      in refused(e) end)
+      in refused() end)
 end
 
 #pub fn emit_lock_give (lk: emit_lock): void
@@ -4140,7 +4222,8 @@ implement emit_lock_give (lk) =
 
 (* emit jobs: starts this bats as `<self> _emit <rest...>` (rest: the words after argv[0], each ended by a NUL) and queues the job, its stdout and stderr piped back
    and relayed in order when it ends; the note is printed when the emit fails. false, with nothing started and
-   every earlier job ended (so the caller's own emit keeps the order), when no path is known or the spawn fails. *)
+   every earlier job ended (so the caller's own emit keeps the order), when no path is known, the words are
+   longer than the child's 8191 bytes (emit_main), build/ refuses a lock (emit_serial) or the spawn fails. *)
 #pub fn emit_start {ls,ln:agz}{ns,nn:pos}{ms:nat | ms <= ns; ms <= 524288}{nm:nat | nm <= nn; nm <= 524288}
   (rest: $B.builder_v, src_bv: !$A.borrow(byte, ls, ns), ms: int ms,
    note_bv: !$A.borrow(byte, ln, nn), nm: int nm): bool
@@ -4149,8 +4232,10 @@ implement emit_start (rest, src_bv, ms, note_bv, nm) = let
   var eb0 : $B.builder_v = $B.create()
   val known = self_exe_put(eb0)
   val eb = eb0
+  (* argv[0], its NUL and the rest, as the child's args_read sees them *)
+  val fits = ($B.length(eb) + 1 + $B.length(rest) <= 8191): bool
 in
-  if ~known then let
+  if ~known || ~fits || emit_serial() then let
     val () = $B.builder_free(eb)
     val () = $B.builder_free(rest)
     val () = cc_pool_drain()
