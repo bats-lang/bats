@@ -811,7 +811,10 @@ fn in_bootstrap {l:agz}{m:nat | m <= 65536}{e:nat | e <= m}{p:nat | p <= e}
 fun names_bootstrap {l:agz}{m:nat | m <= 65536}{p:nat | p <= m} .<m - p>.
   (names: !$A.borrow(byte, l, 65536), p: int p, m: int m): int =
   if p >= m then 0
-  else (if in_bootstrap(names, p, line_end(names, p, m)) then 1 else 0) + names_bootstrap(names, next_line(names, p, m), m)
+  else let
+    val here = (if in_bootstrap(names, p, line_end(names, p, m)) then 1 else 0): int
+    val rest = names_bootstrap(names, next_line(names, p, m), m): int
+  in here + rest end
 
 (* Each changed path that is not one of the ten a pin move touches is said; a path under bootstrap/c/ is one when bats.lock moved (lock) *)
 fun names_check {l:agz}{m:nat | m <= 65536}{p:nat | p <= m} .<m - p>.
