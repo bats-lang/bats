@@ -320,50 +320,65 @@ fn emit_named {l:agz}{k:nat | k <= 8192} (buf: !$A.arr(byte, l, 8192), k: int k)
     else same(buf, k, st, i + 1)
 in e = st + 5 && same(buf, k, st, 0) end
 
+(* emit jobs: what emit_main did: ran the child emit (and exited), found another command, could not read the
+   arguments, or found _emit in arguments cut at the buffer's 8192 bytes *)
+
+
+
+
+
+
 (* emit jobs: a child emit, `bats _emit <src> <sats> <dats> <target> <unsafe> <test>` (emit_words): the module
    is emitted as preprocess_one does it in bats itself, with the stamp under the emit lock, and the child exits
    with the status bits its parent reads (emit_job_end): 1 the emit failed, 2 the build failed, 4 the stamp
-   moved. Answers false for any other command. *)
+   moved, 8 the emit lock was refused. A cut _emit writes nothing (emit_start starts none over 8191 bytes). *)
 
 
 implement emit_main () = let
   val args = $A.alloc<byte>(8192)
-  val k = (case+ $E.args_read(args, 8192) of | ~$R.some(k) => k | ~$R.none() => 0): [k:nat | k <= 8192] int k
-  val named = emit_named(args, k)
 in
-  if ~named then let
-    val () = $A.free<byte>(args)
-  in false end
-  else let
-    val build_target = (if emit_word_one(args, k, 5) then Wasm() else Native()): target
-    val is_unsafe = emit_word_one(args, k, 6)
-    val () = set_test_mode(emit_word_one(args, k, 7))
-    val @(sp, sm) = $B.into_arr(emit_word(args, k, 2))
-    val @(ssa, ss) = $B.into_arr(emit_word(args, k, 3))
-    val @(sda, sd) = $B.into_arr(emit_word(args, k, 4))
-    val () = $A.free<byte>(args)
-    val @(fz_sp, bv_sp) = $A.freeze<byte>(sp)
-    val @(fz_ss, bv_ss) = $A.freeze<byte>(ssa)
-    val @(fz_sd, bv_sd) = $A.freeze<byte>(sda)
-    (* names_fresh false at the end says the stamp moved (touch_sats_stamp) *)
-    val () = names_set_fresh(true)
-    val @(_, hs, sa, sl) = module_state(bv_sp, sm, bv_sd, sd, true)
-    val @(fz_sa, bv_sa) = $A.freeze<byte>(sa)
-    val rc = preprocess_changed(bv_sp, sm, bv_ss, ss, bv_sd, sd, bv_sa, sl, hs, build_target, is_unsafe, true)
-    val () = $A.drop<byte>(fz_sa, bv_sa)
-    val () = $A.free<byte>($A.thaw<byte>(fz_sa))
-    val () = $A.drop<byte>(fz_sd, bv_sd)
-    val () = $A.free<byte>($A.thaw<byte>(fz_sd))
-    val () = $A.drop<byte>(fz_ss, bv_ss)
-    val () = $A.free<byte>($A.thaw<byte>(fz_ss))
-    val () = $A.drop<byte>(fz_sp, bv_sp)
-    val () = $A.free<byte>($A.thaw<byte>(fz_sp))
-    val failed = (if rc <> 0 then 1 else 0): int
-    val broke = (if has_build_err() then 2 else 0): int
-    val moved = (if names_fresh() then 0 else 4): int
-    val status = failed + broke + moved
-    val () = exit_void(status)
-  in true end
+  case+ $E.args_read(args, 8192) of
+  | ~$R.none() => let
+      val () = $A.free<byte>(args)
+    in EmitArgsUnread() end
+  | ~$R.some(k) =>
+      if ~emit_named(args, k) then let
+        val () = $A.free<byte>(args)
+      in EmitNotCalled() end
+      else if k >= 8192 then let
+        val () = $A.free<byte>(args)
+      in EmitArgsCut() end
+      else let
+        val build_target = (if emit_word_one(args, k, 5) then Wasm() else Native()): target
+        val is_unsafe = emit_word_one(args, k, 6)
+        val () = set_test_mode(emit_word_one(args, k, 7))
+        val @(sp, sm) = $B.into_arr(emit_word(args, k, 2))
+        val @(ssa, ss) = $B.into_arr(emit_word(args, k, 3))
+        val @(sda, sd) = $B.into_arr(emit_word(args, k, 4))
+        val () = $A.free<byte>(args)
+        val @(fz_sp, bv_sp) = $A.freeze<byte>(sp)
+        val @(fz_ss, bv_ss) = $A.freeze<byte>(ssa)
+        val @(fz_sd, bv_sd) = $A.freeze<byte>(sda)
+        (* names_fresh false at the end says the stamp moved (touch_sats_stamp) *)
+        val () = names_set_fresh(true)
+        val @(_, hs, sa, sl) = module_state(bv_sp, sm, bv_sd, sd, true)
+        val @(fz_sa, bv_sa) = $A.freeze<byte>(sa)
+        val rc = preprocess_changed(bv_sp, sm, bv_ss, ss, bv_sd, sd, bv_sa, sl, hs, build_target, is_unsafe, true)
+        val () = $A.drop<byte>(fz_sa, bv_sa)
+        val () = $A.free<byte>($A.thaw<byte>(fz_sa))
+        val () = $A.drop<byte>(fz_sd, bv_sd)
+        val () = $A.free<byte>($A.thaw<byte>(fz_sd))
+        val () = $A.drop<byte>(fz_ss, bv_ss)
+        val () = $A.free<byte>($A.thaw<byte>(fz_ss))
+        val () = $A.drop<byte>(fz_sp, bv_sp)
+        val () = $A.free<byte>($A.thaw<byte>(fz_sp))
+        val failed = (if rc <> 0 then 1 else 0): int
+        val broke = (if has_build_err() then 2 else 0): int
+        val moved = (if names_fresh() then 0 else 4): int
+        val refused = (if emit_lock_refused() then 8 else 0): int
+        val status = failed + broke + moved + refused
+        val () = exit_void(status)
+      in EmitRan() end
 end
 
 (* ============================================================

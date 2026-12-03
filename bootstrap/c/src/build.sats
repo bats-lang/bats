@@ -320,9 +320,24 @@ fn preprocess_one
 
 
 
+datavtype emit_call =
+  | EmitRan of ()
+  | EmitNotCalled of ()
+  | EmitArgsUnread of ()
+  | EmitArgsCut of ()
 
 
-fn emit_main (): bool
+
+
+
+fn emit_main (): emit_call
+
+
+
+
+
+
+
 
 
 
