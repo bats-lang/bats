@@ -803,7 +803,7 @@ fun names_has {l:agz}{m:nat | m <= 65536}{p:nat | p <= m}{sn:nat} .<m - p>.
   else names_has(names, next_line(names, p, m), m, path)
 
 (* Whether the path names[p, e) is under bootstrap/c/, the C a moved bats.lock regenerates (keyword: pins-check bootstrap) *)
-fn in_bootstrap {l:agz}{m:nat | m <= 65536}{e:nat | e <= m}{p:nat | p <= e}
+fn in_bootstrap {l:agz}{e:nat | e <= 65536}{p:nat | p <= e}
   (names: !$A.borrow(byte, l, 65536), p: int p, e: int e): bool =
   starts_at(names, p, e, "bootstrap/c/")
 
