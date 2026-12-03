@@ -38,18 +38,15 @@ staload F = "file/src/lib.sats"
 #include <string.h>
 #include <unistd.h>
 #include <sys/wait.h>
-#include <sys/resource.h>
 #include <fcntl.h>
 #include <errno.h>
 #include <string.h>
-#include <signal.h>
 
 typedef struct {
   int pid;
   int stdin_parent_fd;
   int stdout_parent_fd;
   int stderr_parent_fd;
-  int directory_failed;
 } _spawn_result_t;
 
 extern char **environ;
@@ -124,34 +121,18 @@ static int _proc_exec(const char *path, const char *argv_buf, int argv_count,
 /* Global to pass result back (avoids returning struct by value issues) */
 static _spawn_result_t _spawn_res;
 
-/* address-limit: RLIMIT_AS, soft and hard, as ulimit -v sets both; 0 or -1 with errno. */
-static int _set_address_limit(int bytes) {
-  struct rlimit rl;
-  rl.rlim_cur = (rlim_t)bytes;
-  rl.rlim_max = (rlim_t)bytes;
-  return setrlimit(RLIMIT_AS, &rl);
-}
-
-/* spawn-directory: dir is the child's working directory, or NULL to keep the
-   parent's; a chdir that fails is reported apart from an exec that fails
-   (_spawn_res.directory_failed is 1, the errno is returned as for exec).
-   address-limit: address_limit < 0 is no limit; else the child's RLIMIT_AS in
-   bytes, set between fork and exec (a failure is reported as an exec's is). */
 static int _proc_spawn(
   const char *path,
-  const char *dir,
   const char *argv_buf, int argv_count,
   const char *envp_buf, int envp_count,
   int stdin_mode, int stdin_fd,
   int stdout_mode, int stdout_fd,
-  int stderr_mode, int stderr_fd,
-  int address_limit
+  int stderr_mode, int stderr_fd
 ) {
   _spawn_res.pid = -1;
   _spawn_res.stdin_parent_fd = -1;
   _spawn_res.stdout_parent_fd = -1;
   _spawn_res.stderr_parent_fd = -1;
-  _spawn_res.directory_failed = 0;
 
   int stdin_pipe[2] = {-1, -1};
   int stdout_pipe[2] = {-1, -1};
@@ -176,9 +157,9 @@ static int _proc_spawn(
     }
   }
 
-  /* The child writes which step failed (0 exec, 1 chdir) and its errno
-     here; close-on-exec, so a successful exec closes it and the parent
-     reads nothing (as Rust's Command::spawn does) */
+  /* The child writes errno here when exec fails; close-on-exec, so a
+     successful exec closes it and the parent reads nothing (as Rust's
+     Command::spawn does) */
   int exec_err[2] = {-1, -1};
   if (pipe(exec_err) < 0
       || fcntl(exec_err[0], F_SETFD, FD_CLOEXEC) < 0
@@ -270,16 +251,12 @@ static int _proc_spawn(
     } else if (stderr_mode == 2) {
       int dn = open("/dev/null", O_WRONLY); if (dn >= 0) { dup2(dn, 2); close(dn); }
     }
+    _exec_search(path, (char *const *)argv_ptrs,
+           inherit ? envv : (char *const *)envp_ptrs);
     {
-      int report[2] = {0, 0};
+      int e = errno;
       ssize_t w;
-      if (address_limit < 0 || _set_address_limit(address_limit) == 0) {
-        if (dir && chdir(dir) < 0) report[0] = 1;
-        else _exec_search(path, (char *const *)argv_ptrs,
-               inherit ? envv : (char *const *)envp_ptrs);
-      }
-      report[1] = errno;
-      do { w = write(exec_err[1], report, sizeof report); } while (w < 0 && errno == EINTR);
+      do { w = write(exec_err[1], &e, sizeof e); } while (w < 0 && errno == EINTR);
     }
     _exit(127);
   }
@@ -287,14 +264,11 @@ static int _proc_spawn(
   free(envv); free(argv_ptrs); free(envp_ptrs);
   close(exec_err[1]);
   {
-    int report[2] = {0, 0};
-    int e;
+    int e = 0;
     ssize_t r;
-    do { r = read(exec_err[0], report, sizeof report); } while (r < 0 && errno == EINTR);
+    do { r = read(exec_err[0], &e, sizeof e); } while (r < 0 && errno == EINTR);
     close(exec_err[0]);
-    e = report[1];
-    if (r == (ssize_t)sizeof report) {
-      _spawn_res.directory_failed = report[0];
+    if (r == (ssize_t)sizeof e) {
       int st;
       while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
       if (stdin_pipe[0] >= 0) { close(stdin_pipe[0]); close(stdin_pipe[1]); }
@@ -328,7 +302,6 @@ static int _proc_error_text(int code, char *buf, int max) {
 static int _spawn_get_stdin_fd(void) { return _spawn_res.stdin_parent_fd; }
 static int _spawn_get_stdout_fd(void) { return _spawn_res.stdout_parent_fd; }
 static int _spawn_get_stderr_fd(void) { return _spawn_res.stderr_parent_fd; }
-static int _spawn_get_directory_failed(void) { return _spawn_res.directory_failed; }
 
 static int _proc_wait(int pid) {
   int status;
@@ -363,21 +336,6 @@ static int _proc_wait_outcome(int pid, int nohang, int *number) {
   *number = status;
   return 3;
 }
-
-/* signal-send (process#116): kill(2) of one process (pid > 0 by the
-   bats type) with the signal named by which, 0 to 8 by the bats type,
-   mapped to the platform's own number. kind 0 sent, 1 ESRCH, 2 EPERM,
-   3 any other errno (written to *number). */
-static const int _proc_signals[9] =
-  { SIGHUP, SIGINT, SIGQUIT, SIGKILL, SIGTERM, SIGUSR1, SIGUSR2, SIGSTOP, SIGCONT };
-static int _proc_signal(int pid, int which, int *number) {
-  *number = 0;
-  if (kill((pid_t)pid, _proc_signals[which]) == 0) return 0;
-  *number = errno;
-  if (*number == ESRCH) return 1;
-  if (*number == EPERM) return 2;
-  return 3;
-}
 #endif
 %}
 
@@ -409,33 +367,6 @@ static int _proc_signal(int pid, int which, int *number) {
 
 
 
-
-
-
-
-
-(* unreaped-child (process#121): a linear child handle whose pid is positive
-   in its type, so it never names a process group or every process. Made by
-   the _unreaped spawns; consumed by unreaped_wait, and by unreaped_try_wait
-   once the child has ended, so no handle outlives the reap. *)
-
-
-
-(* unreaped-child: spawn_pipes with an unreaped_child for the child *)
-
-
-
-
-
-
-
-
-(* spawn-directory: how a spawn in a directory ended, each outcome its own
-   constructor. spawn_started: the child runs, in the directory. spawn_failed:
-   the errno (> 0) of a pipe, a fork, an exec that could not run (ENOENT for a
-   command found nowhere) or a list too long (E2BIG), as spawn's err.
-   spawn_directory_failed: the child could not enter the directory, with
-   chdir's errno (ENOENT for a missing one, ENOTDIR for a file); nothing ran. *)
 
 
 
@@ -495,56 +426,6 @@ static int _proc_signal(int pid, int which, int *number) {
 
 (* Asks without blocking whether the child has ended; an ended child is
    reaped, as child_try_wait does. *)
-
-
-(* signal-send (process#116): the signals a process can be sent, by name;
-   each is the platform's own number (SIGUSR1 is 10 on Linux, 30 on macOS). *)
-
-
-
-
-
-
-
-
-
-
-
-(* signal-send: what kill(2) answered. signal_sent: the signal was sent.
-   signal_no_process: no such process (ESRCH). signal_not_permitted: this
-   process may not signal it (EPERM). signal_unexpected: any other errno,
-   which kill does not document for a valid signal and a pid > 0. *)
-
-
-
-
-
-
-(* signal-send: sends the signal to the child, which stays the caller's to
-   wait for (a stopped or killed child is still reaped by a wait). The child
-   is an unreaped_child (unreaped-child): its pid is positive, and the handle
-   a spawn made no longer exists once a wait has reaped the child. *)
-
-
-(* unreaped-child: the answer of unreaped_try_wait. unreaped_running gives the
-   handle back; unreaped_ended has reaped the child, so there is no handle. *)
-
-
-
-
-(* unreaped-child: waits for the child and says how it ended, as
-   child_wait_outcome does; the handle is spent. *)
-
-
-(* unreaped-child: asks without blocking whether the child has ended, as
-   child_try_wait_outcome does; the handle comes back only while it runs. *)
-
-
-(* unreaped-child: the child's pid, positive in its type *)
-
-
-(* signal-send: sends the signal to the process pid; pid > 0 in the type, so
-   a process group (0, -n) or every process (-1) cannot be named. *)
 
 
 (* Deprecated, kept for compatibility: wait/signal folds a signal into a failed wait, process#81 removes it; use child_wait_outcome. *)
@@ -659,78 +540,6 @@ static int _proc_signal(int pid, int which, int *number) {
 
 
 
-(* unreaped-child: spawn_proved, with the child as an unreaped_child *)
-
-
-
-
-
-
-
-
-
-
-
-(* unreaped-child: spawn_inherit_env_with_proved, with the child as an
-   unreaped_child *)
-
-
-
-
-
-
-
-
-
-
-
-(* unreaped-child: spawn_inherit_env_proved, with the child as an
-   unreaped_child *)
-
-
-
-
-
-
-
-
-
-
-(* address-limit: as spawn_inherit_env_with_proved, with the child's address
-   space (RLIMIT_AS, soft and hard) limited to address_limit_bytes, set in the
-   child between fork and exec; a limit the system refuses fails the spawn with
-   its errno, as an exec that could not run does. Detail in CLAUDE.md. *)
-
-
-
-
-
-
-
-
-
-
-
-
-(* spawn-directory: as spawn_inherit_env_with_proved, with the child started in
-   directory, whose NUL (directory_nul) is proved in its own cells as the
-   path's is. A relative directory is taken from this process's working
-   directory; the child enters it before the exec, so a relative path or PATH
-   entry is then taken from directory. This process's directory is unchanged. *)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 (* exec-replace: replaces this process, returns only an errno; detail in CLAUDE.md. *)
 
 
@@ -822,18 +631,18 @@ in @(b, count, fits) end
    Implementations
    ============================================================ *)
 
-(* The C spawn on raw pointers: path and directory (null: the parent's) are
-   C strings, argv and envp the joined lists. Every typed spawn comes here. *)
-fn _spawn_ptrs
+fn _spawn_raw
+  {lp:agz}
+  {la:agz}{na:pos}
+  {le:agz}{ne:pos}
   {sin:bool}{sout:bool}{serr:bool}
-  (path: ptr, directory: ptr,
-   argv: ptr, argv_count: int,
-   envp: ptr, envp_count: int,
-   address_limit: int,
+  (path: !$A.borrow(byte, lp, 524288),
+   argv: !$A.borrow(byte, la, na), argv_count: int,
+   envp: !$A.borrow(byte, le, ne), envp_count: int,
    stdin_cfg: stream_config(sin),
    stdout_cfg: stream_config(sout),
    stderr_cfg: stream_config(serr))
-  : spawn_outcome(sin, sout, serr) = let
+  : $R.result(spawn_pipes(sin, sout, serr), int) = let
   val sin_mode = _cfg_mode(stdin_cfg)
   val sin_fd = _cfg_fd(stdin_cfg)
   val sout_mode = _cfg_mode(stdout_cfg)
@@ -841,8 +650,10 @@ fn _spawn_ptrs
   val serr_mode = _cfg_mode(stderr_cfg)
   val serr_fd = _cfg_fd(stderr_cfg)
   val pid =  $extfcall(int, "_proc_spawn",
-    path, directory, argv, argv_count, envp, envp_count,
-    sin_mode, sin_fd, sout_mode, sout_fd, serr_mode, serr_fd, address_limit) 
+    $UNSAFE.castvwtp1{ptr}(path),
+    $UNSAFE.castvwtp1{ptr}(argv), argv_count,
+    $UNSAFE.castvwtp1{ptr}(envp), envp_count,
+    sin_mode, sin_fd, sout_mode, sout_fd, serr_mode, serr_fd) 
 in
   if pid >= 0 then let
     val stdin_pfd =  $extfcall(int, "_spawn_get_stdin_fd") 
@@ -855,45 +666,14 @@ in
     val () = _consume_cfg(stdout_cfg)
     val () = _consume_cfg(stderr_cfg)
   in
-    spawn_started(spawn_pipes_mk(child_mk(pid), sin_end, sout_end, serr_end))
+    $R.ok(spawn_pipes_mk(child_mk(pid), sin_end, sout_end, serr_end))
   end
   else let
     val () = _consume_cfg(stdin_cfg)
     val () = _consume_cfg(stdout_cfg)
     val () = _consume_cfg(stderr_cfg)
-    val in_directory =  $extfcall(int, "_spawn_get_directory_failed") 
-  in
-    if in_directory = 1 then spawn_directory_failed(0 - pid)
-    else spawn_failed(0 - pid)
-  end
+  in $R.err(0 - pid) end
 end
-
-(* The forms without a directory: the C is given none, so a chdir cannot
-   fail and spawn_directory_failed does not come; its errno is kept all the same. *)
-fn _result_of_outcome {sin,sout,serr:bool}
-  (o: spawn_outcome(sin, sout, serr)): $R.result(spawn_pipes(sin, sout, serr), int) =
-  case+ o of
-  | ~spawn_started(sp) => $R.ok(sp)
-  | ~spawn_failed(e) => $R.err(e)
-  | ~spawn_directory_failed(e) => $R.err(e)
-
-fn _spawn_raw
-  {lp:agz}
-  {la:agz}{na:pos}
-  {le:agz}{ne:pos}
-  {sin:bool}{sout:bool}{serr:bool}
-  (path: !$A.borrow(byte, lp, 524288),
-   argv: !$A.borrow(byte, la, na), argv_count: int,
-   envp: !$A.borrow(byte, le, ne), envp_count: int,
-   stdin_cfg: stream_config(sin),
-   stdout_cfg: stream_config(sout),
-   stderr_cfg: stream_config(serr))
-  : $R.result(spawn_pipes(sin, sout, serr), int) =
-  _result_of_outcome(_spawn_ptrs(
-     $UNSAFE.castvwtp1{ptr}(path) , the_null_ptr,
-     $UNSAFE.castvwtp1{ptr}(argv) , argv_count,
-     $UNSAFE.castvwtp1{ptr}(envp) , envp_count, ~1,
-    stdin_cfg, stdout_cfg, stderr_cfg))
 
 implement child_wait(c) = let
   val+ ~child_mk(pid) = c
@@ -935,76 +715,6 @@ in
   else if kind = 2 then child_ended(child_wait_failed(number))
   else child_ended(child_wait_unexpected(number))
 end
-
-(* signal-send: the index of a signal in _proc_signals *)
-fn _signal_index (s: signal_name): [w:nat | w < 9] int w =
-  case+ s of
-  | signal_hangup() => 0
-  | signal_interrupt() => 1
-  | signal_quit() => 2
-  | signal_kill() => 3
-  | signal_terminate() => 4
-  | signal_user1() => 5
-  | signal_user2() => 6
-  | signal_stop() => 7
-  | signal_continue() => 8
-
-fn _signal_send (pid: int, s: signal_name): signal_outcome = let
-  var number: int = 0
-  val kind =  $extfcall(int, "_proc_signal", pid, _signal_index(s), addr@number) 
-in
-  if kind = 0 then signal_sent()
-  else if kind = 1 then signal_no_process()
-  else if kind = 2 then signal_not_permitted()
-  else signal_unexpected(number)
-end
-
-implement child_signal(c, s) = let
-  val+ @unreaped_child_mk(pid) = c
-  val p = pid
-  prval () = fold@(c)
-in _signal_send(p, s) end
-
-implement unreaped_wait(c) = let
-  val+ ~unreaped_child_mk(pid) = c
-  var number: int = 0
-  val kind =  $extfcall(int, "_proc_wait_outcome", pid, 0, addr@number) 
-in
-  if kind = 0 then child_exited(number)
-  else if kind = 1 then child_signaled(number)
-  else if kind = 2 then child_wait_failed(number)
-  else child_wait_unexpected(number)
-end
-
-implement unreaped_try_wait(c) = let
-  val+ ~unreaped_child_mk(pid) = c
-  var number: int = 0
-  val kind =  $extfcall(int, "_proc_wait_outcome", pid, 1, addr@number) 
-in
-  if kind = 4 then unreaped_running(unreaped_child_mk(pid))
-  else if kind = 0 then unreaped_ended(child_exited(number))
-  else if kind = 1 then unreaped_ended(child_signaled(number))
-  else if kind = 2 then unreaped_ended(child_wait_failed(number))
-  else unreaped_ended(child_wait_unexpected(number))
-end
-
-implement unreaped_pid(c) = let
-  val+ @unreaped_child_mk(pid) = c
-  val p = pid
-  prval () = fold@(c)
-in p end
-
-(* unreaped-child: a spawned as the published spawn_pipes *)
-fn _spawned_as_pipes {sin,sout,serr:bool}
-  (r: $R.result(spawned(sin, sout, serr), int)): $R.result(spawn_pipes(sin, sout, serr), int) =
-  case+ r of
-  | ~$R.ok(sp) => let
-      val+ ~spawned_mk(c, i, o, e) = sp
-      val+ ~unreaped_child_mk(pid) = c
-    in $R.ok(spawn_pipes_mk(child_mk(pid), i, o, e)) end
-  | ~$R.err(n) => $R.err(n)
-
-implement pid_signal {p} (pid, s) = _signal_send(pid, s)
 
 implement child_pid(c) = let
   val+ @child_mk(pid) = c
@@ -1092,26 +802,23 @@ fn _spawn_raw_proved
   (nul: NUL_AT(cs, np, k) | path: !$A.cborrow(lp, np, cs),
    argv: !$A.borrow(byte, la, na), argv_count: int,
    envp: !$A.borrow(byte, le, ne), envp_count: int,
-   address_limit: int,
    stdin_cfg: stream_config(sin),
    stdout_cfg: stream_config(sout),
    stderr_cfg: stream_config(serr))
-  : $R.result(spawned(sin, sout, serr), int) = let
+  : $R.result(spawn_pipes(sin, sout, serr), int) = let
   val sin_mode = _cfg_mode(stdin_cfg)
   val sin_fd = _cfg_fd(stdin_cfg)
   val sout_mode = _cfg_mode(stdout_cfg)
   val sout_fd = _cfg_fd(stdout_cfg)
   val serr_mode = _cfg_mode(stderr_cfg)
   val serr_fd = _cfg_fd(stderr_cfg)
-  (* unreaped-child: _proc_spawn returns the child's pid (> 0) or minus an
-     errno; the branch on it below is what proves the pid positive *)
-  val pid =  $extfcall([r:int] int r, "_proc_spawn",
-    $UNSAFE.castvwtp1{ptr}(path), the_null_ptr,
+  val pid =  $extfcall(int, "_proc_spawn",
+    $UNSAFE.castvwtp1{ptr}(path),
     $UNSAFE.castvwtp1{ptr}(argv), argv_count,
     $UNSAFE.castvwtp1{ptr}(envp), envp_count,
-    sin_mode, sin_fd, sout_mode, sout_fd, serr_mode, serr_fd, address_limit) 
+    sin_mode, sin_fd, sout_mode, sout_fd, serr_mode, serr_fd) 
 in
-  if pid > 0 then let
+  if pid >= 0 then let
     val stdin_pfd =  $extfcall(int, "_spawn_get_stdin_fd") 
     val stdout_pfd =  $extfcall(int, "_spawn_get_stdout_fd") 
     val stderr_pfd =  $extfcall(int, "_spawn_get_stderr_fd") 
@@ -1122,7 +829,7 @@ in
     val () = _consume_cfg(stdout_cfg)
     val () = _consume_cfg(stderr_cfg)
   in
-    $R.ok(spawned_mk(unreaped_child_mk(pid), sin_end, sout_end, serr_end))
+    $R.ok(spawn_pipes_mk(child_mk(pid), sin_end, sout_end, serr_end))
   end
   else let
     val () = _consume_cfg(stdin_cfg)
@@ -1143,16 +850,7 @@ implement path_of_string_proved {sn} (s) = let
   prval nul = NUL_mk(len_ok, nul_ok)
 in (nul | a) end
 
-(* E2BIG, as _too_big, for the unreaped spawns *)
-fn _spawned_too_big {sin,sout,serr:bool}
-  (stdin_cfg: stream_config(sin), stdout_cfg: stream_config(sout), stderr_cfg: stream_config(serr))
-  : $R.result(spawned(sin, sout, serr), int) = let
-  val () = _consume_cfg(stdin_cfg)
-  val () = _consume_cfg(stdout_cfg)
-  val () = _consume_cfg(stderr_cfg)
-in $R.err(E2BIG) end
-
-implement spawn_unreaped {sin}{sout}{serr}{lp}{np}{cs}{k}
+implement spawn_proved {sin}{sout}{serr}{lp}{np}{cs}{k}
   (nul | path, argv, envp, stdin_cfg, stdout_cfg, stderr_cfg) = let
   val @(argv_b, argc, argv_fits) = _build_from_list(argv)
   val @(argv_arr, _) = $B.into_arr(argv_b)
@@ -1161,70 +859,20 @@ implement spawn_unreaped {sin}{sout}{serr}{lp}{np}{cs}{k}
   val @(envp_arr, _) = $B.into_arr(envp_b)
   val @(fz_e, bv_e) = $A.freeze<byte>(envp_arr)
   val r = (if argv_fits && envp_fits then
-    _spawn_raw_proved(nul | path, bv_a, argc, bv_e, envp_c, ~1, stdin_cfg, stdout_cfg, stderr_cfg)
-    else _spawned_too_big(stdin_cfg, stdout_cfg, stderr_cfg)): $R.result(spawned(sin, sout, serr), int)
+    _spawn_raw_proved(nul | path, bv_a, argc, bv_e, envp_c, stdin_cfg, stdout_cfg, stderr_cfg)
+    else _too_big(stdin_cfg, stdout_cfg, stderr_cfg)): $R.result(spawn_pipes(sin, sout, serr), int)
   val () = $A.drop<byte>(fz_a, bv_a)
   val () = $A.free<byte>($A.thaw<byte>(fz_a))
   val () = $A.drop<byte>(fz_e, bv_e)
   val () = $A.free<byte>($A.thaw<byte>(fz_e))
 in r end
-
-implement spawn_inherit_env_unreaped {sin}{sout}{serr}{lp}{np}{cs}{k}
-  (nul | path, argv, stdin_cfg, stdout_cfg, stderr_cfg) =
-  spawn_inherit_env_with_unreaped(nul | path, argv, $L.list_vt_nil(), stdin_cfg, stdout_cfg, stderr_cfg)
-
-(* The parent's environment plus extra; address_limit < 0 is no limit (address-limit) *)
-fn _spawn_env_with
-  {sin:bool}{sout:bool}{serr:bool}
-  {lp:agz}{np:pos}{cs:$A.cells}{k:nat | k < np}
-  (nul: NUL_AT(cs, np, k) | path: !$A.cborrow(lp, np, cs),
-   argv: $L.listv(arg_entry),
-   extra: $L.listv(arg_entry),
-   address_limit: int,
-   stdin_cfg: stream_config(sin),
-   stdout_cfg: stream_config(sout),
-   stderr_cfg: stream_config(serr))
-  : $R.result(spawned(sin, sout, serr), int) = let
-  val @(argv_b, argc, argv_fits) = _build_from_list(argv)
-  val @(argv_arr, _) = $B.into_arr(argv_b)
-  val @(fz_a, bv_a) = $A.freeze<byte>(argv_arr)
-  val @(envp_b, extra_c, extra_fits) = _build_from_list(extra)
-  val @(envp_arr, _) = $B.into_arr(envp_b)
-  val @(fz_e, bv_e) = $A.freeze<byte>(envp_arr)
-  val r = (if argv_fits && extra_fits then
-    _spawn_raw_proved(nul | path, bv_a, argc, bv_e, ~(extra_c + 1), address_limit, stdin_cfg, stdout_cfg, stderr_cfg)
-    else _spawned_too_big(stdin_cfg, stdout_cfg, stderr_cfg)): $R.result(spawned(sin, sout, serr), int)
-  val () = $A.drop<byte>(fz_a, bv_a)
-  val () = $A.free<byte>($A.thaw<byte>(fz_a))
-  val () = $A.drop<byte>(fz_e, bv_e)
-  val () = $A.free<byte>($A.thaw<byte>(fz_e))
-in r end
-
-(* The published proved spawns are the unreaped ones with the child given as a
-   child (unreaped-child) *)
-implement spawn_inherit_env_with_unreaped {sin}{sout}{serr}{lp}{np}{cs}{k}
-  (nul | path, argv, extra, stdin_cfg, stdout_cfg, stderr_cfg) =
-  _spawn_env_with(nul | path, argv, extra, ~1, stdin_cfg, stdout_cfg, stderr_cfg)
-
-implement spawn_proved {sin}{sout}{serr}{lp}{np}{cs}{k}
-  (nul | path, argv, envp, stdin_cfg, stdout_cfg, stderr_cfg) =
-  _spawned_as_pipes(spawn_unreaped(nul | path, argv, envp, stdin_cfg, stdout_cfg, stderr_cfg))
 
 implement spawn_inherit_env_proved {sin}{sout}{serr}{lp}{np}{cs}{k}
   (nul | path, argv, stdin_cfg, stdout_cfg, stderr_cfg) =
-  _spawned_as_pipes(spawn_inherit_env_unreaped(nul | path, argv, stdin_cfg, stdout_cfg, stderr_cfg))
+  spawn_inherit_env_with_proved(nul | path, argv, $L.list_vt_nil(), stdin_cfg, stdout_cfg, stderr_cfg)
 
 implement spawn_inherit_env_with_proved {sin}{sout}{serr}{lp}{np}{cs}{k}
-  (nul | path, argv, extra, stdin_cfg, stdout_cfg, stderr_cfg) =
-  _spawned_as_pipes(spawn_inherit_env_with_unreaped(nul | path, argv, extra, stdin_cfg, stdout_cfg, stderr_cfg))
-
-implement spawn_inherit_env_with_address_limit {sin}{sout}{serr}{lp}{np}{cs}{k}{bytes}
-  (nul | path, argv, extra, address_limit_bytes, stdin_cfg, stdout_cfg, stderr_cfg) =
-  _spawned_as_pipes(_spawn_env_with(nul | path, argv, extra, address_limit_bytes, stdin_cfg, stdout_cfg, stderr_cfg))
-
-(* spawn-directory: both NULs proved, the C reads path and directory as strings. *)
-implement spawn_in_directory_proved {sin}{sout}{serr}{lp}{np}{cs}{k}{ld}{nd}{ds}{kd}
-  (nul, directory_nul | path, directory, argv, extra, stdin_cfg, stdout_cfg, stderr_cfg) = let
+  (nul | path, argv, extra, stdin_cfg, stdout_cfg, stderr_cfg) = let
   val @(argv_b, argc, argv_fits) = _build_from_list(argv)
   val @(argv_arr, _) = $B.into_arr(argv_b)
   val @(fz_a, bv_a) = $A.freeze<byte>(argv_arr)
@@ -1232,17 +880,8 @@ implement spawn_in_directory_proved {sin}{sout}{serr}{lp}{np}{cs}{k}{ld}{nd}{ds}
   val @(envp_arr, _) = $B.into_arr(envp_b)
   val @(fz_e, bv_e) = $A.freeze<byte>(envp_arr)
   val r = (if argv_fits && extra_fits then
-    _spawn_ptrs(
-       $UNSAFE.castvwtp1{ptr}(path) ,
-       $UNSAFE.castvwtp1{ptr}(directory) ,
-       $UNSAFE.castvwtp1{ptr}(bv_a) , argc,
-       $UNSAFE.castvwtp1{ptr}(bv_e) , ~(extra_c + 1), ~1,
-      stdin_cfg, stdout_cfg, stderr_cfg)
-    else let
-      val () = _consume_cfg(stdin_cfg)
-      val () = _consume_cfg(stdout_cfg)
-      val () = _consume_cfg(stderr_cfg)
-    in spawn_failed(E2BIG) end): spawn_outcome(sin, sout, serr)
+    _spawn_raw_proved(nul | path, bv_a, argc, bv_e, ~(extra_c + 1), stdin_cfg, stdout_cfg, stderr_cfg)
+    else _too_big(stdin_cfg, stdout_cfg, stderr_cfg)): $R.result(spawn_pipes(sin, sout, serr), int)
   val () = $A.drop<byte>(fz_a, bv_a)
   val () = $A.free<byte>($A.thaw<byte>(fz_a))
   val () = $A.drop<byte>(fz_e, bv_e)
@@ -1267,110 +906,3 @@ implement exec_inherit_env_with {lp}{np}{cs}{k} (nul | path, argv, extra) = let
   val () = $A.drop<byte>(fz_e, bv_e)
   val () = $A.free<byte>($A.thaw<byte>(fz_e))
 in e end
-
-(* ============================================================
-   Clocks (process#120, keyword: clock)
-   ============================================================ *)
-
-
-%{#
-#ifndef _PROCESS_CLOCK_DEFINED
-#define _PROCESS_CLOCK_DEFINED
-#include <errno.h>
-#include <time.h>
-/* clock: clock_gettime of CLOCK_REALTIME (wall) or CLOCK_MONOTONIC, decoded
-   once: kind 0 read (tv_nsec in [0, 1e9)), 1 failed (errno in *error),
-   2 read with tv_nsec out of that range (both raw). */
-static int _proc_clock_read(int wall, long long *seconds, long long *nanoseconds, int *error) {
-  struct timespec now;
-  if (clock_gettime(wall ? CLOCK_REALTIME : CLOCK_MONOTONIC, &now) != 0) {
-    *error = errno; return 1;
-  }
-  *seconds = (long long)now.tv_sec;
-  *nanoseconds = (long long)now.tv_nsec;
-  if (now.tv_nsec < 0 || now.tv_nsec >= 1000000000L) return 2;
-  return 0;
-}
-/* clock: kind 0's nanoseconds, in range by _proc_clock_read's decoding. */
-static int _proc_clock_nanoseconds(long long nanoseconds) { return (int)nanoseconds; }
-/* clock wait: nanosleep, resumed with what is left after EINTR; 0 or errno. */
-static int _proc_clock_wait(int seconds, int nanoseconds) {
-  struct timespec want, left;
-  want.tv_sec = seconds;
-  want.tv_nsec = nanoseconds;
-  while (nanosleep(&want, &left) != 0) {
-    if (errno != EINTR) return errno;
-    want = left;
-  }
-  return 0;
-}
-#endif
-%}
-
-
-(* A reading of the monotonic clock (CLOCK_MONOTONIC: never set, never
-   stepped, from an unspecified start), each outcome its own constructor.
-   monotonic_at: seconds and nanoseconds (under 1000000000) since the start.
-   monotonic_failed: clock_gettime failed with that errno.
-   monotonic_unexpected: it answered nanoseconds outside [0, 1000000000),
-   kept raw with the seconds. Its own type, so it is never taken for a wall
-   reading. *)
-
-
-
-
-
-(* A reading of the wall clock (CLOCK_REALTIME: seconds since 1970-01-01
-   UTC, which the system may set or step), each outcome its own constructor,
-   as for monotonic_reading. *)
-
-
-
-
-
-(* The answer of a clock wait: the time has passed, or nanosleep failed
-   with that errno (an interruption by a signal is resumed, not a failure). *)
-
-
-
-
-(* Reads the monotonic clock. *)
-
-
-(* Reads the wall clock. *)
-
-
-(* Waits for seconds and nanoseconds (under 1000000000) of time, the
-   arguments of nanosleep, so a wait it refuses (EINVAL) has no type. *)
-
-
-
-implement monotonic_now() = let
-  var seconds: llint = 0LL
-  var nanoseconds: llint = 0LL
-  var error: int = 0
-  val kind =  $extfcall(int, "_proc_clock_read", 0, addr@seconds, addr@nanoseconds, addr@error) 
-in
-  if kind = 0 then monotonic_at(seconds, 
-    $extfcall([ns:nat | ns < 1000000000] int ns, "_proc_clock_nanoseconds", nanoseconds) )
-  else if kind = 1 then monotonic_failed(error)
-  else monotonic_unexpected(seconds, nanoseconds)
-end
-
-implement wall_now() = let
-  var seconds: llint = 0LL
-  var nanoseconds: llint = 0LL
-  var error: int = 0
-  val kind =  $extfcall(int, "_proc_clock_read", 1, addr@seconds, addr@nanoseconds, addr@error) 
-in
-  if kind = 0 then wall_at(seconds, 
-    $extfcall([ns:nat | ns < 1000000000] int ns, "_proc_clock_nanoseconds", nanoseconds) )
-  else if kind = 1 then wall_failed(error)
-  else wall_unexpected(seconds, nanoseconds)
-end
-
-implement clock_wait {s}{ns} (seconds, nanoseconds) = let
-  val e =  $extfcall(int, "_proc_clock_wait", seconds, nanoseconds) 
-in
-  if e = 0 then clock_waited() else clock_wait_failed(e)
-end
