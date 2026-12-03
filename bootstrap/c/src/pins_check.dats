@@ -810,13 +810,27 @@ fun names_has {l:agz}{m:nat | m <= 65536}{p:nat | p <= m}{sn:nat} .<m - p>.
   else if span_is(names, p, line_end(names, p, m), path) then true
   else names_has(names, next_line(names, p, m), m, path)
 
-(* Each changed path that is not one of the ten a pin move touches is said *)
+(* Whether the path names[p, e) is under bootstrap/c/, the C a moved bats.lock regenerates (keyword: pins-check bootstrap) *)
+fn in_bootstrap {l:agz}{e:nat | e <= 65536}{p:nat | p <= e}
+  (names: !$A.borrow(byte, l, 65536), p: int p, e: int e): bool =
+  starts_at(names, p, e, "bootstrap/c/")
+
+(* How many changed paths are under bootstrap/c/ *)
+fun names_bootstrap {l:agz}{m:nat | m <= 65536}{p:nat | p <= m} .<m - p>.
+  (names: !$A.borrow(byte, l, 65536), p: int p, m: int m): int =
+  if p >= m then 0
+  else let
+    val here = (if in_bootstrap(names, p, line_end(names, p, m)) then 1 else 0): int
+    val rest = names_bootstrap(names, next_line(names, p, m), m): int
+  in here + rest end
+
+(* Each changed path that is not one of the ten a pin move touches is said; a path under bootstrap/c/ is one when bats.lock moved (lock) *)
 fun names_check {l:agz}{m:nat | m <= 65536}{p:nat | p <= m} .<m - p>.
-  (names: !$A.borrow(byte, l, 65536), p: int p, m: int m): void =
+  (names: !$A.borrow(byte, l, 65536), p: int p, m: int m, lock: bool): void =
   if p >= m then ()
   else let
     val e = line_end(names, p, m)
-    val allowed = (span_is(names, p, e, ".github/bats-version") || span_is(names, p, e, ".github/repository-version")
+    val allowed = ((lock && in_bootstrap(names, p, e)) || span_is(names, p, e, ".github/bats-version") || span_is(names, p, e, ".github/repository-version")
       || span_is(names, p, e, "bats.lock") || span_is(names, p, e, ".github/workflows/relock.yml")
       || span_is(names, p, e, ".github/workflows/publish.yml")
       || span_is(names, p, e, ".github/workflows/check.yml")
@@ -827,8 +841,8 @@ fun names_check {l:agz}{m:nat | m <= 65536}{p:nat | p <= m} .<m - p>.
     val () = (if allowed then () else let
         val () = not_ok_head("the diff")
         val () = print_borrow(names, p, e, m)
-      in println! (" is not a pin file (only .github/bats-version, .github/repository-version, bats.lock, .github/workflows/relock.yml, .github/workflows/publish.yml, .github/workflows/check.yml, .github/workflows/deploy.yml, .github/workflows/mutation.yml, .github/workflows/text-lint.yml and .github/workflows/canonical-files.yml are)") end)
-  in names_check(names, next_line(names, p, m), m) end
+      in println! (" is not a pin file (only .github/bats-version, .github/repository-version, bats.lock, .github/workflows/relock.yml, .github/workflows/publish.yml, .github/workflows/check.yml, .github/workflows/deploy.yml, .github/workflows/mutation.yml, .github/workflows/text-lint.yml and .github/workflows/canonical-files.yml are, and the files of bootstrap/c/ when bats.lock moves too)") end)
+  in names_check(names, next_line(names, p, m), m, lock) end
 
 (* ------------------------------------------------------------------ *)
 (* The checks, over the files the diff touches (keyword: pins-check) *)
@@ -842,7 +856,12 @@ fn prove {lc:agz}(cmd: !$A.borrow(byte, lc, 4096)): void = let
     else if longer then not_ok("the diff", "it has more changed paths than a pin move has")
     else if kept = 0 then not_ok("the diff", "no file changed")
     else let
-      val () = names_check(names, 0, kept)
+      val lock_moved = names_has(names, 0, kept, "bats.lock")
+      val () = names_check(names, 0, kept, lock_moved)
+      val regenerated = (if lock_moved then names_bootstrap(names, 0, kept) else 0): int
+      val () = (if regenerated > 0
+        then println! ("ok   bootstrap/c: ", regenerated, " files, the C regenerated from the moved bats.lock; checked by CI's step \"Verify bootstrap/c matches sources\", not here")
+        else ())
       val from_compiler = (if names_has(names, 0, kept, ".github/bats-version")
         then pin_file(cmd, ".github/bats-version", 0) else 0): int
       val from_repository = (if names_has(names, 0, kept, ".github/repository-version")
@@ -862,7 +881,7 @@ fn prove {lc:agz}(cmd: !$A.borrow(byte, lc, 4096)): void = let
       val from_canonical = (if names_has(names, 0, kept, ".github/workflows/canonical-files.yml")
         then reusable_file(cmd, ".github/workflows/canonical-files.yml", "canonical-files-check.yml") else 0): int
       val resolved = from_compiler + from_repository + from_relock + from_publish + from_check + from_deploy + from_mutation + from_text_lint + from_canonical
-      val () = (if names_has(names, 0, kept, "bats.lock") then lock_file(cmd) else ())
+      val () = (if lock_moved then lock_file(cmd) else ())
       val () = (if !g_require_at >= 0 && resolved = 0 && !g_failures = 0
         then not_ok("--require-contains", "no moved pin is in a checkout that has the required commit, so none could be shown to contain it")
         else ())
