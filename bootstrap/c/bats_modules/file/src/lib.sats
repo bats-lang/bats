@@ -124,9 +124,27 @@ fn file_read
 
 
 
+
 fn file_write
   {lb:agz}{n:pos}
   (f: !fd, buf: !$A.borrow(byte, lb, n), len: int n): $R.result(int n, io_error)
+
+
+
+
+
+
+datavtype write_outcome(int) =
+  | {n:pos} FullWrite(n) of (int n)
+  | {w,n:pos | w < n} PartialWrite(n) of (int w, int n)
+  | {n:nat} EmptyWrite(n)
+  | {n:nat} FailedWrite(n) of (io_error)
+
+
+
+fn file_write_outcome
+  {lb:agz}{n:nat}
+  (f: !fd, buf: !$A.borrow(byte, lb, n), len: int n): write_outcome(n)
 
 fn file_close(f: fd): $R.result(int, io_error)
 
@@ -514,6 +532,25 @@ fn buf_write_byte(w: !buf_writer, b: int): $R.result(int, io_error)
 fn buf_flush(w: !buf_writer): $R.result(int, io_error)
 
 
+
+
+
+
+fn buf_write_outcome
+  {lb:agz}{n:pos}
+  (w: !buf_writer, data: !$A.borrow(byte, lb, n), len: int n): write_outcome(n)
+
+
+
+
+fn buf_write_byte_outcome(w: !buf_writer, b: int): write_outcome(1)
+
+
+
+
+fn buf_flush_outcome(w: !buf_writer): [p:nat] write_outcome(p)
+
+
 fn buf_writer_close(w: buf_writer): $R.result(int, io_error)
 
 
@@ -658,6 +695,153 @@ fn content_read
 
 fn content_reader_close {consumed:$A.cells}{start,limit:nat}
   (cr: content_reader(consumed, start, limit)): void
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
