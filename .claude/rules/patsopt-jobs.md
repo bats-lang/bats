@@ -27,7 +27,7 @@ is `jobs_effective ()`, `--jobs` divided by `BATS_SLOTS`.
 * **Files.** patsopt's stdout is `build/.patsopt_stdout<slot>`; the slot is the count of runs begun mod J, and a slot's
   job ends before the next job of that slot starts, so no two runs share a file.
 * **Barrier.** `patsopt_pool_drain` (build.bats) ends every job before the C is read: before step 7 (clang) and after
-  the library check's extra modules. Concurrency is the process package's (`spawn_child`, pipes, `child_wait_outcome`),
+  the library check's extra modules. Concurrency is the process package's (`spawn_child_with`, pipes, `$P.child_wait`),
   no C and no `$UNSAFE`.
 * **Tests.** `tests/build-jobs`, case `jobs-patsopt-failure`: five modules, three fail in patsopt, `--jobs 1` and `--jobs 4`
   say and write the same, and the first failing module is named. `tests/patsopt-cap` and the other fixtures run as before.

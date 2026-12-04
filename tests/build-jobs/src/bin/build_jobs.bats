@@ -818,14 +818,16 @@ in put_file(dir, "/src/bin/tf.bats", builder_of("#include \"share/atspre_staload
 fn case_jobs_patsopt_failure (t: !tool): void = let
   val () = failing_project("pf")
   val s1 = bats_split(t, "pf", "", "build\n--only\ndebug\n--only\nnative\n--jobs\n1", "pf_one.out", "pf_one.err")
-  (* the same directory again, with no build/: a message names the directory *)
-  val () = setup(dir_command("rm\n-rf\n", "pf", "/build"), "rm build")
+  (* the same directory again, with no build/ (a message names the directory); the first run's build/ is kept to be compared *)
+  val () = setup(builder_of("rm\n-rf\npf_one_build"), "rm pf_one_build")
+  val () = setup(builder_of("mv\npf/build\npf_one_build"), "mv pf/build")
   val s4 = bats_split(t, "pf", "", "build\n--only\ndebug\n--only\nnative\n--jobs\n4", "pf_four.out", "pf_four.err")
   val () = (if s1 = 1 then () else die_file("--jobs 1 with failing modules did not fail with 1", "", "pf_one.err"))
   val () = (if s4 = 1 then () else die_file("--jobs 4 with failing modules did not fail with 1", "", "pf_four.err"))
   val () = has("pf_four.err", "m2.bats", "the first failing module is said, mapped to its .bats file")
   val () = same_file("pf_one.out", "pf_four.out", "stdout of failing patsopt runs, --jobs 1 and 4")
-in same_file("pf_one.err", "pf_four.err", "stderr of failing patsopt runs, --jobs 1 and 4") end
+  val () = same_file("pf_one.err", "pf_four.err", "stderr of failing patsopt runs, --jobs 1 and 4")
+in same_tree("pf_one_build", "pf/build", "build/ of failing patsopt runs, --jobs 1 and 4") end
 
 fn run_all (t: !tool): void = let
   val () = case_jobs_count(t)
