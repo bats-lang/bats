@@ -29,7 +29,7 @@ NESTED=$TMP/nested
 cat > "$H/.bats/ats2/bin/patsopt" <<SH
 #!/bin/sh
 owner=\$PPID
-echo "start \$owner" >> "$LOG"
+echo "start \$owner \$PWD" >> "$LOG"
 # the kill case: a run waits here until the test has killed the bats that
 # started it, so that bats is killed while it still holds the slot
 if [ -f "$TMP/gate" ]; then while [ ! -f "$TMP/gate.open" ]; do sleep 0.1; done; fi
@@ -42,7 +42,7 @@ fi
 sleep 1
 "$REAL/bin/patsopt" "\$@"
 rc=\$?
-echo "end \$owner" >> "$LOG"
+echo "end \$owner \$PWD" >> "$LOG"
 exit \$rc
 SH
 chmod +x "$H/.bats/ats2/bin/patsopt"
@@ -58,9 +58,10 @@ SLOTS=$TMP/slots
 fresh() { rm -rf "$TMP/p1/build" "$TMP/p1/dist" "$TMP/p2/build" "$TMP/p2/dist"; : > "$LOG"; }
 # no run of one bats starts while the other bats's run is going
 apart() {
+  # a bats's runs may overlap each other (--jobs, bats#563: one project directory, $3); two bats's runs may not
   awk '
-    $1 == "start" { if (open != "" && open != $2) { print "overlap: " $2 " started inside " open; bad = 1 } open = $2; n[$2]++ }
-    $1 == "end" { n[$2]--; if (n[$2] == 0) open = "" }
+    $1 == "start" { if (open != "" && open != $3) { print "overlap: " $3 " started inside " open; bad = 1 } open = $3; n[$3]++ }
+    $1 == "end" { n[$3]--; if (n[$3] == 0) open = "" }
     END { exit bad }' "$LOG"
 }
 build() { (cd "$TMP/$1" && HOME="$H" "$BATS" build --only debug --only native); }
@@ -77,7 +78,7 @@ await_started() {
 # Waits, bounded, until every run the stand-in logged for bats $1 has ended
 await_ended() {
   i=0
-  while [ "$(grep -c "^start $1\$" "$LOG")" != "$(grep -c "^end $1\$" "$LOG")" ]; do
+  while [ "$(grep -c "^start $1 " "$LOG")" != "$(grep -c "^end $1 " "$LOG")" ]; do
     i=$((i + 1))
     if [ $i -gt 600 ]; then echo "FAIL: a patsopt of killed bats $1 has not ended in 120 s, so it still holds the slot"; cat "$LOG"; ps -ef | grep "$TMP" | grep -v grep; exit 1; fi
     sleep 0.2

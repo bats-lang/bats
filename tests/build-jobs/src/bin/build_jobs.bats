@@ -787,6 +787,48 @@ fn case_jobs_stamp (t: !tool): void = let
   val () = same_file("stamp_one.err", "stamp_three.err", "stderr of five changed .sats, --jobs 1 and 3")
 in same_tree("stamp_one/build", "stamp_three/build", "build/ of five changed .sats, --jobs 1 and 3") end
 
+(* A module whose implement has the wrong type, so patsopt fails on it *)
+fn bad_module {sd,sn:nat} (dir: string sd, n: string sn): void = let
+  var path : $B.builder_v = $B.create()
+  val () = put(path, dir)
+  val () = put(path, "/src/m")
+  val () = put(path, n)
+  val () = put(path, ".bats")
+  var text : $B.builder_v = $B.create()
+  val () = put(text, "#include \"share/atspre_staload.hats\"\n\n#pub fn f_")
+  val () = put(text, n)
+  val () = put(text, " (): int\n\nimplement f_")
+  val () = put(text, n)
+  val () = put(text, " () = \"not an int\"\n")
+in (if write_text(path, text) then () else die("cannot write a module of ", dir)) end
+
+fn failing_project {sd:nat} (dir: string sd): void = let
+  val () = setup(dir_command("rm\n-rf\n", dir, ""), "rm project")
+  val () = setup(dir_command("mkdir\n-p\n", dir, "/src/bin"), "mkdir project")
+  val () = put_file(dir, "/bats.toml", builder_of("[package]\nname = \"tf\"\nkind = \"bin\"\n"))
+  val () = module(dir, "1")
+  val () = bad_module(dir, "2")
+  val () = bad_module(dir, "3")
+  val () = module(dir, "4")
+  val () = bad_module(dir, "5")
+in put_file(dir, "/src/bin/tf.bats", builder_of("#include \"share/atspre_staload.hats\"\nstaload \"m1.sats\"\nstaload \"m2.sats\"\nstaload \"m3.sats\"\nstaload \"m4.sats\"\nstaload \"m5.sats\"\nimplement main0 () = println! (f_1 () + f_2 () + f_3 () + f_4 () + f_5 ())\n")) end
+
+(* jobs-patsopt-failure (bats#563): three of five modules fail in patsopt, run with --jobs 4: the build fails with 1, the first failure
+   in module order is said once and mapped to its .bats file, and what is said and what is written are those of --jobs 1 *)
+fn case_jobs_patsopt_failure (t: !tool): void = let
+  val () = failing_project("pf")
+  val s1 = bats_split(t, "pf", "", "build\n--only\ndebug\n--only\nnative\n--jobs\n1", "pf_one.out", "pf_one.err")
+  (* the same directory again, with no build/ (a message names the directory); the first run's build/ is kept to be compared *)
+  val () = setup(builder_of("rm\n-rf\npf_one_build"), "rm pf_one_build")
+  val () = setup(builder_of("mv\npf/build\npf_one_build"), "mv pf/build")
+  val s4 = bats_split(t, "pf", "", "build\n--only\ndebug\n--only\nnative\n--jobs\n4", "pf_four.out", "pf_four.err")
+  val () = (if s1 = 1 then () else die_file("--jobs 1 with failing modules did not fail with 1", "", "pf_one.err"))
+  val () = (if s4 = 1 then () else die_file("--jobs 4 with failing modules did not fail with 1", "", "pf_four.err"))
+  val () = has("pf_four.err", "m2.bats", "the first failing module is said, mapped to its .bats file")
+  val () = same_file("pf_one.out", "pf_four.out", "stdout of failing patsopt runs, --jobs 1 and 4")
+  val () = same_file("pf_one.err", "pf_four.err", "stderr of failing patsopt runs, --jobs 1 and 4")
+in same_tree("pf_one_build", "pf/build", "build/ of failing patsopt runs, --jobs 1 and 4") end
+
 fn run_all (t: !tool): void = let
   val () = case_jobs_count(t)
   val () = case_jobs_short(t)
@@ -796,6 +838,7 @@ fn run_all (t: !tool): void = let
   val () = case_jobs_same(t)
   val () = case_jobs_invalid(t)
   val () = case_jobs_failure(t)
+  val () = case_jobs_patsopt_failure(t)
   val () = case_jobs_stderr(t)
   val () = case_jobs_noisy(t)
   val () = case_jobs_emit(t)
