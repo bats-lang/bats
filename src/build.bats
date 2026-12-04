@@ -2614,6 +2614,8 @@ in
                     val () = $A.free<byte>($A.thaw<byte>(fz_ei))
                     in () end)
 
+                    (* every patsopt job ended, so every C is in place (bats#563, keyword: patsopt jobs) *)
+                    val () = patsopt_pool_drain()
                     (* Step 7: clang compile all _dats.c -- skip when --to-c *)
                     val rl = (if is_to_c() then 0 else if has_build_err() then 1 else let
                     (* Compile deps *)
@@ -3381,6 +3383,7 @@ in
           val @(src_dir, src_dir_len) = str_into_arr("build/src")
           val @(fz_sd, bv_sd) = $A.freeze<byte>(src_dir)
           val () = patsopt_dir_extra(bv_sd, src_dir_len, bv_patshome, phlen)
+          val () = patsopt_pool_drain()
           val () = $A.drop<byte>(fz_sd, bv_sd)
           val () = $A.free<byte>($A.thaw<byte>(fz_sd))
         in end
