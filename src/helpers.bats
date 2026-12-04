@@ -2626,6 +2626,8 @@ fn stdout_take (ok: bool, slot: int): @(bool, $B.builder_v) = let
   val @(fz, bv) = $A.freeze<byte>(a)
   val cut = (if ok then stdout_fd_read(file_open_m(bv, a_len, $F.ReadOnly(), $F.OpenExisting(), 0), ob)
     else false): bool
+  (* a slot above 0 is a job's file: gone once read, so build/ is the same for every --jobs (build-jobs same_tree) *)
+  val () = (if slot > 0 then remove_output_m(bv, a_len, a_len) else ())
   val () = $A.drop<byte>(fz, bv)
   val () = $A.free<byte>($A.thaw<byte>(fz))
 in @(cut, ob) end
