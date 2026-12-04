@@ -2857,6 +2857,16 @@ fn check_emitted_flaws {lo,li:agz}{no:pos}{om:nat | om <= no; om <= 524288}{ni:p
 
 
 
+
+
+
+
+
+
+
+
+
+
 fn cap_secs_now (): int
 
 
@@ -2911,6 +2921,8 @@ fn patsopt_only {lph:agz}{lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 52428
 
 fn remove_output_m {lo:agz}{n:pos}{m:nat | m <= n}
   (out_bv: !$A.borrow(byte, lo, n), out_len: int, m: int m): void
+
+
 
 
 

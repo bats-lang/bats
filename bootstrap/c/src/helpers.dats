@@ -2633,6 +2633,16 @@ fn stdout_fd_read (r: $R.result($F.fd, $F.io_error), out: !$B.builder_v >> $B.bu
       val () = $R.discard<int><$F.io_error>($F.file_close(fd))
     in size > 4096 end
 
+(* The stdout file of a slot above 0 removed (a job's own file; slot 0 is the serial build's and stays) *)
+fn stdout_remove (slot: int): void =
+  if slot > 0 then let
+    val @(a, a_len) = stdout_path(slot)
+    val @(fz, bv) = $A.freeze<byte>(a)
+    val () = remove_output_m(bv, a_len, a_len)
+    val () = $A.drop<byte>(fz, bv)
+  in $A.free<byte>($A.thaw<byte>(fz)) end
+  else ()
+
 (* patsopt's stdout of the run (its first 4096 bytes, and whether it wrote
    more), when the stdout file could be made (ok) *)
 fn stdout_take (ok: bool, slot: int): @(bool, $B.builder_v) = let
@@ -2641,10 +2651,10 @@ fn stdout_take (ok: bool, slot: int): @(bool, $B.builder_v) = let
   val @(fz, bv) = $A.freeze<byte>(a)
   val cut = (if ok then stdout_fd_read(file_open_m(bv, a_len, $F.ReadOnly(), $F.OpenExisting(), 0), ob)
     else false): bool
-  (* a slot above 0 is a job's file: gone once read, so build/ is the same for every --jobs (build-jobs same_tree) *)
-  val () = (if slot > 0 then remove_output_m(bv, a_len, a_len) else ())
   val () = $A.drop<byte>(fz, bv)
   val () = $A.free<byte>($A.thaw<byte>(fz))
+  (* a slot above 0 is a job's file: gone once read, so build/ is the same for every --jobs (build-jobs same_tree) *)
+  val () = stdout_remove(slot)
 in @(cut, ob) end
 
 (* Whether e[i] is a space or a tab *)
@@ -3067,7 +3077,7 @@ implement patsopt_end(st, in_bv, in_len, out_bv, out_len) =
 implement patsopt_drop(st, out_bv, out_len) =
   case+ st of
   | ~PatsoptNotStarted(_) => ()
-  | ~PatsoptStarted(child, err_fd, _, _) => let
+  | ~PatsoptStarted(child, err_fd, _, slot) => let
       var eb : $B.builder_v = $B.create()
       val () = drain_fd(err_fd, eb, 0)
       val () = $R.discard<int><$F.io_error>($F.file_close(err_fd))
@@ -3075,6 +3085,8 @@ implement patsopt_drop(st, out_bv, out_len) =
         | ~$R.ok(_) => ()
         | ~$R.err(_) => ())
       val () = $B.builder_free(eb)
+      (* a dropped job never reaches stdout_take: its slot's file (above 0) goes here, so build/ does not depend on --jobs *)
+      val () = stdout_remove(slot)
     in remove_output_m(out_bv, out_len, out_len) end
 
 implement patsopt_only(ph, phlen, out_bv, out_len, in_bv, in_len) =
