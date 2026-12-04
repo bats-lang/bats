@@ -2844,6 +2844,19 @@ fn check_emitted_flaws {lo,li:agz}{no:pos}{om:nat | om <= no; om <= 524288}{ni:p
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
 fn cap_secs_now (): int
 
 
@@ -2862,6 +2875,32 @@ fn cap_stopped {li:agz}{ni:pos}{im:nat | im <= ni; im <= 524288}
 
 
 
+datavtype patsopt_started =
+  | PatsoptStarted of ($P.child, $F.fd, bool, int)
+  | PatsoptNotStarted of (int)
+
+
+
+
+
+fn patsopt_start {lph:agz}{lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 524288}{ni:pos}{im:nat | im <= ni; im <= 524288}
+  (ph: !$A.borrow(byte, lph, 12288), phlen: int,
+   out_bv: !$A.borrow(byte, lo, no), out_len: int om,
+   in_bv: !$A.borrow(byte, li, ni), in_len: int im, slot: int, say: bool): patsopt_started
+
+
+fn patsopt_end {lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 524288}{ni:pos}{im:nat | im <= ni; im <= 524288}
+  (st: patsopt_started, in_bv: !$A.borrow(byte, li, ni), in_len: int im,
+   out_bv: !$A.borrow(byte, lo, no), out_len: int om): int
+
+
+
+fn patsopt_drop {lo:agz}{no:pos}{om:nat | om <= no; om <= 524288}
+  (st: patsopt_started, out_bv: !$A.borrow(byte, lo, no), out_len: int om): void
+
+
+
+
 
 fn patsopt_only {lph:agz}{lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 524288}{ni:pos}{im:nat | im <= ni; im <= 524288}
   (ph: !$A.borrow(byte, lph, 12288), phlen: int,
@@ -2872,6 +2911,31 @@ fn patsopt_only {lph:agz}{lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 52428
 
 fn remove_output_m {lo:agz}{n:pos}{m:nat | m <= n}
   (out_bv: !$A.borrow(byte, lo, n), out_len: int, m: int m): void
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

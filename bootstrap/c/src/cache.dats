@@ -984,64 +984,27 @@ implement check_seed_header {lo}{no}{om} (out_bv, out_len) =
 
 
 
-implement run_patsopt (ph, phlen, out_bv, out_len, in_bv, in_len) =
-  if has_build_err() then 1 else let
-  val () = key_drop(out_bv, out_len)
-  (* the names of the files patsopt could read, as they are before it runs
-     (see the check memo): in a build too (bats#323), where the key also
-     names build/.sats_changed *)
-  val stamped = ~is_test_mode()
-  var nm : $B.builder_v = $B.create()
-  val named = names_digest(nm)
-  val @(nma, nml) = $B.into_arr(nm)
-  val @(fz_nma, bv_nma) = $A.freeze<byte>(nma)
-  var dir : $B.builder_v = $B.create()
-  val shared = cache_dir(dir)
-  var hex : $B.builder_v = $B.create()
-  val keyed = (if shared then module_key(ph, phlen, out_bv, out_len, in_bv, in_len, hex) else false): bool
-  (* <dir>/<format>, and the entry <dir>/<format>/<2 hex>/<hex>.c *)
-  val @(da, dl) = $B.into_arr(dir)
-  val @(fz_da, bv_da) = $A.freeze<byte>(da)
-  var store : $B.builder_v = $B.create()
-  val () = copy_to_builder_v(bv_da, 0, dl, dl, store)
-  val () = put_char_v(store, 47)
-  val () = bput_v(store, CACHE_DIR_NAME)
-  val () = $A.drop<byte>(fz_da, bv_da)
-  val () = $A.free<byte>($A.thaw<byte>(fz_da))
-  val @(ha, hl) = $B.into_arr(hex)
-  val @(fz_ha, bv_ha) = $A.freeze<byte>(ha)
-  val @(sa, sl) = $B.into_arr(store)
-  val @(fz_sa, bv_sa) = $A.freeze<byte>(sa)
-  var entry : $B.builder_v = $B.create()
-  val () = copy_to_builder_v(bv_sa, 0, sl, sl, entry)
-  val () = put_char_v(entry, 47)
-  val () = copy_to_builder_v(bv_ha, 0, 2, hl, entry)
-  val () = put_char_v(entry, 47)
-  val () = copy_to_builder_v(bv_ha, 0, hl, hl, entry)
-  val () = bput_v(entry, ".c")
-  val @(ea, el) = $B.into_arr(entry)
-  val @(fz_ea, bv_ea) = $A.freeze<byte>(ea)
-  val () = $A.drop<byte>(fz_ha, bv_ha)
-  val () = $A.free<byte>($A.thaw<byte>(fz_ha))
-  (* a hit: the entry copied into place, and touched for eviction *)
-  val hit = (if ~keyed then false
-    else let
-      var e1 : $B.builder_v = $B.create()
-      val () = copy_to_builder_v(bv_ea, 0, el, el, e1)
-      (* copied beside the C and renamed into place, as relative_c does *)
-      val rc = sh_script("[ -f \"$1\" ] || exit 3; cp \"$1\" \"$2.new\" && mv -f \"$2.new\" \"$2\" && touch \"$1\"",
-        $L.list_vt_cons(mk_arg(e1), $L.list_vt_cons(path_arg_m(out_bv, out_len), $L.list_vt_nil())))
-    in rc = 0 end): bool
-  val () = (if hit && is_verbose() then let
-      val () = print! ("  + patsopt -o ")
-      val () = print_borrow(out_bv, 0, out_len, out_len)
-      val () = print! (" -d ")
-      val () = print_borrow(in_bv, 0, in_len, in_len)
-    in println! (" (cached)") end else ())
-  (* patsopt writes <out>.raw, which relative_c puts at out *)
+(* ============================================================
+   patsopt jobs (bats-lang/bats#563, keyword: patsopt jobs): with --jobs above 1 a module whose C is not kept
+   starts patsopt and queues a job, and the rest of its run (patsopt_after) is done when the job ends, in the
+   parent, oldest job first, so messages and the memo's files come in module order. Everything that is not
+   patsopt itself stays serial. A job that ends after a failure was said prints nothing (patsopt_drop). The
+   barrier is patsopt_pool_drain. patsopt-jobs.md has the reasons.
+   ============================================================ *)
+
+(* What is done after patsopt ended on a module (ran: 0 or its failure; hit: the C was the shared cache's):
+   the C put in place, the flaws looked for, kept in the shared cache and the memo's key written. listed: the
+   file build/.bats_depgen holds this module's list (module_key made it just before, no other run since) *)
+fn patsopt_after {lph,lo,li,ln,ls,le:agz}{no,ni,nn,ns,ne:pos}{om:nat | om <= no; om <= 524288}{im:nat | im <= ni; im <= 524288}{nl:nat | nl <= nn}{sm:nat | sm <= ns; sm <= 524288}{em:nat | em <= ne; em <= 524288}
+  (ph: !$A.borrow(byte, lph, 12288), phlen: int,
+   out_bv: !$A.borrow(byte, lo, no), out_len: int om,
+   in_bv: !$A.borrow(byte, li, ni), in_len: int im,
+   bv_nma: !$A.borrow(byte, ln, nn), nml: int nl, named: bool, stamped: bool, keyed: bool, listed: bool,
+   bv_sa: !$A.borrow(byte, ls, ns), sl: int sm, bv_ea: !$A.borrow(byte, le, ne), el: int em,
+   hit: bool, ran: int): int = let
+  (* patsopt wrote <out>.raw, which relative_c puts at out *)
   val @(ra, rl) = $B.into_arr(path_with_m(out_bv, out_len, ".raw"))
   val @(fz_ra, bv_ra) = $A.freeze<byte>(ra)
-  val ran = (if hit then 0 else patsopt_only(ph, phlen, bv_ra, rl, in_bv, in_len)): int
   (* a run that failed leaves no C, as before: the old one goes too *)
   val () = (if ran <> 0 then remove_output_m(out_bv, out_len, out_len) else ())
   val rc = (if hit then 0 else if ran <> 0 then ran
@@ -1100,12 +1063,229 @@ implement run_patsopt (ph, phlen, out_bv, out_len, in_bv, in_len) =
         in end)
     in end)
   val () = (if rc2 <> 0 then ()
-    else if named then memo_record(ph, phlen, stamped, bv_nma, nml, keyed, out_bv, out_len, in_bv, in_len)
-    else memo_record(ph, phlen, stamped, bv_nma, 0, keyed, out_bv, out_len, in_bv, in_len))
-  val () = $A.drop<byte>(fz_nma, bv_nma)
-  val () = $A.free<byte>($A.thaw<byte>(fz_nma))
-  val () = $A.drop<byte>(fz_ea, bv_ea)
-  val () = $A.free<byte>($A.thaw<byte>(fz_ea))
-  val () = $A.drop<byte>(fz_sa, bv_sa)
-  val () = $A.free<byte>($A.thaw<byte>(fz_sa))
+    else if named then memo_record(ph, phlen, stamped, bv_nma, nml, listed, out_bv, out_len, in_bv, in_len)
+    else memo_record(ph, phlen, stamped, bv_nma, 0, listed, out_bv, out_len, in_bv, in_len))
 in rc2 end
+
+(* A patsopt run begun, with what its end needs: copies of the paths and of the ATS2 home (the caller's
+   borrows do not outlive its call), the names digest, the cache entry and store paths *)
+datavtype patsopt_job =
+  | {lh,lo,li,ln,ls,le:agz}{no,ni,nn,ns,ne:pos}{om:nat | om <= no; om <= 524288}{im:nat | im <= ni; im <= 524288}{nl:nat | nl <= nn; nl <= 524288}{sm:nat | sm <= ns; sm <= 524288}{em:nat | em <= ne; em <= 524288}
+    patsopt_job_mk of (patsopt_started, $A.arr(byte, lh, 12288), int,
+      $A.arr(byte, lo, no), int om, $A.arr(byte, li, ni), int im,
+      $A.arr(byte, ln, nn), int nl, bool, bool,
+      $A.arr(byte, ls, ns), int sm, $A.arr(byte, le, ne), int em, bool)
+
+(* The queue, oldest first; the count is in the type, at most 256 (as cc_pool) *)
+datavtype patsopt_pool =
+  | {n:nat | n <= 256} patsopt_pool_mk of (int n, $L.list_vt(patsopt_job, n))
+
+val g_patsopt_pool = ref<patsopt_pool>(patsopt_pool_mk(0, $L.list_vt_nil()))
+
+(* How many runs were begun: the slot of a run's stdout file is that count mod the jobs, and at most that many
+   runs are in flight, oldest ending first, so no two share a file *)
+val g_patsopt_begun = ref<int>(0)
+
+(* A job ends: the run waited for and said (or, after a failure was said already, only waited for), then the
+   rest of the module's run *)
+fn patsopt_job_end (job: patsopt_job): void = let
+  val+ ~patsopt_job_mk(st, pha, phlen, oa, om, ia, im, na, nl, named, stamped, sa, sm, ea, em, keyed) = job
+  val @(fz_ph, bv_ph) = $A.freeze<byte>(pha)
+  val @(fz_o, bv_o) = $A.freeze<byte>(oa)
+  val @(fz_i, bv_i) = $A.freeze<byte>(ia)
+  val @(fz_n, bv_n) = $A.freeze<byte>(na)
+  val @(fz_s, bv_s) = $A.freeze<byte>(sa)
+  val @(fz_e, bv_e) = $A.freeze<byte>(ea)
+  val @(ra, rl) = $B.into_arr(path_with_m(bv_o, om, ".raw"))
+  val @(fz_r, bv_r) = $A.freeze<byte>(ra)
+  val already = has_build_err()
+  val rc = (if already then let
+      val () = patsopt_drop(st, bv_r, rl)
+    in 1 end
+    else let
+      (* the verbose line, said here so that it keeps its place among the messages *)
+      val () = (if is_verbose() then let
+          val () = print! ("  + patsopt -o ")
+          val () = print_borrow(bv_r, 0, rl, rl)
+          val () = print! (" -d ")
+          val () = print_borrow(bv_i, 0, im, im)
+        in print_newline() end else ())
+      val ran = patsopt_end(st, bv_i, im, bv_r, rl)
+    in patsopt_after(bv_ph, phlen, bv_o, om, bv_i, im, bv_n, nl, named, stamped, keyed, false, bv_s, sm, bv_e, em, false, ran) end): int
+  val () = $A.drop<byte>(fz_r, bv_r)
+  val () = $A.free<byte>($A.thaw<byte>(fz_r))
+  val () = $A.drop<byte>(fz_e, bv_e)
+  val () = $A.free<byte>($A.thaw<byte>(fz_e))
+  val () = $A.drop<byte>(fz_s, bv_s)
+  val () = $A.free<byte>($A.thaw<byte>(fz_s))
+  val () = $A.drop<byte>(fz_n, bv_n)
+  val () = $A.free<byte>($A.thaw<byte>(fz_n))
+  val () = $A.drop<byte>(fz_i, bv_i)
+  val () = $A.free<byte>($A.thaw<byte>(fz_i))
+  val () = $A.drop<byte>(fz_o, bv_o)
+  val () = $A.free<byte>($A.thaw<byte>(fz_o))
+  val () = $A.drop<byte>(fz_ph, bv_ph)
+in $A.free<byte>($A.thaw<byte>(fz_ph)) end
+
+(* The oldest jobs end until fewer than j are left *)
+fun patsopt_make_room {n:nat | n <= 256}{j:pos | j <= 256} .<n>.
+  (xs: $L.list_vt(patsopt_job, n), n: int n, j: int j): [m:nat | m < j] @(int m, $L.list_vt(patsopt_job, m)) =
+  if n < j then @(n, xs)
+  else (case+ xs of
+    | ~$L.list_vt_nil() => @(0, $L.list_vt_nil())
+    | ~$L.list_vt_cons(job, rest) => let
+        val () = patsopt_job_end(job)
+      in patsopt_make_room(rest, n - 1, j) end)
+
+(* The job after the newest *)
+fun patsopt_push_last {n:nat} .<n>. (xs: $L.list_vt(patsopt_job, n), job: patsopt_job): $L.list_vt(patsopt_job, n + 1) =
+  case+ xs of
+  | ~$L.list_vt_nil() => $L.list_vt_cons(job, $L.list_vt_nil())
+  | ~$L.list_vt_cons(x, tl) => $L.list_vt_cons(x, patsopt_push_last(tl, job))
+
+(* Every job ended, oldest first *)
+fun patsopt_drain_list {n:nat} .<n>. (xs: $L.list_vt(patsopt_job, n)): void =
+  case+ xs of
+  | ~$L.list_vt_nil() => ()
+  | ~$L.list_vt_cons(job, tl) => let
+      val () = patsopt_job_end(job)
+    in patsopt_drain_list(tl) end
+
+fn patsopt_pool_take (): patsopt_pool = let
+  var taken : patsopt_pool = patsopt_pool_mk(0, $L.list_vt_nil())
+  val () = ref_exch_elt<patsopt_pool>(g_patsopt_pool, taken)
+in taken end
+
+fn patsopt_pool_put (pool: patsopt_pool): void = let
+  var back : patsopt_pool = pool
+  val () = ref_exch_elt<patsopt_pool>(g_patsopt_pool, back)
+in
+  case+ back of
+  | ~patsopt_pool_mk(_, xs) => patsopt_drain_list(xs)
+end
+
+(* Room for one more run: the oldest jobs end until fewer than --jobs are running *)
+fn patsopt_pool_room (): void = let
+  val j = jobs_effective()
+  val+ ~patsopt_pool_mk(n, xs) = patsopt_pool_take()
+  val @(m, ys) = patsopt_make_room(xs, n, j)
+in patsopt_pool_put(patsopt_pool_mk(m, ys)) end
+
+fn patsopt_pool_submit (job: patsopt_job): void = let
+  val j = jobs_effective()
+  val+ ~patsopt_pool_mk(n, xs) = patsopt_pool_take()
+  val @(m, ys) = patsopt_make_room(xs, n, j)
+in patsopt_pool_put(patsopt_pool_mk(m + 1, patsopt_push_last(ys, job))) end
+
+(* The barrier: every patsopt job ended, so every C is in place and every key written *)
+
+
+implement patsopt_pool_drain () = let
+  val+ ~patsopt_pool_mk(_, xs) = patsopt_pool_take()
+in patsopt_drain_list(xs) end
+
+(* patsopt, through the cache *)
+fn patsopt_body {lph:agz}{lo:agz}{li:agz}{no,ni:pos}{om:nat | om <= no; om <= 524288}{im:nat | im <= ni; im <= 524288}
+  (ph: !$A.borrow(byte, lph, 12288), phlen: int,
+   out_bv: !$A.borrow(byte, lo, no), out_len: int om,
+   in_bv: !$A.borrow(byte, li, ni), in_len: int im): int = let
+  val () = key_drop(out_bv, out_len)
+  (* the names of the files patsopt could read, as they are before it runs
+     (see the check memo): in a build too (bats#323), where the key also
+     names build/.sats_changed *)
+  val stamped = ~is_test_mode()
+  var nm : $B.builder_v = $B.create()
+  val named = names_digest(nm)
+  val @(nma, nml) = $B.into_arr(nm)
+  val @(fz_nma, bv_nma) = $A.freeze<byte>(nma)
+  var dir : $B.builder_v = $B.create()
+  val shared = cache_dir(dir)
+  var hex : $B.builder_v = $B.create()
+  val keyed = (if shared then module_key(ph, phlen, out_bv, out_len, in_bv, in_len, hex) else false): bool
+  (* <dir>/<format>, and the entry <dir>/<format>/<2 hex>/<hex>.c *)
+  val @(da, dl) = $B.into_arr(dir)
+  val @(fz_da, bv_da) = $A.freeze<byte>(da)
+  var store : $B.builder_v = $B.create()
+  val () = copy_to_builder_v(bv_da, 0, dl, dl, store)
+  val () = put_char_v(store, 47)
+  val () = bput_v(store, CACHE_DIR_NAME)
+  val () = $A.drop<byte>(fz_da, bv_da)
+  val () = $A.free<byte>($A.thaw<byte>(fz_da))
+  val @(ha, hl) = $B.into_arr(hex)
+  val @(fz_ha, bv_ha) = $A.freeze<byte>(ha)
+  val @(sa, sl) = $B.into_arr(store)
+  val @(fz_sa, bv_sa) = $A.freeze<byte>(sa)
+  var entry : $B.builder_v = $B.create()
+  val () = copy_to_builder_v(bv_sa, 0, sl, sl, entry)
+  val () = put_char_v(entry, 47)
+  val () = copy_to_builder_v(bv_ha, 0, 2, hl, entry)
+  val () = put_char_v(entry, 47)
+  val () = copy_to_builder_v(bv_ha, 0, hl, hl, entry)
+  val () = bput_v(entry, ".c")
+  val @(ea, el) = $B.into_arr(entry)
+  val @(fz_ea, bv_ea) = $A.freeze<byte>(ea)
+  val () = $A.drop<byte>(fz_ha, bv_ha)
+  val () = $A.free<byte>($A.thaw<byte>(fz_ha))
+  (* a hit: the entry copied into place, and touched for eviction *)
+  val hit = (if ~keyed then false
+    else let
+      var e1 : $B.builder_v = $B.create()
+      val () = copy_to_builder_v(bv_ea, 0, el, el, e1)
+      (* copied beside the C and renamed into place, as relative_c does *)
+      val rc = sh_script("[ -f \"$1\" ] || exit 3; cp \"$1\" \"$2.new\" && mv -f \"$2.new\" \"$2\" && touch \"$1\"",
+        $L.list_vt_cons(mk_arg(e1), $L.list_vt_cons(path_arg_m(out_bv, out_len), $L.list_vt_nil())))
+    in rc = 0 end): bool
+  val () = (if hit && is_verbose() then let
+      val () = print! ("  + patsopt -o ")
+      val () = print_borrow(out_bv, 0, out_len, out_len)
+      val () = print! (" -d ")
+      val () = print_borrow(in_bv, 0, in_len, in_len)
+    in println! (" (cached)") end else ())
+  val jobs = jobs_effective()
+in
+  if ~hit && jobs > 1 then let
+    (* patsopt is started and the rest of the run waits for the job's end (patsopt_after) *)
+    val @(ra, rl) = $B.into_arr(path_with_m(out_bv, out_len, ".raw"))
+    val @(fz_ra, bv_ra) = $A.freeze<byte>(ra)
+    val slot = !g_patsopt_begun mod jobs
+    val () = !g_patsopt_begun := !g_patsopt_begun + 1
+    val st = patsopt_start(ph, phlen, bv_ra, rl, in_bv, in_len, slot, false)
+    val () = $A.drop<byte>(fz_ra, bv_ra)
+    val () = $A.free<byte>($A.thaw<byte>(fz_ra))
+    val pha = $A.alloc<byte>(12288)
+    val () = $S.copy_from_borrow(ph, 0, 12288, pha, 0, 12288, 12288)
+    var ob : $B.builder_v = $B.create()
+    val () = copy_to_builder_v(out_bv, 0, out_len, out_len, ob)
+    val @(oa, ol) = $B.into_arr(ob)
+    var ib : $B.builder_v = $B.create()
+    val () = copy_to_builder_v(in_bv, 0, in_len, in_len, ib)
+    val @(ia, il) = $B.into_arr(ib)
+    val () = $A.drop<byte>(fz_nma, bv_nma)
+    val () = $A.drop<byte>(fz_ea, bv_ea)
+    val () = $A.drop<byte>(fz_sa, bv_sa)
+    val () = patsopt_pool_submit(patsopt_job_mk(st, pha, phlen, oa, ol, ia, il,
+      $A.thaw<byte>(fz_nma), nml, named, stamped, $A.thaw<byte>(fz_sa), sl, $A.thaw<byte>(fz_ea), el, keyed))
+  in 0 end
+  else let
+    (* patsopt run here, as the serial build does *)
+    val @(ra, rl) = $B.into_arr(path_with_m(out_bv, out_len, ".raw"))
+    val @(fz_ra, bv_ra) = $A.freeze<byte>(ra)
+    val ran = (if hit then 0 else patsopt_only(ph, phlen, bv_ra, rl, in_bv, in_len)): int
+    val () = $A.drop<byte>(fz_ra, bv_ra)
+    val () = $A.free<byte>($A.thaw<byte>(fz_ra))
+    val rc2 = patsopt_after(ph, phlen, out_bv, out_len, in_bv, in_len, bv_nma, nml, named, stamped, keyed, keyed, bv_sa, sl, bv_ea, el, hit, ran)
+    val () = $A.drop<byte>(fz_nma, bv_nma)
+    val () = $A.free<byte>($A.thaw<byte>(fz_nma))
+    val () = $A.drop<byte>(fz_ea, bv_ea)
+    val () = $A.free<byte>($A.thaw<byte>(fz_ea))
+    val () = $A.drop<byte>(fz_sa, bv_sa)
+    val () = $A.free<byte>($A.thaw<byte>(fz_sa))
+  in rc2 end
+end
+
+implement run_patsopt (ph, phlen, out_bv, out_len, in_bv, in_len) = let
+  (* the oldest runs end first, so a failure they have is known before this one begins *)
+  val () = patsopt_pool_room()
+in
+  if has_build_err() then 1 else patsopt_body(ph, phlen, out_bv, out_len, in_bv, in_len)
+end

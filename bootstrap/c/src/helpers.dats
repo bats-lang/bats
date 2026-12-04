@@ -2590,10 +2590,21 @@ in set_build_err() end
    succeeds).
    ============================================================ *)
 
+(* The path of the stdout file of the run in slot k (patsopt jobs, bats#563): build/.patsopt_stdout<k> for slot k (0 for the serial build's), NUL-terminated; a job of
+   slot k ends before the next job of slot k starts (patsopt_slot, cache.bats), so no two runs share a file *)
+fn stdout_path (slot: int)
+  : [n:nat | n <= $B.BUILDER_CAP][cap:pos | n <= cap; cap <= $B.BUILDER_CAP][l:agz] @($A.arr(byte, l, cap), int n) = let
+  var b : $B.builder_v = $B.create()
+  val () = bput_v(b, "build/.patsopt_stdout")
+  val () = put_int_v(b, slot)
+  val () = put_char_v(b, 0)
+  val @(a, k) = $B.into_arr(b)
+in @(a, k) end
+
 (* The stdout file for a run, truncated, as a stream for the child: the
    flag says whether it could be made (else patsopt's stdout is /dev/null) *)
-fn stdout_config(): @(bool, $P.stream_config(false)) = let
-  val @(a, a_len) = str_into_arr("build/.patsopt_stdout")
+fn stdout_config(slot: int): @(bool, $P.stream_config(false)) = let
+  val @(a, a_len) = stdout_path(slot)
   val @(fz, bv) = $A.freeze<byte>(a)
   val r = file_open_m(bv, a_len, $F.WriteOnly(), $F.CreateOrTruncate(), 420)
   val () = $A.drop<byte>(fz, bv)
@@ -2624,12 +2635,14 @@ fn stdout_fd_read (r: $R.result($F.fd, $F.io_error), out: !$B.builder_v >> $B.bu
 
 (* patsopt's stdout of the run (its first 4096 bytes, and whether it wrote
    more), when the stdout file could be made (ok) *)
-fn stdout_take (ok: bool): @(bool, $B.builder_v) = let
+fn stdout_take (ok: bool, slot: int): @(bool, $B.builder_v) = let
   var ob : $B.builder_v = $B.create()
-  val @(a, a_len) = str_into_arr("build/.patsopt_stdout")
+  val @(a, a_len) = stdout_path(slot)
   val @(fz, bv) = $A.freeze<byte>(a)
   val cut = (if ok then stdout_fd_read(file_open_m(bv, a_len, $F.ReadOnly(), $F.OpenExisting(), 0), ob)
     else false): bool
+  (* a slot above 0 is a job's file: gone once read, so build/ is the same for every --jobs (build-jobs same_tree) *)
+  val () = (if slot > 0 then remove_output_m(bv, a_len, a_len) else ())
   val () = $A.drop<byte>(fz, bv)
   val () = $A.free<byte>($A.thaw<byte>(fz))
 in @(cut, ob) end
@@ -2861,6 +2874,32 @@ implement cap_mb_now () = let val () = caps_read() in !g_cap_mb end
 
 implement cap_stopped (time, in_bv, in_len) = cap_report(time, in_bv, in_len)
 
+(* A patsopt run begun and not yet ended (bats#563, keyword: patsopt jobs): the child, the read end of its
+   stderr, whether its stdout file could be made and the slot of that file; or the reason it was not begun, the
+   status patsopt_only gives for it (1 after an earlier failure, ~1 when the spawn failed) *)
+
+
+
+
+(* patsopt begun on the .dats in[0, in_len) (a NUL-terminated path), to write its C to out[0, out_len), its
+   stdout going to the file of slot k (stdout_path): nothing is waited for, so another run may begin;
+   say prints the verbose line now (the serial run) or leaves it to the caller (patsopt jobs print it
+   when the job ends, in order) *)
+
+
+
+
+
+(* The run ended, as patsopt_only does: 0, or patsopt's failure, reported, its output removed *)
+
+
+
+
+(* The run ended and said nothing (a build that had failed already, patsopt jobs): its stderr read to the end,
+   the child waited for, its output removed *)
+
+
+
 (* patsopt run on the .dats in[0, in_len) (a NUL-terminated path),
    writing its C to out[0, out_len): 0, or patsopt's failure, reported,
    its output removed. What only cc would reject in the C is not looked
@@ -2893,8 +2932,8 @@ in $A.barr_free($A.barr_thaw(fz_x)) end
    more runs. A failed run's output (patsopt writes its #error line
    there) is removed, so it is not taken for fresh next time: the Rust
    bats records a module in its build cache only when patsopt succeeds *)
-implement patsopt_only(ph, phlen, out_bv, out_len, in_bv, in_len) =
-  if has_build_err() then 1 else let
+implement patsopt_start(ph, phlen, out_bv, out_len, in_bv, in_len, slot, say) =
+  if has_build_err() then PatsoptNotStarted(1) else let
   val () = caps_read()
   val secs = !g_cap_secs
   val mb = !g_cap_mb
@@ -2965,13 +3004,13 @@ implement patsopt_only(ph, phlen, out_bv, out_len, in_bv, in_len) =
   val () = copy_to_builder_v(ph, 0, phlen, 12288, envp_b)
   val envp = $L.list_vt_cons(mk_arg(envp_b), $L.list_vt_nil())
   val _verbose = if is_verbose() then 1 else 0
-  val () = (if $AR.gt_int_int(_verbose, 0) then let
+  val () = (if say && $AR.gt_int_int(_verbose, 0) then let
     val () = print! ("  + patsopt -o ")
     val () = print_borrow(out_bv, 0, out_len, out_len)
     val () = print! (" -d ")
     val () = print_borrow(in_bv, 0, in_len, in_len)
   in print_newline() end else ())
-  val @(out_ok, out_cfg) = stdout_config()
+  val @(out_ok, out_cfg) = stdout_config(slot)
   val sr = spawn_child_with(nul_exec | bv_exec, argv, envp,
     $P.dev_null(), out_cfg, $P.pipe_new())
   val () = $A.cborrow_drop(fz_exec, bv_exec)
@@ -2983,6 +3022,17 @@ in
       val () = $P.pipe_end_close(sin_p)
       val () = $P.pipe_end_close(sout_p)
       val+ ~$P.pipe_fd(err_fd) = serr_p
+    in PatsoptStarted(child, err_fd, out_ok, slot) end
+  | ~$R.err(_) => PatsoptNotStarted(~1)
+end
+
+implement patsopt_end(st, in_bv, in_len, out_bv, out_len) =
+  case+ st of
+  | ~PatsoptNotStarted(rc) => rc
+  | ~PatsoptStarted(child, err_fd, out_ok, slot) => let
+      val () = caps_read()
+      val secs = !g_cap_secs
+      val mb = !g_cap_mb
       (* Read stderr BEFORE waiting — prevents deadlock if child
          writes more than PIPE_BUF (64KB) to stderr *)
       var eb : $B.builder_v = $B.create()
@@ -2995,7 +3045,7 @@ in
       (* the time cap ended it: sh's status 124 (a patsopt that exits 124
          itself is made 1 there); the memory cap: it failed with a signal
          (ec < 0 direct, over 128 through sh) or said its allocator failed *)
-      val @(out_cut, ob) = stdout_take(out_ok)
+      val @(out_cut, ob) = stdout_take(out_ok, slot)
       val time_hit = (secs > 0 && ec = 124): bool
       val signalled = (ec < 0 || ec > 128): bool
       val @(said, eb2) = memory_said(mb > 0 && ec <> 0 && ~time_hit && ~signalled, eb)
@@ -3013,8 +3063,22 @@ in
         else finish_patsopt(ec, in_bv, in_len, eb2, ob, out_cut)): int
       val () = (if rc <> 0 then remove_output_m(out_bv, out_len, out_len) else ())
     in rc end
-  | ~$R.err(_) => ~1
-end
+
+implement patsopt_drop(st, out_bv, out_len) =
+  case+ st of
+  | ~PatsoptNotStarted(_) => ()
+  | ~PatsoptStarted(child, err_fd, _, _) => let
+      var eb : $B.builder_v = $B.create()
+      val () = drain_fd(err_fd, eb, 0)
+      val () = $R.discard<int><$F.io_error>($F.file_close(err_fd))
+      val () = (case+ $P.child_wait(child) of
+        | ~$R.ok(_) => ()
+        | ~$R.err(_) => ())
+      val () = $B.builder_free(eb)
+    in remove_output_m(out_bv, out_len, out_len) end
+
+implement patsopt_only(ph, phlen, out_bv, out_len, in_bv, in_len) =
+  patsopt_end(patsopt_start(ph, phlen, out_bv, out_len, in_bv, in_len, 0, true), in_bv, in_len, out_bv, out_len)
 
 (* ---- The listing of where each header was found (preprocess keyword, bats#477) ----
 
