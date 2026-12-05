@@ -191,12 +191,29 @@ runs:
       env:
         BATS_COMMIT_BUILT: ${{ steps.pins.outputs.bats }}
         PROFILE: ${{ inputs.profile }}
+        ATTEMPTS: '5'
       run: |
         set -eu
         src="$RUNNER_TEMP/bats-src"
         rm -rf "$src"
         git init -q "$src"
-        git -C "$src" fetch -q --depth 1 https://github.com/bats-lang/bats.git "$BATS_COMMIT_BUILT"
+        # The fetch is tried ATTEMPTS times, because a refused request (a 403 of
+        # github.com, bats#708) is over in a minute; a failure names the commit and
+        # the attempt on standard output. The program between the markers is the
+        # text tests/setup-action/check.sh runs (keyword: fetch-retry).
+        # fetch-retry begin
+        attempt=1
+        while :; do
+          if git -C "$src" fetch -q --depth 1 https://github.com/bats-lang/bats.git "$BATS_COMMIT_BUILT"; then break; fi
+          echo "setup-bats: the fetch of bats $BATS_COMMIT_BUILT failed on attempt $attempt of $ATTEMPTS"
+          if [ "$attempt" -ge "$ATTEMPTS" ]; then
+            echo "::error::setup-bats: the fetch of bats $BATS_COMMIT_BUILT failed on every one of $ATTEMPTS attempts"
+            exit 1
+          fi
+          sleep $((attempt * 15))
+          attempt=$((attempt + 1))
+        done
+        # fetch-retry end
         git -C "$src" checkout -q FETCH_HEAD
         [ -f "$src/bootstrap/c/_bats_native_runtime.h" ] \
           || { echo "::error::setup-bats: bats-version $BATS_COMMIT_BUILT predates bats#283: its bootstrap/c has no _bats_native_runtime.h and needs an ATS2 to build. Pin a newer commit of bats-lang/bats"; exit 1; }
