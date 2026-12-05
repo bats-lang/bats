@@ -451,18 +451,93 @@ in resolved end
 (* ------------------------------------------------------------------ *)
 (* A file that equals a pin-audit template with its holes filled (keyword: pins-check template, bats#711) *)
 
-(* Whether the audit of the --repository checkout says that the head's file at path is a template with its holes filled: 0 when it does,
-   3 when tools/pin-audit/dist/debug/pin_audit is not built there, 1 otherwise. It is the audit's own judgement, `pin_audit --check` run in
-   that checkout on the file as `git show <head>:<path>` puts it in a temporary directory, and not a second copy of it; a pass by an
-   allowlisted hash is not a pass (the audit says "1 passed by a template") *)
+(* The text bv[0, n) with the prefix before it and the suffix after it, as one argument *)
+fn text_arg {l:agz}{n:pos}{m:nat | m <= n}{sp,ss:nat | sp < $B.BUILDER_CAP; ss < $B.BUILDER_CAP}
+  (lead: string sp, bv: !$A.borrow(byte, l, n), m: int m, max: int n, tail: string ss): $P.arg_entry = let
+  var b : $B.builder_v = $B.create()
+  val () = bput_v(b, lead)
+  val () = copy_to_builder_v(bv, 0, m, max, b)
+  val () = bput_v(b, tail)
+in mk_arg(b) end
+
+(* The head's revision with the prefix before it, as one argument *)
+fn head_text_arg {lc:agz}{sp:nat | sp < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc, 4096), lead: string sp): $P.arg_entry = let
+  var b : $B.builder_v = $B.create()
+  val () = bput_v(b, lead)
+  val () = copy_to_builder_v(cmd, !g_head_at, !g_head_to, 4096, b)
+in mk_arg(b) end
+
+(* The checkout --repository names with the suffix after it, as one argument *)
+fn repository_text_arg {lc:agz}{ss:nat | ss < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc, 4096), tail: string ss): $P.arg_entry = let
+  var b : $B.builder_v = $B.create()
+  val () = copy_to_builder_v(cmd, !g_repo_at, !g_repo_to, 4096, b)
+  val () = bput_v(b, tail)
+in mk_arg(b) end
+
+(* The audit of the checkout --repository names, run on the head's file in a directory made for it: 0 when it says the file is a template
+   with its holes filled (`pin_audit --check` of that file alone says "1 passed by a template"; an allowlisted hash is not a pass), 3 when
+   tools/pin-audit/dist/debug/pin_audit is not built there, 1 otherwise. It is the audit's own judgement and not a second copy of it.
+   Direct calls, no shell of ours: `test -x` for the build, `mktemp -d` for the directory, `git --work-tree=<dir> restore --source=<head>`
+   to put the head's file in it (git makes its directories and touches no index), the file package for the list of changed paths (one line),
+   `env -C <repository>` to run the audit in the checkout (the audit reads the templates and the allowlist of its working directory; the
+   process package has a spawn with a directory, helpers.bats has no capture that takes it), and `rm -rf` (keyword: pins-check template) *)
 fn template_equal {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc, 4096), path: string sn): int =
   if ~repository_known(!g_repo_at) then 1
   else let
-    val out = $A.alloc<byte>(4096)
-    val @(status, _) = tool_output("sh", word("-c", word("t=$(mktemp -d) || exit 1; trap 'rm -rf \"$t\"' EXIT; mkdir -p \"$t/.github/workflows\" && git show \"$2\" > \"$t/$3\" || exit 1; printf '%s\\n' \"$3\" > \"$t/changes.txt\"; cd \"$1\" && [ -x tools/pin-audit/dist/debug/pin_audit ] || exit 3; r=$(tools/pin-audit/dist/debug/pin_audit --check head \"$t\" \"$t/changes.txt\" 2>/dev/null) || exit 1; case $r in *'1 passed by a template'*) exit 0 ;; esac; exit 1", word("sh",
-      $L.list_vt_cons(repository_arg(cmd, !g_repo_at, !g_repo_to), $L.list_vt_cons(head_file_arg(cmd, path), word(path, $L.list_vt_nil())))))), out)
-    val () = $A.free<byte>(out)
-  in (if status = 0 then 0 else if status = 3 then 3 else 1) end
+    val probe = $A.alloc<byte>(4096)
+    val @(built, _) = tool_output("test", word("-x", $L.list_vt_cons(repository_text_arg(cmd, "/tools/pin-audit/dist/debug/pin_audit"), $L.list_vt_nil())), probe)
+    val () = $A.free<byte>(probe)
+  in
+    if built <> 0 then 3
+    else let
+      val dir = $A.alloc<byte>(4096)
+      val @(made, dir_len) = tool_output("mktemp", word("-d", $L.list_vt_nil()), dir)
+      val @(dir_fz, dir_bv) = $A.freeze<byte>(dir)
+      val named = (if made <> 0 then 0 else if dir_len <= 1 then 0 else if peek(dir_bv, dir_len - 1, 4096) = 10 then dir_len - 1 else dir_len): [k:nat | k <= 4096] int k
+      val verdict = (if named <= 0 then 1
+        else if named > 4000 then 1
+        else let
+          val put = $A.alloc<byte>(4096)
+          val @(restored, _) = tool_output("git", $L.list_vt_cons(text_arg("--work-tree=", dir_bv, named, 4096, ""),
+            word("restore", $L.list_vt_cons(head_text_arg(cmd, "--source="), word("--", word(path, $L.list_vt_nil()))))), put)
+          val () = $A.free<byte>(put)
+          val listed = (if restored <> 0 then false else let
+              var where_b : $B.builder_v = $B.create()
+              val () = copy_to_builder_v(dir_bv, 0, named, 4096, where_b)
+              val () = bput_v(where_b, "/changes.txt")
+              val @(where_arr, where_len) = $B.into_arr(where_b)
+              val @(where_fz, where_bv) = $A.freeze<byte>(where_arr)
+              var line : $B.builder_v = $B.create()
+              val () = bput_v(line, path)
+              val () = put_char_v(line, 10)
+              val ok = (case+ write_settled(where_bv, where_len, write_file_from_builder_m(where_bv, where_len, line)) of
+                | ~Settled() => true
+                | ~Failed() => false): bool
+              val () = $A.drop<byte>(where_fz, where_bv)
+              val () = $A.free<byte>($A.thaw<byte>(where_fz))
+            in ok end): bool
+        in
+          if ~listed then 1
+          else let
+            val out = $A.alloc<byte>(65536)
+            val @(audited, kept, _) = tool_output_wide("env", $L.list_vt_cons(literal_arg("-C"), $L.list_vt_cons(copy_arg(cmd, !g_repo_at, !g_repo_to),
+              word("tools/pin-audit/dist/debug/pin_audit", word("--check", word("head", $L.list_vt_cons(text_arg("", dir_bv, named, 4096, ""),
+              $L.list_vt_cons(text_arg("", dir_bv, named, 4096, "/changes.txt"), $L.list_vt_nil()))))))), out)
+            val @(out_fz, out_bv) = $A.freeze<byte>(out)
+            val passed = (audited = 0 && contains_text(out_bv, 0, kept, "1 passed by a template")): bool
+            val () = $A.drop<byte>(out_fz, out_bv)
+            val () = $A.free<byte>($A.thaw<byte>(out_fz))
+          in (if passed then 0 else 1) end
+        end): int
+      val () = (if named > 0 then let
+          val gone = $A.alloc<byte>(4096)
+          val _ = tool_output("rm", word("-rf", word("--", $L.list_vt_cons(text_arg("", dir_bv, named, 4096, ""), $L.list_vt_nil()))), gone)
+        in $A.free<byte>(gone) end
+        else ())
+      val () = $A.drop<byte>(dir_fz, dir_bv)
+      val () = $A.free<byte>($A.thaw<byte>(dir_fz))
+    in verdict end
+  end
 
 (* Said when a file the line rule refused might be a template, and the audit that would say so is not built *)
 fn audit_not_built (path: string): void = let
