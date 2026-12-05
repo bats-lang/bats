@@ -31,9 +31,6 @@ val g_require_to = ref<int>(0)
 (* How many NOT OK lines were printed; a file passes when this does not move while it is checked *)
 val g_failures = ref<int>(0)
 
-(* Where the hunks of the file being judged start in its diff (the replaced line of a pin is looked for from there on) *)
-val g_hunk_at = ref<pos_t>(0)
-
 (* ------------------------------------------------------------------ *)
 (* Reading a buffer by lines, bytes read with peek (0 outside the first m bytes) (keyword: pins-check) *)
 
@@ -577,12 +574,12 @@ in
   else lit_here(bv, t + 40, e, " # ", 3, 0)
 end
 
-(* The first position of bv[p, e) that holds the text s from there on, or ~1 *)
+(* How far from p the first position of bv[p, e) is that holds the text s from there on, or ~1 *)
 fun find_lit {l:agz}{n:pos}{e:nat | e <= n}{p:nat | p <= e}{sn:nat} .<e - p>.
-  (bv: !$A.borrow(byte, l, n), p: int p, e: int e, s: string sn, sn: int sn): [r:int | ~1 <= r; r < e] int r =
+  (bv: !$A.borrow(byte, l, n), p: int p, e: int e, s: string sn, sn: int sn): [k:int | ~1 <= k; k < e - p] int k =
   if p >= e then ~1
-  else if lit_here(bv, p, e, s, sn, 0) then p
-  else find_lit(bv, p + 1, e, s, sn)
+  else if lit_here(bv, p, e, s, sn, 0) then 0
+  else let val k = find_lit(bv, p + 1, e, s, sn) in (if k < 0 then ~1 else k + 1) end
 
 (* The start of the first removed line of the hunks bv[p, m) that holds bv[q, q + len) right after its -, or ~1 *)
 fun find_removed_with {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m}{q:nat}{len:nat} .<m - p>.
@@ -606,53 +603,50 @@ fun find_replaced {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m}{q:nat}{len:nat}
 
 (* Each changed line of the hunks bv[p, m), a comment line (the first byte that is no space is #) being no code: the sum of the answers of pin_commit for the new lines of the compiler's or the package repository's
    workflows, in the form 1 when the required commit was looked for *)
-fun workflow_lines {lc,lb:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m}{sn:nat | sn < $B.BUILDER_CAP} .<m - p>.
-  (cmd: !$A.borrow(byte, lc, 4096), path: string sn, strict: bool, tpl: bool, bv: !$A.borrow(byte, lb, n), p: int p, m: int m, resolved: int): int =
+fun workflow_lines {lc,lb:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{p:nat | p <= m}{sn:nat | sn < $B.BUILDER_CAP} .<m - p>.
+  (cmd: !$A.borrow(byte, lc, 4096), path: string sn, strict: bool, tpl: bool, bv: !$A.borrow(byte, lb, n), hunk_at: int h, p: int p, m: int m, resolved: int): int =
   if p >= m then resolved
   else let
     val e = line_end(bv, p, m)
     val c = peek(bv, p, m)
     val next = next_line(bv, p, m)
   in
-    if c <> 43 && c <> 45 then workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved)
-    else if e < p + 1 then workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved)
-    else if peek(bv, spaces_end(bv, p + 1, e), e) = 35 then workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved)
+    if c <> 43 && c <> 45 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
+    else if e < p + 1 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
+    else if peek(bv, spaces_end(bv, p + 1, e), e) = 35 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
     else let
       val t = find_pin_token(bv, p + 1, e)
     in
       if t < 0 then
-        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved) else let
+        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) else let
           val () = not_ok_head(path)
           val () = print! ("a changed line holds no pin of 40 hex digits: ")
           val () = say_line(bv, p, e, m)
-        in workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved) end)
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) end)
       else if strict && ~uses_pin_line(bv, p + 1, e, t) then
-        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved) else let
+        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) else let
           val () = not_ok_head(path)
           val () = print! ("a changed line is not a `uses: <owner>/<repo>/<path>@<40 hex> # <comment>` line: ")
           val () = say_line(bv, p, e, m)
-        in workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved) end)
-      else if c = 45 then workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved)
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) end)
+      else if c = 45 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
       else let
         val which = (if contains_text(bv, p + 1, e, "bats-lang/repository-prototype/") then 1
           else if contains_text(bv, p + 1, e, "bats-lang/bats/") then 0
           else ~1): int
-        val hunk_at = !g_hunk_at
         val replaced = (if which >= 0 || ~strict || tpl then true
           else if t <= p + 1 then false
-          else if hunk_at < 0 then false
-          else if hunk_at > m then false
           else find_replaced(bv, hunk_at, m, p + 1, t - (p + 1))): bool
       in
         if ~replaced then let
           val () = not_ok_head(path)
           val () = print! ("the line is not the removed line with another commit and tag: ")
           val () = say_line(bv, p, e, m)
-        in workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved) end
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) end
         else let
           val here = (if which >= 0 then pin_commit(cmd, path, which, bv, t, m) else 0): int
           val counted = (if here = 2 then 1 else 0): int
-        in workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved + counted) end
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved + counted) end
       end
     end
   end
@@ -671,8 +665,7 @@ fn workflow_file {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc
     in 0 end
     else let
       val hunks = body_start(bv, 0, kept)
-      val () = (!g_hunk_at := hunks)
-    in workflow_lines(cmd, path, strict, equal = 0, bv, hunks, kept, 0) end): int
+    in workflow_lines(cmd, path, strict, equal = 0, bv, hunks, hunks, kept, 0) end): int
   val () = (if !g_failures > before && equal = 3 then audit_not_built(path) else ())
   val () = (if !g_failures = before && get_exit_code() = 0 then println! ("ok   ", path) else ())
   val () = $A.drop<byte>(fz, bv)
@@ -969,24 +962,15 @@ fn not_ok_range {l:agz}{n:pos}{m:nat | m <= n}(bv: !$A.borrow(byte, l, n), a: po
   val () = (!g_failures := !g_failures + 1)
 in (if get_exit_code() = 0 then set_exit_code(1) else ()) end
 
-(* A new line of tools/android-sdk-pins/pins.txt: `<name> https://dl.google.com/android/repository/<file> <40 hex digits> <the rest>`, the removed line
-   of the same name having the same rest (the install directories): the url and the sha1 are what moves *)
-fn android_pins_line {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p < m}{e:nat | p <= e; e <= m}
-  (bv: !$A.borrow(byte, l, n), p: int p, e: int e, m: int m, hunk_at: pos_t): bool = let
-  val q = p + 1
-in
-  if q > e then false
-  else let
+(* A new line of tools/android-sdk-pins/pins.txt (bv[q, e), q after its +): `<name> https://dl.google.com/android/repository/<file> <40 hex digits> <the rest>`, the removed line
+   of the same name having the same rest (the install directories): the url and the sha1 are what moves. hunk_at is where the file's hunks start *)
+fn android_pins_line {l:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{q:nat}{e:nat | q <= e; e <= m}
+  (bv: !$A.borrow(byte, l, n), q: int q, e: int e, m: int m, hunk_at: int h): bool = let
   val sp = char_end(bv, q, e, 32)
 in
   if sp >= e then false
-  else if hunk_at < 0 then false
-  else if hunk_at > m then false
   else let
     val wl = sp + 1 - q
-  in
-    if wl < 0 then false
-    else let
     val o = find_removed_with(bv, hunk_at, m, q, wl)
   in
     if o < 0 then false
@@ -1008,62 +992,79 @@ in
       end
     end
   end
-  end
-end
 end
 
-(* A new line of a package.xml of tools/android-sdk-pins/: the removed line is the same but for the numbers inside `<revision>` *)
-fn android_xml_line {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p < m}{e:nat | p <= e; e <= m}
-  (bv: !$A.borrow(byte, l, n), p: int p, e: int e, m: int m, hunk_at: pos_t): bool = let
-  val q = p + 1
-in
-  if q > e then false
+(* Whether bv[p, stop) is a run of tags (`<`, bytes that are no `<` or `>`, `>`) with only digits between them: the numbers inside a package.xml's `<revision>`,
+   and no text. intag: whether p is inside a tag *)
+fun revision_middle {l:agz}{n:pos}{stop:nat | stop <= n}{p:nat | p <= stop} .<stop - p>.
+  (bv: !$A.borrow(byte, l, n), p: int p, stop: int stop, intag: bool): bool =
+  if p >= stop then ~intag
   else let
-  val r = find_lit(bv, q, e, "<revision>", 10)
-in
-  if r < 0 then false
-  else if hunk_at < 0 then false
-  else if hunk_at > m then false
-  else let
-    val r2 = find_lit(bv, r, e, "</revision>", 11)
-    val len = r + 10 - q
+    val c = peek(bv, p, stop)
   in
-    if r2 < 0 then false
-    else if len < 0 then false
-    else if r2 - r > 200 then false
+    if intag then
+      (if c = 60 then false
+       else if c = 62 then revision_middle(bv, p + 1, stop, false)
+       else revision_middle(bv, p + 1, stop, true))
+    else
+      (if c = 60 then revision_middle(bv, p + 1, stop, true)
+       else if c >= 48 && c <= 57 then revision_middle(bv, p + 1, stop, false)
+       else false)
+  end
+
+(* A new line of a package.xml of tools/android-sdk-pins/ (bv[q, e), q after its +): the removed line is the same but for the numbers inside `<revision>`, which hold
+   tags and digits only (`<major>35</major>`), no text, and are at most 200 bytes *)
+fn android_xml_line {l:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{q:nat}{e:nat | q <= e; e <= m}
+  (bv: !$A.borrow(byte, l, n), q: int q, e: int e, m: int m, hunk_at: int h): bool = let
+  val k = find_lit(bv, q, e, "<revision>", 10)
+in
+  if k < 0 then false
+  else let
+    val r = q + k
+    val k2 = find_lit(bv, r, e, "</revision>", 11)
+  in
+    if k2 < 0 then false
+    else if k2 > 200 then false
+    else if ~revision_middle(bv, r, r + k2, false) then false
     else let
+      val len = k + 10
+      val r2 = r + k2
       val o = find_removed_with(bv, hunk_at, m, q, len)
     in
       if o < 0 then false
       else let
         val oe = line_end(bv, o, m)
       in
-      if o + 1 + len > oe then false
-      else let
-        val orr = find_lit(bv, o + 1 + len, oe, "</revision>", 11)
-      in
-        if orr < 0 then false
-        else if e - r2 <> oe - orr then false
-        else span_eq(bv, r2, orr, m, e - r2, 0)
-      end
+        if o + 1 + len > oe then false
+        else let
+          val k3 = find_lit(bv, o + 1 + len, oe, "</revision>", 11)
+        in
+          if k3 < 0 then false
+          else let
+            val orr = o + 1 + len + k3
+          in
+            if e - r2 <> oe - orr then false
+            else span_eq(bv, r2, orr, m, e - r2, 0)
+          end
+        end
       end
     end
   end
 end
-end
 
 (* The changed lines of one file of tools/android-sdk-pins/ (xml: a package.xml, else pins.txt): every new line is a pin move of the file, and as
    many lines are removed as are added; the file is the path bv[na, nt) *)
-fun android_lines {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m} .<m - p>.
-  (bv: !$A.borrow(byte, l, n), p: int p, m: int m, xml: bool, hunk_at: pos_t, na: pos_t, nt: pos_t): void =
+fun android_lines {l:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{p:nat | p <= m} .<m - p>.
+  (bv: !$A.borrow(byte, l, n), p: int p, m: int m, xml: bool, hunk_at: int h, na: pos_t, nt: pos_t): void =
   if p >= m then ()
   else let
-    val e = line_end(bv, p, m)
+    val q = p + 1
+    val e = line_end(bv, q, m)
     val next = next_line(bv, p, m)
     val c = peek(bv, p, m)
   in
     if c <> 43 then android_lines(bv, next, m, xml, hunk_at, na, nt)
-    else if (if xml then android_xml_line(bv, p, e, m, hunk_at) else android_pins_line(bv, p, e, m, hunk_at)) then
+    else if (if xml then android_xml_line(bv, q, e, m, hunk_at) else android_pins_line(bv, q, e, m, hunk_at)) then
       android_lines(bv, next, m, xml, hunk_at, na, nt)
     else let
       val () = not_ok_range(bv, na, nt, m)
@@ -1092,9 +1093,8 @@ in
       val skipped = (kind = 0 && own_rule_workflow(bv, na, nt)): bool
       val before = !g_failures
       val hunks = body_start(bv, after, seg_end)
-      val () = (!g_hunk_at := hunks)
       val resolved = (if skipped then 0
-        else if kind = 0 then workflow_lines(cmd, ".github/workflows/*.yml", true, false, bv, hunks, seg_end, 0)
+        else if kind = 0 then workflow_lines(cmd, ".github/workflows/*.yml", true, false, bv, hunks, hunks, seg_end, 0)
         else let
           val pins_txt = span_is(bv, na, nt, "tools/android-sdk-pins/pins.txt")
           val balanced = (count_prefix(bv, hunks, seg_end, 43, 0) = count_prefix(bv, hunks, seg_end, 45, 0)): bool

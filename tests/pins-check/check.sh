@@ -348,6 +348,8 @@ android_start; set_android 3; sed -i 's#https://dl.google.com/android/repository
 prove; expect android-sdk-pins-other-host 1 "a changed line is not the removed line with another url and sha1: +emulator https://example.com"
 android_start; set_android 3; sed -i 's#^This is the license#This is another license#' "$TMP/app/tools/android-sdk-pins/emulator.xml"
 prove; expect android-sdk-pins-xml-license-edited 1 "tools/android-sdk-pins/emulator.xml: a changed line is not the removed line with another revision: +This is another license"
+android_start; set_android 3; sed -i 's#<major>37</major>#<major>abc</major>#' "$TMP/app/tools/android-sdk-pins/emulator.xml"
+prove; expect android-sdk-pins-xml-text-in-revision 1 "tools/android-sdk-pins/emulator.xml: a changed line is not the removed line with another revision: +January 16, 2019</license>"
 android_start; set_android 3; echo extra > "$TMP/app/tools/android-sdk-pins/other.txt"
 prove; expect android-sdk-pins-other-file 1 "NOT OK: the diff: tools/android-sdk-pins/other.txt is not a pin file"
 
