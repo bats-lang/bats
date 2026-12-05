@@ -260,16 +260,17 @@ fetch_run() {
   [ -f "$TMP/fetch/calls" ] || : > "$TMP/fetch/calls"
 }
 fetch_calls() { wc -l < "$TMP/fetch/calls" | tr -d ' '; }
+fetch_sleeps() { [ -f "$TMP/fetch/sleeps" ] && tr '\n' ' ' < "$TMP/fetch/sleeps" || true; }
 fetch_cases() { # <program> <label>: 0 when every case has its verdict; the first wrong one is named
   fetch_run "$1" 0
-  [ "$status" -eq 0 ] && [ "$(fetch_calls)" = 1 ] || { echo "$2: a clean run"; return 1; }
+  [ "$status" -eq 0 ] && [ "$(fetch_calls)" = 1 ] && [ -z "$(fetch_sleeps)" ] || { echo "$2: a clean run"; return 1; }
   fetch_run "$1" 1
-  [ "$status" -eq 0 ] && [ "$(fetch_calls)" = 2 ] \
+  [ "$status" -eq 0 ] && [ "$(fetch_calls)" = 2 ] && [ "$(fetch_sleeps)" = "15 " ] \
     && grep -qx "setup-bats: the fetch of bats 0123456789abcdef0123456789abcdef01234567 failed on attempt 1 of 5" "$TMP/fetch.out" || { echo "$2: the first attempt is refused"; return 1; }
   fetch_run "$1" 4
-  [ "$status" -eq 0 ] && [ "$(fetch_calls)" = 5 ] || { echo "$2: four attempts are refused"; return 1; }
+  [ "$status" -eq 0 ] && [ "$(fetch_calls)" = 5 ] && [ "$(fetch_sleeps)" = "15 30 45 60 " ] || { echo "$2: four attempts are refused"; return 1; }
   fetch_run "$1" 99
-  [ "$status" -eq 1 ] && [ "$(fetch_calls)" = 5 ] \
+  [ "$status" -eq 1 ] && [ "$(fetch_calls)" = 5 ] && [ "$(fetch_sleeps)" = "15 30 45 60 " ] \
     && grep -qx "setup-bats: the fetch of bats 0123456789abcdef0123456789abcdef01234567 failed on attempt 5 of 5" "$TMP/fetch.out" \
     && grep -qx "::error::setup-bats: the fetch of bats 0123456789abcdef0123456789abcdef01234567 failed on every one of 5 attempts" "$TMP/fetch.out" || { echo "$2: every attempt is refused"; return 1; }
 }
@@ -284,6 +285,8 @@ fetch_mutant() { # <label> <old> <new>
 fetch_mutant no-retry '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -ge 1'
 fetch_mutant one-more-attempt '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -gt "$ATTEMPTS"'
 fetch_mutant no-commit-name 'the fetch of bats $BATS_COMMIT_BUILT failed on attempt' 'the fetch failed on attempt'
+fetch_mutant no-sleep 'sleep $((attempt * 15))' ':'
+fetch_mutant flat-wait 'sleep $((attempt * 15))' 'sleep 15'
 fetch_mutant no-attempt-number 'on attempt $attempt of' 'on attempt of'
 
 echo "setup-action: ok"
