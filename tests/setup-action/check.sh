@@ -224,4 +224,69 @@ apt_mutant only-first-package 'libgmp-dev lld; do' 'libgmp-dev; do'
 apt_mutant no-package-name 'the install of $package failed on attempt' 'the install failed on attempt'
 apt_mutant no-attempt-number 'on attempt $attempt of' 'on attempt of'
 
+# The fetch of the pinned bats commit (bats#708, keyword: fetch-retry): the text between `# fetch-retry begin` and
+# `# fetch-retry end` of the action runs here with stand-ins for sleep and git, the git one refusing as a runner
+# that github.com answers 403 does.
+{
+  inside=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    trimmed=${line#"${line%%[![:space:]]*}"}
+    case $trimmed in
+      "# fetch-retry begin") inside=1; continue ;;
+      "# fetch-retry end") inside=0; continue ;;
+    esac
+    if [ "$inside" -eq 1 ]; then printf '%s\n' "${line#        }"; fi
+  done < "$ACTION"
+} > "$TMP/fetch.sh"
+[ -s "$TMP/fetch.sh" ] || fail "the action holds no fetch-retry program"
+cat > "$TMP/stand-in/git" <<'GIT'
+#!/bin/sh
+# git -C <dir> fetch ...: refused FAIL_COUNT times, as a 403 of github.com is
+echo fetch >> "$FETCH_TMP/calls"
+n=$(grep -c -x fetch "$FETCH_TMP/calls")
+if [ "$n" -le "$FAIL_COUNT" ]; then
+  echo "fatal: unable to access 'https://github.com/bats-lang/bats.git/': The requested URL returned error: 403" >&2
+  exit 128
+fi
+GIT
+chmod +x "$TMP/stand-in/git"
+
+# fetch_run <program> <fail count>: the exit status; stdout in $TMP/fetch.out, the calls in $TMP/fetch/calls
+fetch_run() {
+  rm -rf "$TMP/fetch"; mkdir -p "$TMP/fetch"
+  status=0
+  FETCH_TMP="$TMP/fetch" APT_TMP="$TMP/fetch" FAIL_COUNT=$2 ATTEMPTS=5 BATS_COMMIT_BUILT=0123456789abcdef0123456789abcdef01234567 src="$TMP/src" \
+    PATH="$TMP/stand-in:$PATH" sh -eu "$1" > "$TMP/fetch.out" 2> "$TMP/fetch.err" || status=$?
+  [ -f "$TMP/fetch/calls" ] || : > "$TMP/fetch/calls"
+}
+fetch_calls() { wc -l < "$TMP/fetch/calls" | tr -d ' '; }
+fetch_sleeps() { [ -f "$TMP/fetch/sleeps" ] && tr '\n' ' ' < "$TMP/fetch/sleeps" || true; }
+fetch_cases() { # <program> <label>: 0 when every case has its verdict; the first wrong one is named
+  fetch_run "$1" 0
+  [ "$status" -eq 0 ] && [ "$(fetch_calls)" = 1 ] && [ -z "$(fetch_sleeps)" ] || { echo "$2: a clean run"; return 1; }
+  fetch_run "$1" 1
+  [ "$status" -eq 0 ] && [ "$(fetch_calls)" = 2 ] && [ "$(fetch_sleeps)" = "15 " ] \
+    && grep -qx "setup-bats: the fetch of bats 0123456789abcdef0123456789abcdef01234567 failed on attempt 1 of 5" "$TMP/fetch.out" || { echo "$2: the first attempt is refused"; return 1; }
+  fetch_run "$1" 4
+  [ "$status" -eq 0 ] && [ "$(fetch_calls)" = 5 ] && [ "$(fetch_sleeps)" = "15 30 45 60 " ] || { echo "$2: four attempts are refused"; return 1; }
+  fetch_run "$1" 99
+  [ "$status" -eq 1 ] && [ "$(fetch_calls)" = 5 ] && [ "$(fetch_sleeps)" = "15 30 45 60 " ] \
+    && grep -qx "setup-bats: the fetch of bats 0123456789abcdef0123456789abcdef01234567 failed on attempt 5 of 5" "$TMP/fetch.out" \
+    && grep -qx "::error::setup-bats: the fetch of bats 0123456789abcdef0123456789abcdef01234567 failed on every one of 5 attempts" "$TMP/fetch.out" || { echo "$2: every attempt is refused"; return 1; }
+}
+fetch_cases "$TMP/fetch.sh" fetch-retry || fail "the fetch program gives a wrong answer"
+echo "ok   the fetch program: a first attempt refused, four attempts, every attempt"
+fetch_mutant() { # <label> <old> <new>
+  text_replace "$2" "$3" < "$TMP/fetch.sh" > "$TMP/fetch-mutant.sh"
+  if cmp -s "$TMP/fetch.sh" "$TMP/fetch-mutant.sh"; then fail "fetch mutant $1 changed nothing"; fi
+  if fetch_cases "$TMP/fetch-mutant.sh" "$1" > "$TMP/fetch-mutant.log"; then fail "fetch mutant $1 passed every case"; fi
+  echo "ok   fetch mutant $1 is caught by '$(cat "$TMP/fetch-mutant.log")'"
+}
+fetch_mutant no-retry '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -ge 1'
+fetch_mutant one-more-attempt '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -gt "$ATTEMPTS"'
+fetch_mutant no-commit-name 'the fetch of bats $BATS_COMMIT_BUILT failed on attempt' 'the fetch failed on attempt'
+fetch_mutant no-sleep 'sleep $((attempt * 15))' ':'
+fetch_mutant flat-wait 'sleep $((attempt * 15))' 'sleep 15'
+fetch_mutant no-attempt-number 'on attempt $attempt of' 'on attempt of'
+
 echo "setup-action: ok"
