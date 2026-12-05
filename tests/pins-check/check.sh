@@ -272,6 +272,38 @@ prove --require-contains "$r2"; expect workflow-pin-has-required-fix 0 "OK: main
 start; set_workflow "$r1"; echo "$r2" > "$TMP/app/.github/repository-version"
 prove --require-contains "$r2"; expect repository-pin-has-required-fix 0 "OK: main...pr"
 
+# bats#711: a pin file that equals a pin-audit template with its holes filled passes, whatever lines changed, by the audit of the
+# --repository checkout (tools/pin-audit/dist/debug/pin_audit --check, run on the head's file); the fixture's audit is a stand-in that
+# says "1 passed by a template" for a file whose trigger is `pull_request:` and which holds no line EXTRA
+mkdir -p "$TMP/repo/tools/pin-audit/dist/debug"
+cat > "$TMP/repo/tools/pin-audit/dist/debug/pin_audit" <<'STANDIN'
+#!/bin/sh
+[ "$1" = --check ] || exit 2
+f="$3/$(head -n 1 "$4")"
+if grep -q '^  pull_request:$' "$f" && ! grep -q EXTRA "$f"; then
+  echo "== canonical-files $2: 1 changed workflow or issue-template files: 0 passed by an allowlisted hash, 1 passed by a template, 0 not canonical, 0 over the bound, 0 unreadable"
+  exit 0
+fi
+echo "::error title=pin audit::$2: not canonical"
+exit 1
+STANDIN
+chmod +x "$TMP/repo/tools/pin-audit/dist/debug/pin_audit"
+set_text_lint_form() { # <trigger> <comment lines> (the pins stay at r1)
+  printf '%bname: text-lint\n\non:\n  %s:\n    types: [opened]\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@%s # repository-prototype main %s\n    with:\n      tools-ref: %s\n' "$2" "$1" "$r1" "${r1:0:7}" "$r1" > "$TMP/app/.github/workflows/text-lint.yml"
+}
+pins_check_template_start() { start; set_text_lint_form pull_request_target ""; commit_in app text-lint > /dev/null; git_in app checkout -q -B main; git_in app checkout -q -B pr; }
+pins_check_template_start; set_text_lint_form pull_request "# It runs on pull_request.\n"
+prove; expect pins-check-template-text-lint-rewritten 0 "OK: main...pr changes only pins"
+grep -qx "ok   .github/workflows/text-lint.yml" "$TMP/out" || fail "pins-check-template-text-lint-rewritten: no ok line for text-lint.yml"
+pins_check_template_start; set_text_lint_form pull_request "# It runs on pull_request.\n# EXTRA\n"
+prove; expect pins-check-template-extra-edited-line 1 "NOT OK: .github/workflows/text-lint.yml: a changed line is neither the text-lint-check.yml pin nor its tools-ref: +# EXTRA"
+pins_check_template_start; set_text_lint_form pull_request_target "# It still runs on pull_request_target.\n"
+prove; expect pins-check-template-not-a-template 1 "NOT OK: .github/workflows/text-lint.yml: a changed line is neither the text-lint-check.yml pin nor its tools-ref: +# It still runs on pull_request_target."
+pins_check_template_start; set_text_lint_form pull_request "# It runs on pull_request.\n"
+rm "$TMP/repo/tools/pin-audit/dist/debug/pin_audit"
+prove; expect pins-check-template-audit-not-built 1 "a changed line is neither the text-lint-check.yml pin nor its tools-ref: +# It runs on pull_request."
+grep -qF "note: .github/workflows/text-lint.yml: the audit is not built in the package repository (tools/pin-audit/dist/debug/pin_audit)" "$TMP/out" || fail "pins-check-template-audit-not-built: no note that the audit is not built"
+
 # the arguments
 start; set_pins "$c2" "$r2"
 commit_in app change > /dev/null
