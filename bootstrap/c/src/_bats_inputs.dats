@@ -4,4 +4,4 @@
 
 staload "./_bats_inputs.sats"
 
-implement bats_inputs_sha256 () = "db8ddfd95f191cee9d7dcd4a652345b244b5764070d5fb82bb4c4ff8ce7c0efa"
+implement bats_inputs_sha256 () = "68c5d9b9d3fec689f72a39b9cb15740292e76f1d9e533fa6ae6ff86b39ba257f"
