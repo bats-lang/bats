@@ -581,15 +581,18 @@ fun find_lit {l:agz}{n:pos}{e:nat | e <= n}{p:nat | p <= e}{sn:nat} .<e - p>.
   else if lit_here(bv, p, e, s, sn, 0) then 0
   else let val k = find_lit(bv, p + 1, e, s, sn) in (if k < 0 then ~1 else k + 1) end
 
-(* The start of the first removed line of the hunks bv[p, m) that holds bv[q, q + len) right after its -, or ~1 *)
+(* The end of the span in the first removed line of the hunks bv[p, m) that holds bv[q, q + len) right after its -, or ~1: the position after the span,
+   which is no later than that line's end (the rest of the removed line is read from there on) *)
 fun find_removed_with {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m}{q:nat}{len:nat} .<m - p>.
-  (bv: !$A.borrow(byte, l, n), p: int p, m: int m, q: int q, len: int len): [r:int | ~1 <= r; r < m] int r =
+  (bv: !$A.borrow(byte, l, n), p: int p, m: int m, q: int q, len: int len): [r:int | ~1 <= r; r <= m] int r =
   if p >= m then ~1
-  else if peek(bv, p, m) = 45 && line_end(bv, p, m) >= p + 1 + len && span_eq(bv, p + 1, q, m, len, 0) then p
+  else if peek(bv, p, m) <> 45 then find_removed_with(bv, next_line(bv, p, m), m, q, len)
+  else if line_end(bv, p, m) < p + 1 + len then find_removed_with(bv, next_line(bv, p, m), m, q, len)
+  else if span_eq(bv, p + 1, q, m, len, 0) then p + 1 + len
   else find_removed_with(bv, next_line(bv, p, m), m, q, len)
 
 (* Whether the hunks bv[p, m) have a removed line that is bv[q, q + len), then 40 hex digits and ` # `: the line a new `uses:` line replaces
-   (the owner, the repository and the step are the same, only the commit and the tag move; bats#710) *)
+   (the indentation, the owner and the repository are the same, only the commit and the tag move; the step's name is not compared; bats#710) *)
 fun find_replaced {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m}{q:nat}{len:nat} .<m - p>.
   (bv: !$A.borrow(byte, l, n), p: int p, m: int m, q: int q, len: int len): bool =
   if p >= m then false
@@ -971,19 +974,18 @@ in
   if sp >= e then false
   else let
     val wl = sp + 1 - q
-    val o = find_removed_with(bv, hunk_at, m, q, wl)
+    val os = find_removed_with(bv, hunk_at, m, q, wl)
   in
-    if o < 0 then false
+    if os < 0 then false
     else if ~lit_here(bv, sp + 1, e, "https://dl.google.com/android/repository/", 41, 0) then false
     else let
       val ue = char_end(bv, sp + 1, e, 32)
-      val oe = line_end(bv, o, m)
+      val oe = line_end(bv, os, m)
     in
       if ue + 41 > e then false
       else if ~hex_run(bv, ue + 1, e, 0, 40) then false
-      else if o + 1 + wl > oe then false
       else let
-        val ou = char_end(bv, o + 1 + wl, oe, 32)
+        val ou = char_end(bv, os, oe, 32)
       in
         if ou + 41 > oe then false
         else if ~hex_run(bv, ou + 1, oe, 0, 40) then false
@@ -1029,23 +1031,19 @@ in
     else let
       val len = k + 10
       val r2 = r + k2
-      val o = find_removed_with(bv, hunk_at, m, q, len)
+      val os = find_removed_with(bv, hunk_at, m, q, len)
     in
-      if o < 0 then false
+      if os < 0 then false
       else let
-        val oe = line_end(bv, o, m)
+        val oe = line_end(bv, os, m)
+        val k3 = find_lit(bv, os, oe, "</revision>", 11)
       in
-        if o + 1 + len > oe then false
+        if k3 < 0 then false
         else let
-          val k3 = find_lit(bv, o + 1 + len, oe, "</revision>", 11)
+          val orr = os + k3
         in
-          if k3 < 0 then false
-          else let
-            val orr = o + 1 + len + k3
-          in
-            if e - r2 <> oe - orr then false
-            else span_eq(bv, r2, orr, m, e - r2, 0)
-          end
+          if e - r2 <> oe - orr then false
+          else span_eq(bv, r2, orr, m, e - r2, 0)
         end
       end
     end
