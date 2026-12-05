@@ -574,42 +574,83 @@ in
   else lit_here(bv, t + 40, e, " # ", 3, 0)
 end
 
+(* How far from p the first position of bv[p, e) is that holds the text s from there on, or ~1 *)
+fun find_lit {l:agz}{n:pos}{e:nat | e <= n}{p:nat | p <= e}{sn:nat} .<e - p>.
+  (bv: !$A.borrow(byte, l, n), p: int p, e: int e, s: string sn, sn: int sn): [k:int | ~1 <= k; k < e - p] int k =
+  if p >= e then ~1
+  else if lit_here(bv, p, e, s, sn, 0) then 0
+  else let val k = find_lit(bv, p + 1, e, s, sn) in (if k < 0 then ~1 else k + 1) end
+
+(* The end of the span in the first removed line of the hunks bv[p, m) that holds bv[q, q + len) right after its -, or ~1: the position after the span,
+   which is no later than that line's end (the rest of the removed line is read from there on) *)
+fun find_removed_with {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m}{q:nat}{len:nat} .<m - p>.
+  (bv: !$A.borrow(byte, l, n), p: int p, m: int m, q: int q, len: int len): [r:int | ~1 <= r; r <= m] int r =
+  if p >= m then ~1
+  else if peek(bv, p, m) <> 45 then find_removed_with(bv, next_line(bv, p, m), m, q, len)
+  else if line_end(bv, p, m) < p + 1 + len then find_removed_with(bv, next_line(bv, p, m), m, q, len)
+  else if span_eq(bv, p + 1, q, m, len, 0) then p + 1 + len
+  else find_removed_with(bv, next_line(bv, p, m), m, q, len)
+
+(* Whether the hunks bv[p, m) have a removed line that is bv[q, q + len), then 40 hex digits and ` # `: the line a new `uses:` line replaces
+   (the indentation, the owner and the repository are the same, only the commit and the tag move; the step's name is not compared; bats#710) *)
+fun find_replaced {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m}{q:nat}{len:nat} .<m - p>.
+  (bv: !$A.borrow(byte, l, n), p: int p, m: int m, q: int q, len: int len): bool =
+  if p >= m then false
+  else let
+    val e = line_end(bv, p, m)
+  in
+    if peek(bv, p, m) = 45 && e >= p + 1 + len + 43 && span_eq(bv, p + 1, q, m, len, 0)
+       && hex_run(bv, p + 1 + len, m, 0, 40) && lit_here(bv, p + 1 + len + 40, e, " # ", 3, 0) then true
+    else find_replaced(bv, next_line(bv, p, m), m, q, len)
+  end
+
 (* Each changed line of the hunks bv[p, m), a comment line (the first byte that is no space is #) being no code: the sum of the answers of pin_commit for the new lines of the compiler's or the package repository's
    workflows, in the form 1 when the required commit was looked for *)
-fun workflow_lines {lc,lb:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m}{sn:nat | sn < $B.BUILDER_CAP} .<m - p>.
-  (cmd: !$A.borrow(byte, lc, 4096), path: string sn, strict: bool, tpl: bool, bv: !$A.borrow(byte, lb, n), p: int p, m: int m, resolved: int): int =
+fun workflow_lines {lc,lb:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{p:nat | p <= m}{sn:nat | sn < $B.BUILDER_CAP} .<m - p>.
+  (cmd: !$A.borrow(byte, lc, 4096), path: string sn, strict: bool, tpl: bool, bv: !$A.borrow(byte, lb, n), hunk_at: int h, p: int p, m: int m, resolved: int): int =
   if p >= m then resolved
   else let
     val e = line_end(bv, p, m)
     val c = peek(bv, p, m)
     val next = next_line(bv, p, m)
   in
-    if c <> 43 && c <> 45 then workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved)
-    else if e < p + 1 then workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved)
-    else if peek(bv, spaces_end(bv, p + 1, e), e) = 35 then workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved)
+    if c <> 43 && c <> 45 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
+    else if e < p + 1 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
+    else if peek(bv, spaces_end(bv, p + 1, e), e) = 35 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
     else let
       val t = find_pin_token(bv, p + 1, e)
     in
       if t < 0 then
-        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved) else let
+        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) else let
           val () = not_ok_head(path)
           val () = print! ("a changed line holds no pin of 40 hex digits: ")
           val () = say_line(bv, p, e, m)
-        in workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved) end)
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) end)
       else if strict && ~uses_pin_line(bv, p + 1, e, t) then
-        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved) else let
+        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) else let
           val () = not_ok_head(path)
           val () = print! ("a changed line is not a `uses: <owner>/<repo>/<path>@<40 hex> # <comment>` line: ")
           val () = say_line(bv, p, e, m)
-        in workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved) end)
-      else if c = 45 then workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved)
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) end)
+      else if c = 45 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
       else let
         val which = (if contains_text(bv, p + 1, e, "bats-lang/repository-prototype/") then 1
           else if contains_text(bv, p + 1, e, "bats-lang/bats/") then 0
           else ~1): int
-        val here = (if which >= 0 then pin_commit(cmd, path, which, bv, t, m) else 0): int
-        val counted = (if here = 2 then 1 else 0): int
-      in workflow_lines(cmd, path, strict, tpl, bv, next, m, resolved + counted) end
+        val replaced = (if which >= 0 || ~strict || tpl then true
+          else if t <= p + 1 then false
+          else find_replaced(bv, hunk_at, m, p + 1, t - (p + 1))): bool
+      in
+        if ~replaced then let
+          val () = not_ok_head(path)
+          val () = print! ("the line is not the removed line with another commit and tag: ")
+          val () = say_line(bv, p, e, m)
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) end
+        else let
+          val here = (if which >= 0 then pin_commit(cmd, path, which, bv, t, m) else 0): int
+          val counted = (if here = 2 then 1 else 0): int
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved + counted) end
+      end
     end
   end
 
@@ -625,7 +666,9 @@ fn workflow_file {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc
     else if longer then let
       val () = not_ok(path, "the diff is longer than a pin move is")
     in 0 end
-    else workflow_lines(cmd, path, strict, equal = 0, bv, body_start(bv, 0, kept), kept, 0)): int
+    else let
+      val hunks = body_start(bv, 0, kept)
+    in workflow_lines(cmd, path, strict, equal = 0, bv, hunks, hunks, kept, 0) end): int
   val () = (if !g_failures > before && equal = 3 then audit_not_built(path) else ())
   val () = (if !g_failures = before && get_exit_code() = 0 then println! ("ok   ", path) else ())
   val () = $A.drop<byte>(fz, bv)
@@ -897,6 +940,210 @@ fn lock_file {lc:agz}(cmd: !$A.borrow(byte, lc, 4096)): void = let
 in () end
 
 (* ------------------------------------------------------------------ *)
+(* The files that hold a pin, not a fixed list of them (keyword: pins-check pin files, bats#710) *)
+
+(* Whether the path bv[a, b) is the file name of a workflow of the ten files that have a rule of their own above *)
+fn own_rule_workflow {l:agz}{n:pos}{b:nat | b <= n}{a:nat | a <= b}
+  (bv: !$A.borrow(byte, l, n), a: int a, b: int b): bool =
+  span_is(bv, a, b, ".github/workflows/relock.yml") || span_is(bv, a, b, ".github/workflows/publish.yml")
+  || span_is(bv, a, b, ".github/workflows/check.yml") || span_is(bv, a, b, ".github/workflows/deploy.yml")
+  || span_is(bv, a, b, ".github/workflows/mutation.yml") || span_is(bv, a, b, ".github/workflows/text-lint.yml")
+  || span_is(bv, a, b, ".github/workflows/canonical-files.yml")
+
+(* The start of the first line of bv[p, m) that opens the diff of a file, or m *)
+fun next_header {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m} .<m - p>.
+  (bv: !$A.borrow(byte, l, n), p: int p, m: int m): [r:nat | p <= r; r <= m] int r =
+  if p >= m then m
+  else if starts_at(bv, p, line_end(bv, p, m), "diff --git a/") then p
+  else next_header(bv, next_line(bv, p, m), m)
+
+(* The head of a NOT OK line about the file bv[a, b) *)
+fn not_ok_range {l:agz}{n:pos}{m:nat | m <= n}(bv: !$A.borrow(byte, l, n), a: pos_t, b: pos_t, m: int m): void = let
+  val () = print! ("NOT OK: ")
+  val () = print_borrow(bv, a, b, m)
+  val () = print! (": ")
+  val () = (!g_failures := !g_failures + 1)
+in (if get_exit_code() = 0 then set_exit_code(1) else ()) end
+
+(* A new line of tools/android-sdk-pins/pins.txt (bv[q, e), q after its +): `<name> https://dl.google.com/android/repository/<file> <40 hex digits> <the rest>`, the removed line
+   of the same name having the same rest (the install directories): the url and the sha1 are what moves. hunk_at is where the file's hunks start *)
+fn android_pins_line {l:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{q:nat}{e:nat | q <= e; e <= m}
+  (bv: !$A.borrow(byte, l, n), q: int q, e: int e, m: int m, hunk_at: int h): bool = let
+  val sp = char_end(bv, q, e, 32)
+in
+  if sp >= e then false
+  else let
+    val wl = sp + 1 - q
+    val os = find_removed_with(bv, hunk_at, m, q, wl)
+  in
+    if os < 0 then false
+    else if ~lit_here(bv, sp + 1, e, "https://dl.google.com/android/repository/", 41, 0) then false
+    else let
+      val ue = char_end(bv, sp + 1, e, 32)
+      val oe = line_end(bv, os, m)
+    in
+      if ue + 41 > e then false
+      else if ~hex_run(bv, ue + 1, e, 0, 40) then false
+      else let
+        val ou = char_end(bv, os, oe, 32)
+      in
+        if ou + 41 > oe then false
+        else if ~hex_run(bv, ou + 1, oe, 0, 40) then false
+        else if e - (ue + 41) <> oe - (ou + 41) then false
+        else span_eq(bv, ue + 41, ou + 41, m, e - (ue + 41), 0)
+      end
+    end
+  end
+end
+
+(* Whether bv[p, stop) is a run of tags (`<`, bytes that are no `<` or `>`, `>`) with only digits between them: the numbers inside a package.xml's `<revision>`,
+   and no text. intag: whether p is inside a tag *)
+fun revision_middle {l:agz}{n:pos}{stop:nat | stop <= n}{p:nat | p <= stop} .<stop - p>.
+  (bv: !$A.borrow(byte, l, n), p: int p, stop: int stop, intag: bool): bool =
+  if p >= stop then ~intag
+  else let
+    val c = peek(bv, p, stop)
+  in
+    if intag then
+      (if c = 60 then false
+       else if c = 62 then revision_middle(bv, p + 1, stop, false)
+       else revision_middle(bv, p + 1, stop, true))
+    else
+      (if c = 60 then revision_middle(bv, p + 1, stop, true)
+       else if c >= 48 && c <= 57 then revision_middle(bv, p + 1, stop, false)
+       else false)
+  end
+
+(* A new line of a package.xml of tools/android-sdk-pins/ (bv[q, e), q after its +): the removed line is the same but for the numbers inside `<revision>`, which hold
+   tags and digits only (`<major>35</major>`), no text, and are at most 200 bytes *)
+fn android_xml_line {l:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{q:nat}{e:nat | q <= e; e <= m}
+  (bv: !$A.borrow(byte, l, n), q: int q, e: int e, m: int m, hunk_at: int h): bool = let
+  val k = find_lit(bv, q, e, "<revision>", 10)
+in
+  if k < 0 then false
+  else let
+    val r = q + k
+    val k2 = find_lit(bv, r, e, "</revision>", 11)
+  in
+    if k2 < 0 then false
+    else if k2 > 200 then false
+    else if ~revision_middle(bv, r, r + k2, false) then false
+    else let
+      val len = k + 10
+      val r2 = r + k2
+      val os = find_removed_with(bv, hunk_at, m, q, len)
+    in
+      if os < 0 then false
+      else let
+        val oe = line_end(bv, os, m)
+        val k3 = find_lit(bv, os, oe, "</revision>", 11)
+      in
+        if k3 < 0 then false
+        else let
+          val orr = os + k3
+        in
+          if e - r2 <> oe - orr then false
+          else span_eq(bv, r2, orr, m, e - r2, 0)
+        end
+      end
+    end
+  end
+end
+
+(* The changed lines of one file of tools/android-sdk-pins/ (xml: a package.xml, else pins.txt): every new line is a pin move of the file, and as
+   many lines are removed as are added; the file is the path bv[na, nt) *)
+fun android_lines {l:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{p:nat | p <= m} .<m - p>.
+  (bv: !$A.borrow(byte, l, n), p: int p, m: int m, xml: bool, hunk_at: int h, na: pos_t, nt: pos_t): void =
+  if p >= m then ()
+  else let
+    val q = p + 1
+    val e = line_end(bv, q, m)
+    val next = next_line(bv, p, m)
+    val c = peek(bv, p, m)
+  in
+    if c <> 43 then android_lines(bv, next, m, xml, hunk_at, na, nt)
+    else if (if xml then android_xml_line(bv, q, e, m, hunk_at) else android_pins_line(bv, q, e, m, hunk_at)) then
+      android_lines(bv, next, m, xml, hunk_at, na, nt)
+    else let
+      val () = not_ok_range(bv, na, nt, m)
+      val () = (if xml then print! ("a changed line is not the removed line with another revision: ")
+        else print! ("a changed line is not the removed line with another url and sha1: "))
+      val () = say_line(bv, p, e, m)
+    in android_lines(bv, next, m, xml, hunk_at, na, nt) end
+  end
+
+(* Each file of the diff bv[p, m) of the directory kind (0: .github/workflows, 1: tools/android-sdk-pins), judged as a pin file: a workflow by its
+   `uses:` lines, a file of the android pins by the rule of its kind. The ten workflows of their own rule are not judged here. The resolved pins counted *)
+fun directory_files {lc,lb:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m} .<m - p>.
+  (cmd: !$A.borrow(byte, lc, 4096), bv: !$A.borrow(byte, lb, n), p: int p, m: int m, kind: int): int = let
+  val h = next_header(bv, p, m)
+in
+  if h >= m then 0
+  else let
+    val e = line_end(bv, h, m)
+    val after = next_line(bv, h, m)
+    val seg_end = next_header(bv, after, m)
+  in
+    if h + 13 > e then directory_files(cmd, bv, seg_end, m, kind)
+    else let
+      val na = h + 13
+      val nt = char_end(bv, na, e, 32)
+      val skipped = (kind = 0 && own_rule_workflow(bv, na, nt)): bool
+      val before = !g_failures
+      val hunks = body_start(bv, after, seg_end)
+      val resolved = (if skipped then 0
+        else if kind = 0 then workflow_lines(cmd, ".github/workflows/*.yml", true, false, bv, hunks, hunks, seg_end, 0)
+        else let
+          val pins_txt = span_is(bv, na, nt, "tools/android-sdk-pins/pins.txt")
+          val balanced = (count_prefix(bv, hunks, seg_end, 43, 0) = count_prefix(bv, hunks, seg_end, 45, 0)): bool
+          val () = (if balanced then ()
+            else let
+              val () = not_ok_range(bv, na, nt, m)
+            in println! ("the lines added and the lines removed are not as many") end)
+          val () = android_lines(bv, hunks, seg_end, ~pins_txt, hunks, na, nt)
+        in 0 end): int
+      val () = (if skipped then ()
+        else if !g_failures > before then let
+          val () = print! ("note: the lines above are of ")
+          val () = print_borrow(bv, na, nt, m)
+        in print_newline() end
+        else if get_exit_code() = 0 then let
+          val () = print! ("ok   ")
+          val () = print_borrow(bv, na, nt, m)
+        in print_newline() end
+        else ())
+      val rest = directory_files(cmd, bv, seg_end, m, kind): int
+    in resolved + rest end
+  end
+end
+
+(* The pathspecs that leave out the ten workflows of their own rule (in a diff of .github/workflows) *)
+fn own_rule_excludes (kind: int): $L.listv($P.arg_entry) =
+  if kind = 0 then
+    word(":(exclude).github/workflows/relock.yml", word(":(exclude).github/workflows/publish.yml", word(":(exclude).github/workflows/check.yml",
+    word(":(exclude).github/workflows/deploy.yml", word(":(exclude).github/workflows/mutation.yml", word(":(exclude).github/workflows/text-lint.yml",
+    word(":(exclude).github/workflows/canonical-files.yml", $L.list_vt_nil())))))))
+  else $L.list_vt_nil()
+
+(* The diff of the files of the directory dir (a path) that have no rule of their own, as the second pass over the pull request: the resolved pins *)
+fn directory_diff {lc:agz}{sd:nat | sd < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc, 4096), dir: string sd, kind: int): int = let
+  val buf = $A.alloc<byte>(65536)
+  val @(status, kept, longer) = git_wide(word("diff", word("--no-color", word("--no-ext-diff", word("--no-renames", word("-U0",
+    $L.list_vt_cons(range_arg(cmd), word("--", word(dir, own_rule_excludes(kind))))))))), buf)
+  val @(fz, bv) = $A.freeze<byte>(buf)
+  val resolved = (if status <> 0 then let
+      val () = git_error("git did not answer for the diff of a directory")
+    in 0 end
+    else if longer then let
+      val () = not_ok(dir, "the diff is longer than a pin move is")
+    in 0 end
+    else if kept = 0 then 0
+    else directory_files(cmd, bv, 0, kept, kind)): int
+  val () = $A.drop<byte>(fz, bv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in resolved end
+
+(* ------------------------------------------------------------------ *)
 (* Which files changed (keyword: pins-check) *)
 
 (* Whether one line of the names is the path *)
@@ -905,6 +1152,13 @@ fun names_has {l:agz}{m:nat | m <= 65536}{p:nat | p <= m}{sn:nat} .<m - p>.
   if p >= m then false
   else if span_is(names, p, line_end(names, p, m), path) then true
   else names_has(names, next_line(names, p, m), m, path)
+
+(* Whether a line of the names starts with the text s *)
+fun names_has_dir {l:agz}{m:nat | m <= 65536}{p:nat | p <= m}{sn:nat} .<m - p>.
+  (names: !$A.borrow(byte, l, 65536), p: int p, m: int m, s: string sn): bool =
+  if p >= m then false
+  else if starts_at(names, p, line_end(names, p, m), s) then true
+  else names_has_dir(names, next_line(names, p, m), m, s)
 
 (* Whether the path names[p, e) is under bootstrap/c/, the C a moved bats.lock regenerates (keyword: pins-check bootstrap) *)
 fn in_bootstrap {l:agz}{e:nat | e <= 65536}{p:nat | p <= e}
@@ -920,7 +1174,30 @@ fun names_bootstrap {l:agz}{m:nat | m <= 65536}{p:nat | p <= m} .<m - p>.
     val rest = names_bootstrap(names, next_line(names, p, m), m): int
   in here + rest end
 
-(* Each changed path that is not one of the ten a pin move touches is said; a path under bootstrap/c/ is one when bats.lock moved (lock) *)
+(* Whether the path names[p, e) is a file of the directory dir (no deeper) that ends with the suffix *)
+fn directory_file {l:agz}{e:nat | e <= 65536}{p:nat | p <= e}{sd:nat}{ss:nat}
+  (names: !$A.borrow(byte, l, 65536), p: int p, e: int e, dir: string sd, suffix: string ss): bool = let
+  val dl = g1u2i(string1_length(dir))
+  val sl = g1u2i(string1_length(suffix))
+in
+  if ~starts_at(names, p, e, dir) then false
+  else if e - p < dl + sl + 1 then false
+  else if char_end(names, p + dl, e, 47) < e then false
+  else lit_here(names, e - sl, e, suffix, sl, 0)
+end
+
+(* Whether the changed paths hold a workflow that has no rule of its own *)
+fun names_has_other_workflow {l:agz}{m:nat | m <= 65536}{p:nat | p <= m} .<m - p>.
+  (names: !$A.borrow(byte, l, 65536), p: int p, m: int m): bool =
+  if p >= m then false
+  else let
+    val e = line_end(names, p, m)
+  in
+    if directory_file(names, p, e, ".github/workflows/", ".yml") && ~own_rule_workflow(names, p, e) then true
+    else names_has_other_workflow(names, next_line(names, p, m), m)
+  end
+
+(* Each changed path that is not a pin file is said; a path under bootstrap/c/ is one when bats.lock moved (lock) *)
 fun names_check {l:agz}{m:nat | m <= 65536}{p:nat | p <= m} .<m - p>.
   (names: !$A.borrow(byte, l, 65536), p: int p, m: int m, lock: bool): void =
   if p >= m then ()
@@ -933,11 +1210,13 @@ fun names_check {l:agz}{m:nat | m <= 65536}{p:nat | p <= m} .<m - p>.
       || span_is(names, p, e, ".github/workflows/deploy.yml")
       || span_is(names, p, e, ".github/workflows/mutation.yml")
       || span_is(names, p, e, ".github/workflows/text-lint.yml")
-      || span_is(names, p, e, ".github/workflows/canonical-files.yml")): bool
+      || span_is(names, p, e, ".github/workflows/canonical-files.yml")
+      || directory_file(names, p, e, ".github/workflows/", ".yml") || directory_file(names, p, e, "tools/android-sdk-pins/", ".xml")
+      || span_is(names, p, e, "tools/android-sdk-pins/pins.txt")): bool
     val () = (if allowed then () else let
         val () = not_ok_head("the diff")
         val () = print_borrow(names, p, e, m)
-      in println! (" is not a pin file (only .github/bats-version, .github/repository-version, bats.lock, .github/workflows/relock.yml, .github/workflows/publish.yml, .github/workflows/check.yml, .github/workflows/deploy.yml, .github/workflows/mutation.yml, .github/workflows/text-lint.yml and .github/workflows/canonical-files.yml are, and the files of bootstrap/c/ when bats.lock moves too)") end)
+      in println! (" is not a pin file (only .github/bats-version, .github/repository-version, bats.lock, .github/workflows/relock.yml, .github/workflows/publish.yml, .github/workflows/check.yml, .github/workflows/deploy.yml, .github/workflows/mutation.yml, .github/workflows/text-lint.yml and .github/workflows/canonical-files.yml are, any other .github/workflows/*.yml whose changed lines are all `uses:` pins, tools/android-sdk-pins/pins.txt and tools/android-sdk-pins/*.xml, and the files of bootstrap/c/ when bats.lock moves too)") end)
   in names_check(names, next_line(names, p, m), m, lock) end
 
 (* ------------------------------------------------------------------ *)
@@ -976,7 +1255,9 @@ fn prove {lc:agz}(cmd: !$A.borrow(byte, lc, 4096)): void = let
         then reusable_file(cmd, ".github/workflows/text-lint.yml", "text-lint-check.yml") else 0): int
       val from_canonical = (if names_has(names, 0, kept, ".github/workflows/canonical-files.yml")
         then reusable_file(cmd, ".github/workflows/canonical-files.yml", "canonical-files-check.yml") else 0): int
-      val resolved = from_compiler + from_repository + from_relock + from_publish + from_check + from_deploy + from_mutation + from_text_lint + from_canonical
+      val from_other_workflows = (if names_has_other_workflow(names, 0, kept) then directory_diff(cmd, ".github/workflows", 0) else 0): int
+      val from_android = (if names_has_dir(names, 0, kept, "tools/android-sdk-pins/") then directory_diff(cmd, "tools/android-sdk-pins", 1) else 0): int
+      val resolved = from_compiler + from_repository + from_relock + from_publish + from_check + from_deploy + from_mutation + from_text_lint + from_canonical + from_other_workflows + from_android
       val () = (if lock_moved then lock_file(cmd) else ())
       val () = (if !g_require_at >= 0 && resolved = 0 && !g_failures = 0
         then not_ok("--require-contains", "no moved pin is in a checkout that has the required commit, so none could be shown to contain it")
