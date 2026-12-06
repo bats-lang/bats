@@ -3256,7 +3256,10 @@ in
                           val () = $F.entries_free(d_lsm)
                         in end
                       | ~$R.err(_) => ())
-                    val () = (if is_release(rel) then bput_v(link, " -O2")
+                    (* lto: release objects are bitcode (native_cc_argv); the linker must run LLVM's LTO plugin
+                       (ld64, lld, or gold/bfd with LLVMgold.so, as clang's packages install), and a link
+                       without one fails with the linker's own error, never a silent -O2 per module *)
+                    val () = (if is_release(rel) then bput_v(link, " -O2 -flto=thin")
                       else bput_v(link, " -g -O0"))
                     (* Convert space-separated link command to arg_entry list *)
                     val link_argv = split_spaces_to_list(link)
