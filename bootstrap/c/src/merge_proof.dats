@@ -103,7 +103,9 @@ fn script_status {sn:nat | sn < $B.BUILDER_CAP}
         val () = $P.pipe_end_close(stdout_end)
         val () = $P.pipe_end_close(stderr_end)
       in
-        wait_exit_status(child)
+        (case+ $P.child_wait(child) of
+          | ~$R.ok(n) => n
+          | ~$R.err(_) => ~1)
       end
     | ~$R.err(_) => ~1): int
   val () = $A.cborrow_drop(fz_script, bv_script)
