@@ -85,7 +85,8 @@ in
       val () = $A.drop<byte>(fz_src, bv_src)
       val () = whole_free(ar, $A.thaw<byte>(fz_src))
       (* Write .sats, unless it holds these bytes already: every module that
-         staloads it is rebuilt when it changes (touch_sats_stamp). In
+         reads it is rebuilt when it changes (its key names it, keyword:
+         build-module-keys). In
          check and test mode, whose C is never shipped, not when it has
          only moved (sats_moved): a private declaration added or changed
          before its #pub ones, as a static test's snippet is, changes no
