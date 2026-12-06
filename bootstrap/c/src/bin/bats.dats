@@ -422,7 +422,14 @@ fn bats_main (): void = let
   val cl_read = $E.args_read(cl_buf, 4096)
 in
       case+ cl_read of
-      | ~$R.some(cl_n) => let
+      | ~$R.some(cl_n) =>
+        (* args_read fills the buffer when the line is not shorter, so a full buffer may be a cut line:
+           refused with status 2 and the bound named, never usage with 0 (keyword: command-line-bound, bats#670) *)
+        if cl_n >= 4096 then let
+          val () = $A.free<byte>(cl_buf)
+          val () = prerr! ("error: bats: the command line is 4096 bytes or longer, the most bats reads; give fewer arguments\n")
+        in set_exit_code(2) end
+        else let
           val dd_pos = find_dashdash(cl_buf, 0, cl_n)
           (* The arguments after "--\0", NUL-terminated, for bats run *)
           val extra_buf = $A.alloc<byte>(4096)
