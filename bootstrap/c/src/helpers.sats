@@ -268,6 +268,7 @@ fn file_chmod_m {l:agz}{n:pos}{m:nat | m <= n; m <= 524288}
 
 
 
+
 fn is_verbose(): bool
 
 fn is_quiet(): bool
@@ -283,6 +284,11 @@ fn set_quiet(v: bool): void
 fn set_test_mode(v: bool): void
 
 fn set_cold(v: bool): void
+
+
+fn set_deny_deprecated(v: bool): void
+
+fn is_deny_deprecated(): bool
 
 
 
@@ -333,6 +339,8 @@ fn get_exit_code(): int
 
 
 fn get_cap_exit(): int
+
+
 
 
 
@@ -1114,7 +1122,10 @@ fn write_settle {lp:agz}{n:pos}{m:nat | m <= n}
 
 
 
+
 fn touch_sats_stamp (): int
+
+
 
 
 
@@ -1760,27 +1771,6 @@ fn spawn_child
 
 
 
-
-
-fn wait_exit_status (c: $P.child): int
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 datavtype program_run = Exited of int | NotStarted
 
 
@@ -1802,9 +1792,12 @@ fn run_program {le:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
 
 
 
+
 fn run_cmd {le:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
   (nul: $P.NUL_AT(cs, ne, k) | exec_bv: !$A.cborrow(le, ne, cs),
    argv: $L.listv($P.arg_entry)): int
+
+
 
 
 
@@ -1884,6 +1877,8 @@ fn run_cmd_capture {le:agz}{lo:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
   (nul: $P.NUL_AT(cs, ne, k) | exec_bv: !$A.cborrow(le, ne, cs),
    argv: $L.listv($P.arg_entry),
    outbuf: !$A.arr(byte, lo, 4096)): @(int, [k:nat | k <= 4096] int k)
+
+
 
 
 
@@ -2017,8 +2012,6 @@ fn run_cmd_capture_outcome {le:agz}{lo:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
 
 
 
-
-
 fn tool_output {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
   (name: string sn, rest: $L.listv($P.arg_entry), out: !$A.arr(byte, lo, 4096))
   : @(int, [k:nat | k <= 4096] int k)
@@ -2047,6 +2040,7 @@ fn tool_output {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
 fn tool_output_wide {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
   (name: string sn, rest: $L.listv($P.arg_entry), out: !$A.arr(byte, lo, 65536))
   : @(int, [k:nat | k <= 65536] int k, bool)
+
 
 
 
@@ -2851,6 +2845,29 @@ fn check_emitted_flaws {lo,li:agz}{no:pos}{om:nat | om <= no; om <= 524288}{ni:p
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 fn cap_secs_now (): int
 
 
@@ -2869,6 +2886,32 @@ fn cap_stopped {li:agz}{ni:pos}{im:nat | im <= ni; im <= 524288}
 
 
 
+datavtype patsopt_started =
+  | PatsoptStarted of ($P.child, $F.fd, bool, int)
+  | PatsoptNotStarted of (int)
+
+
+
+
+
+fn patsopt_start {lph:agz}{lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 524288}{ni:pos}{im:nat | im <= ni; im <= 524288}
+  (ph: !$A.borrow(byte, lph, 12288), phlen: int,
+   out_bv: !$A.borrow(byte, lo, no), out_len: int om,
+   in_bv: !$A.borrow(byte, li, ni), in_len: int im, slot: int, say: bool): patsopt_started
+
+
+fn patsopt_end {lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 524288}{ni:pos}{im:nat | im <= ni; im <= 524288}
+  (st: patsopt_started, in_bv: !$A.borrow(byte, li, ni), in_len: int im,
+   out_bv: !$A.borrow(byte, lo, no), out_len: int om): int
+
+
+
+fn patsopt_drop {lo:agz}{no:pos}{om:nat | om <= no; om <= 524288}
+  (st: patsopt_started, out_bv: !$A.borrow(byte, lo, no), out_len: int om): void
+
+
+
+
 
 fn patsopt_only {lph:agz}{lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 524288}{ni:pos}{im:nat | im <= ni; im <= 524288}
   (ph: !$A.borrow(byte, lph, 12288), phlen: int,
@@ -2879,6 +2922,44 @@ fn patsopt_only {lph:agz}{lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 52428
 
 fn remove_output_m {lo:agz}{n:pos}{m:nat | m <= n}
   (out_bv: !$A.borrow(byte, lo, n), out_len: int, m: int m): void
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -3868,7 +3949,376 @@ fn jobs_effective (): [j:pos | j <= 256] int j
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 fn cc_pool_drain (): void
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn self_exe_note (): void
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+datavtype emit_lock =
+  | EmitLocked of ($F.fd)
+  | EmitNotNeeded of ()   (* an emit in bats itself: no child runs beside it *)
+  | EmitUnlocked of ()   (* refused: the child exits with bit 8, said by its parent *)
+
+
+
+
+fn emit_lock_refused (): bool
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn emit_lock_held (lk: !emit_lock): bool
+
+
+
+
+
+
+
+fn emit_lock_take (): emit_lock
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn emit_lock_give (lk: emit_lock): void
+
+
+
+
+
+
+
+
+
+
+
+fn emit_start {ls,ln:agz}{ns,nn:pos}{ms:nat | ms <= ns; ms <= 524288}{nm:nat | nm <= nn; nm <= 524288}
+  (rest: $B.builder_v, src_bv: !$A.borrow(byte, ls, ns), ms: int ms,
+   note_bv: !$A.borrow(byte, ln, nn), nm: int nm): bool
+
+
 
 
 
@@ -4697,6 +5147,7 @@ fn sats_stamp_save (): whole_file
 
 
 fn sats_stamp_end (saved: whole_file, back: bool): void
+
 
 
 

@@ -129,6 +129,12 @@ start; set_pins "$c2" "$r2"; echo more >> "$TMP/app/src/a.txt"
 prove; expect extra-file 1 "NOT OK: the diff: src/a.txt is not a pin file"
 start; echo new > "$TMP/app/bats.toml"
 prove; expect new-file 1 "NOT OK: the diff: bats.toml is not a pin file"
+# bootstrap/c (bats#703): the C a moved bats.lock regenerates is in the diff with it; without a lock move it is no pin file
+start; echo "$r2" > "$TMP/app/.github/repository-version"; set_lock "pkg 2.0 $sha20"; mkdir -p "$TMP/app/bootstrap/c/src"; echo regenerated > "$TMP/app/bootstrap/c/src/a_dats.c"; echo regenerated > "$TMP/app/bootstrap/c/Makefile"
+prove; expect bootstrap-with-lock 0 "ok   bootstrap/c: 2 files, the C regenerated from the moved bats.lock; checked by CI's step \"Verify bootstrap/c matches sources\", not here"
+grep -qF "OK: main...pr changes only pins" "$TMP/out" || fail "bootstrap-with-lock: no OK line"
+start; set_pins "$c2" "$r2"; mkdir -p "$TMP/app/bootstrap/c/src"; echo regenerated > "$TMP/app/bootstrap/c/src/a_dats.c"
+prove; expect bootstrap-without-lock 1 "NOT OK: the diff: bootstrap/c/src/a_dats.c is not a pin file"
 start; echo "# a comment about the pin" >> "$TMP/app/.github/workflows/relock.yml"
 prove; expect workflow-comment-line 0 "OK: main...pr changes only pins"
 start; echo "$c2" > "$TMP/app/.github/bats-version"; echo extra >> "$TMP/app/.github/workflows/relock.yml"
@@ -266,7 +272,87 @@ prove --require-contains "$r2"; expect workflow-pin-has-required-fix 0 "OK: main
 start; set_workflow "$r1"; echo "$r2" > "$TMP/app/.github/repository-version"
 prove --require-contains "$r2"; expect repository-pin-has-required-fix 0 "OK: main...pr"
 
+# bats#711: a pin file that equals a pin-audit template with its holes filled passes, whatever lines changed, by the audit of the
+# --repository checkout (tools/pin-audit/dist/debug/pin_audit --check, run on the head's file); the fixture's audit is a stand-in that
+# says "1 passed by a template" for a file whose trigger is `pull_request:` and which holds no line EXTRA
+mkdir -p "$TMP/repo/tools/pin-audit/dist/debug"
+cat > "$TMP/repo/tools/pin-audit/dist/debug/pin_audit" <<'STANDIN'
+#!/bin/sh
+[ "$1" = --check ] || exit 2
+f="$3/$(head -n 1 "$4")"
+if grep -q '^  pull_request:$' "$f" && ! grep -q EXTRA "$f"; then
+  echo "== canonical-files $2: 1 changed workflow or issue-template files: 0 passed by an allowlisted hash, 1 passed by a template, 0 not canonical, 0 over the bound, 0 unreadable"
+  exit 0
+fi
+echo "::error title=pin audit::$2: not canonical"
+exit 1
+STANDIN
+chmod +x "$TMP/repo/tools/pin-audit/dist/debug/pin_audit"
+set_text_lint_form() { # <trigger> <comment lines> (the pins stay at r1)
+  printf '%bname: text-lint\n\non:\n  %s:\n    types: [opened]\n\njobs:\n  text-lint:\n    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@%s # repository-prototype main %s\n    with:\n      tools-ref: %s\n' "$2" "$1" "$r1" "${r1:0:7}" "$r1" > "$TMP/app/.github/workflows/text-lint.yml"
+}
+pins_check_template_start() { start; set_text_lint_form pull_request_target ""; commit_in app text-lint > /dev/null; git_in app checkout -q -B main; git_in app checkout -q -B pr; }
+pins_check_template_start; set_text_lint_form pull_request "# It runs on pull_request.\n"
+prove; expect pins-check-template-text-lint-rewritten 0 "OK: main...pr changes only pins"
+grep -qx "ok   .github/workflows/text-lint.yml" "$TMP/out" || fail "pins-check-template-text-lint-rewritten: no ok line for text-lint.yml"
+pins_check_template_start; set_text_lint_form pull_request "# It runs on pull_request.\n# EXTRA\n"
+prove; expect pins-check-template-extra-edited-line 1 "NOT OK: .github/workflows/text-lint.yml: a changed line is neither the text-lint-check.yml pin nor its tools-ref: +# EXTRA"
+pins_check_template_start; set_text_lint_form pull_request_target "# It still runs on pull_request_target.\n"
+prove; expect pins-check-template-not-a-template 1 "NOT OK: .github/workflows/text-lint.yml: a changed line is neither the text-lint-check.yml pin nor its tools-ref: +# It still runs on pull_request_target."
+pins_check_template_start; set_text_lint_form pull_request "# It runs on pull_request.\n"
+rm "$TMP/repo/tools/pin-audit/dist/debug/pin_audit"
+prove; expect pins-check-template-audit-not-built 1 "a changed line is neither the text-lint-check.yml pin nor its tools-ref: +# It runs on pull_request."
+grep -qF "note: .github/workflows/text-lint.yml: the audit is not built in the package repository (tools/pin-audit/dist/debug/pin_audit)" "$TMP/out" || fail "pins-check-template-audit-not-built: no note that the audit is not built"
+
 # the arguments
+# a pin is in any workflow that holds a pin line, not in a fixed list of ten (bats#710): quire's sync-identity.yml (its setup pin), and rp#725's
+# relock-pins.yml (one line, a third-party action: the commit and the tag move, the rest of the line stays)
+generic_start() { # <file> <writer function>: the file at its old form on main, the head to be written by the caller
+  start; "$2" "$c1"; commit_in app "$1" > /dev/null; git_in app checkout -q -B main; git_in app checkout -q -B pr
+}
+set_sync_identity() { printf 'name: sync-identity\njobs:\n  sync:\n    steps:\n      - name: Set up bats\n        uses: bats-lang/bats/.github/actions/setup@%s # bats main %s\n      - run: echo sync\n' "$1" "${1:0:7}" > "$TMP/app/.github/workflows/sync-identity.yml"; }
+generic_start sync-identity set_sync_identity; set_sync_identity "$c2"
+prove; expect sync-identity-setup-pin-move 0 "OK: main...pr changes only pins"
+grep -qx "ok   .github/workflows/sync-identity.yml" "$TMP/out" || fail "sync-identity-setup-pin-move: no ok line for sync-identity.yml"
+generic_start sync-identity set_sync_identity; set_sync_identity "$c2"; echo "      - run: echo more" >> "$TMP/app/.github/workflows/sync-identity.yml"
+prove; expect sync-identity-extra-line 1 "a changed line holds no pin of 40 hex digits: +      - run: echo more"
+generic_start sync-identity set_sync_identity; set_sync_identity "$nothing"
+prove; expect sync-identity-pin-does-not-exist 1 "the pin $nothing is not a commit of $TMP/compiler"
+set_relock_pins() { printf 'jobs:\n  repin:\n    steps:\n      - name: Set up Java for the Gradle wrapper\n        if: hashFiles(inputs.gradle-java-version-file) != '"''"'\n        uses: actions/setup-java@%s # %s\n        with:\n          distribution: temurin\n' "$1" "${2-v6.2.0}" > "$TMP/app/.github/workflows/relock-pins.yml"; }
+generic_start relock-pins set_relock_pins; set_relock_pins "$c2" v6.3.0
+prove; expect third-party-action-pin-move 0 "OK: main...pr changes only pins"
+grep -qx "ok   .github/workflows/relock-pins.yml" "$TMP/out" || fail "third-party-action-pin-move: no ok line for relock-pins.yml"
+generic_start relock-pins set_relock_pins; set_relock_pins "$c2" v6.3.0; echo "          java-version: 99" >> "$TMP/app/.github/workflows/relock-pins.yml"
+prove; expect third-party-action-pin-move-extra-line 1 "a changed line holds no pin of 40 hex digits: +          java-version: 99"
+generic_start relock-pins set_relock_pins; printf 'jobs:\n  repin:\n    steps:\n      - name: Set up Java for the Gradle wrapper\n        if: hashFiles(inputs.gradle-java-version-file) != '"''"'\n        uses: evil/setup-java@%s # v6.3.0\n        with:\n          distribution: temurin\n' "$c2" > "$TMP/app/.github/workflows/relock-pins.yml"
+prove; expect third-party-action-swapped 1 "the line is not the removed line with another commit and tag: +        uses: evil/setup-java@$c2 # v6.3.0"
+
+# tools/android-sdk-pins/ (bats#710, pwa#338): the pin file of the android SDK and the package.xml it names, whose revision is the only part that moves
+android_sum() { printf '%s' "$1" | sha256sum | cut -c1-40; }
+set_android() { # <revision number> [extra line of pins.txt]
+  mkdir -p "$TMP/app/tools/android-sdk-pins"
+  printf '# the android SDK pins\n# Moving a pin: .claude/rules/android-smoke.md\nplatform-tools https://dl.google.com/android/repository/platform-tools_r37.0.%s-linux.zip %s . platform-tools\nplatforms-android-34 https://dl.google.com/android/repository/platform-34-ext7_r03.zip %s platforms platforms/android-34\nemulator https://dl.google.com/android/repository/emulator-linux_x64-%s.zip %s . emulator\n%s' \
+    "$1" "$(android_sum "pt$1")" "$(android_sum fixed)" "$1" "$(android_sum "em$1")" "${2-}" > "$TMP/app/tools/android-sdk-pins/pins.txt"
+  for pkg in emulator platform-tools; do
+    printf 'This is the license\n\n\nJanuary 16, 2019</license><localPackage path="%s" obsolete="false"><type-details/><revision><major>37</major><minor>0</minor><micro>%s</micro></revision><display-name>%s</display-name></localPackage></ns2:repository>' "$pkg" "$1" "$pkg" > "$TMP/app/tools/android-sdk-pins/$pkg.xml"
+  done
+}
+android_start() { start; set_android 1; commit_in app android > /dev/null; git_in app checkout -q -B main; git_in app checkout -q -B pr; }
+android_start; set_android 3
+prove; expect android-sdk-pins-move 0 "OK: main...pr changes only pins"
+for f in pins.txt emulator.xml platform-tools.xml; do grep -qx "ok   tools/android-sdk-pins/$f" "$TMP/out" || fail "android-sdk-pins-move: no ok line for $f"; done
+android_start; set_android 3 "platform-tools2 https://dl.google.com/android/repository/x.zip $(android_sum x) . x
+"
+prove; expect android-sdk-pins-new-name 1 "a changed line is not the removed line with another url and sha1: +platform-tools2"
+android_start; set_android 3; sed -i 's#https://dl.google.com/android/repository/emulator#https://example.com/android/repository/emulator#' "$TMP/app/tools/android-sdk-pins/pins.txt"
+prove; expect android-sdk-pins-other-host 1 "a changed line is not the removed line with another url and sha1: +emulator https://example.com"
+android_start; set_android 3; sed -i 's#^This is the license#This is another license#' "$TMP/app/tools/android-sdk-pins/emulator.xml"
+prove; expect android-sdk-pins-xml-license-edited 1 "tools/android-sdk-pins/emulator.xml: a changed line is not the removed line with another revision: +This is another license"
+android_start; set_android 3; sed -i 's#<major>37</major>#<major>abc</major>#' "$TMP/app/tools/android-sdk-pins/emulator.xml"
+prove; expect android-sdk-pins-xml-text-in-revision 1 "tools/android-sdk-pins/emulator.xml: a changed line is not the removed line with another revision: +January 16, 2019</license>"
+android_start; set_android 3; echo extra > "$TMP/app/tools/android-sdk-pins/other.txt"
+prove; expect android-sdk-pins-other-file 1 "NOT OK: the diff: tools/android-sdk-pins/other.txt is not a pin file"
+
 start; set_pins "$c2" "$r2"
 commit_in app change > /dev/null
 run() { (cd "$TMP/app" && "$BATS" pins-check "$@") > "$TMP/out" 2> "$TMP/err"; status=$?; }

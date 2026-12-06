@@ -6,7 +6,9 @@
 # patsopt reads (its .dats and each file its staloads reach, by content,
 # and the toolchain), so a changed .sats misses for the modules that
 # staload it and no other, another toolchain misses, and a module that
-# fails is never kept: a hit never passes what a cold build fails.
+# fails is never kept: a hit never passes what a cold build fails. A hit
+# rewrites the C with the bytes it had, and an object is keyed on its C's
+# content, so the object of a module that hit is not compiled again.
 # usage: tests/shared-cache/check.sh <bats-binary> <repository-dir>
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -47,12 +49,19 @@ for c in $(cd "$A/build" && find . -name '*_dats.c'); do
   cmp "$A/build/$c" "$B/build/$c" || { echo "FAIL: $c differs between the two paths"; exit 1; }
 done
 
-# m.sats changes: m and what staloads it miss, n hits
+# m.sats changes: m and what staloads it miss, n hits. n's key beside its C
+# names no file of m (bats#716), so n is not made again at all: its key is
+# removed, as a restored build/ without it would be, so that n is looked up and
+# the cache gives its C back
 sleep 1
 m "$B" 2
+rm -f "$B/build/src/n_dats.c.key"
 build "$B" "$TMP/b2.log"
 grep -a -- '+ patsopt' "$TMP/b2.log" | grep -a 'src/n_dats.c' | grep -aq '(cached)' || { echo "FAIL: n missed for a change to m.sats"; cat "$TMP/b2.log"; exit 1; }
 grep -a -- '+ patsopt' "$TMP/b2.log" | grep -a 'src/bin/sh_dats.c' | grep -avq '(cached)' || { echo "FAIL: the binary hit with m.sats changed"; cat "$TMP/b2.log"; exit 1; }
+# a hit rewrites n's C with the same bytes: its object is kept, m's is compiled (bats#253)
+grep -a -- '+ cc ' "$TMP/b2.log" | grep -aq 'src/m_dats.o' || { echo "FAIL: m's object was not compiled with m changed"; cat "$TMP/b2.log"; exit 1; }
+if grep -a -- '+ cc ' "$TMP/b2.log" | grep -aq 'src/n_dats.o'; then echo "FAIL: n's object was compiled again for a C the cache gave unchanged"; cat "$TMP/b2.log"; exit 1; fi
 [ "$("$B/dist/debug/sh")" = 9 ] || { echo "FAIL: b's binary after m.sats changed printed $("$B/dist/debug/sh")"; exit 1; }
 
 # Another toolchain (a prelude file changed): every module misses
