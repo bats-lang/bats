@@ -3,6 +3,9 @@
 # a function of one module called from another is inlined into the caller, so the linked binary
 # holds no call to it; a debug build keeps each module's own -O0 and its call. The check reads
 # the binary's calls (objdump -d), so it does not depend on the machine's speed.
+# Non-bats code of ours (quire#646): the avenue exhausted is a bats test, and none can run a built
+# binary's disassembly in a scratch project until the driver of bats#284 exists; objdump is a
+# third-party tool used as it is.
 # usage: tests/build-lto/check.sh <bats-binary> <repository-dir>
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
