@@ -43,16 +43,31 @@ dep() { # <body>
 }
 inner 'x'
 dep 'x'
+# A stand-in patsopt that logs each of its own runs (the --depgen listings
+# are not runs on a module) and runs the real one: the count of patsopt calls
+# is the log's, not bats's -v lines. The toolchain is the same for every run.
+REAL=$HOME/.bats/ats2
+H=$TMP/home
+CALLS=$TMP/patsopt-calls
+mkdir -p "$H/.bats/ats2/bin"
+for d in prelude libats share ccomp; do ln -s "$REAL/$d" "$H/.bats/ats2/$d"; done
+printf '#!/bin/sh\ncase "$*" in *--depgen*) ;; *) echo "$*" >> "%s";; esac\nexec "%s" "$@"\n' "$CALLS" "$REAL/bin/patsopt" > "$H/.bats/ats2/bin/patsopt"
+chmod +x "$H/.bats/ats2/bin/patsopt"
+"$BATS" ats2 marker > "$H/.bats/ats2/.bats-ats2"
 cd "$A"
 N=0
-run() { # <log> <command...>: bats -v <command>
+run() { # <log> <command...>: bats -v <command>; the stand-in's calls of the run are kept in <log>.calls
   l=$1; shift
   N=$((N + 1))
-  "$BATS" -v "$@" > "$l" 2>&1 || { echo "FAIL: $*"; cat "$l"; exit 1; }
+  : > "$CALLS"
+  HOME="$H" "$BATS" -v "$@" > "$l" 2>&1 || { echo "FAIL: $*"; cat "$l"; exit 1; }
+  cp "$CALLS" "$l.calls"
 }
 build() { run "$1" build --only debug --only native; }
-count() { grep -a -- "+ $2" "$1" | grep -avc '(cached)' || true; }
-ran_on() { grep -a -- '+ patsopt' "$1" | grep -ac "$2" || true; }
+count() { # <log> <tool>: runs of patsopt (the stand-in's log) or of another tool (-v lines)
+  if [ "$2" = patsopt ]; then wc -l < "$1.calls"; else grep -a -- "+ $2" "$1" | grep -avc '(cached)' || true; fi
+}
+ran_on() { grep -ac -- "$2" "$1.calls" || true; }
 quiet() { # <log> <what>: no patsopt and no cc
   [ "$(count "$1" patsopt)" = 0 ] || { echo "FAIL: $2 ran patsopt"; cat "$1"; exit 1; }
   [ "$(count "$1" cc)" = 0 ] || { echo "FAIL: $2 ran cc"; cat "$1"; exit 1; }
@@ -62,6 +77,8 @@ made() { # <log> <module C path part> <times> <message>
 }
 build c0.log
 [ "$(count c0.log patsopt)" -ge 7 ] || { echo "FAIL: a cold build ran patsopt $(count c0.log patsopt) times"; cat c0.log; exit 1; }
+# bats's -v says every patsopt run it makes (one line each), so the two counts agree
+[ "$(grep -ac -- '+ patsopt' c0.log)" = "$(wc -l < c0.log.calls)" ] || { echo "FAIL: -v said $(grep -ac -- '+ patsopt' c0.log) patsopt runs, the stand-in logged $(wc -l < c0.log.calls)"; cat c0.log; exit 1; }
 [ "$(dist/debug/mk)" = 7 ] || { echo "FAIL: the binary printed $(dist/debug/mk)"; exit 1; }
 build c1.log
 quiet c1.log "the first no-change build"
