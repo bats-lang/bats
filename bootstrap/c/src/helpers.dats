@@ -3430,9 +3430,9 @@ fn native_cc_argv {lph:agz}{lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 524
       var bo = $B.create()
       val () = bput_v(bo, "-O2")
       (* lto: the release object is ThinLTO bitcode, and the link below optimizes across modules *)
-      var bl = $B.create()
-      val () = bput_v(bl, "-flto=thin")
-    in $L.list_vt_cons(mk_arg(bo), $L.list_vt_cons(mk_arg(bl), $L.list_vt_nil())) end
+      var lto_flag = $B.create()
+      val () = bput_v(lto_flag, "-flto=thin")
+    in $L.list_vt_cons(mk_arg(bo), $L.list_vt_cons(mk_arg(lto_flag), $L.list_vt_nil())) end
     else let
       var bg = $B.create()
       val () = bput_v(bg, "-g")
