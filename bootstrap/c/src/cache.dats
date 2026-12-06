@@ -782,7 +782,7 @@ in fresh end
    beside it names the files patsopt read for the module (its .dats, every
    .sats and .hats it staloads or includes and a staloaded dependency's
    .dats, whose templates are instantiated in this module's C: bats#323),
-   and in a build also build/.sats_changed (memo_record) *)
+   in a build as in a check (keyword: build-module-keys, bats#716) *)
 
 
 implement module_fresh(out_b, in_b) = memo_fresh(out_b, in_b)
@@ -849,7 +849,7 @@ implement closure_key_write(list_bv, list_len, out_bv, out_len) =
    it) or list_inputs is to make it. The key is written beside its place
    and renamed into it. *)
 fn memo_record {lph,ln,lo,li:agz}{nn:pos}{nl:nat | nl <= nn}{no,ni:pos}{om:nat | om <= no; om <= 524288}{im:nat | im <= ni; im <= 524288}
-  (ph: !$A.borrow(byte, lph, 12288), phlen: int, stamped: bool,
+  (ph: !$A.borrow(byte, lph, 12288), phlen: int,
    names: !$A.borrow(byte, ln, nn), nl: int nl, listed: bool,
    out_bv: !$A.borrow(byte, lo, no), out_len: int om,
    in_bv: !$A.borrow(byte, li, ni), in_len: int im): void = let
@@ -867,23 +867,7 @@ fn memo_record {lph,ln,lo,li:agz}{nn:pos}{nl:nat | nl <= nn}{no,ni:pos}{om:nat |
     in println! (" (depgen failed): the module is made again next time") end else ())
   val @(lp, lp_len) = str_into_arr("build/.bats_depgen")
   val @(fz_lp, bv_lp) = $A.freeze<byte>(lp)
-  (* a build also names build/.sats_changed, which holds new bytes whenever
-     any emitted .sats changed: a C that is shipped is not trusted to a
-     closure bats cannot prove complete, so a changed .sats makes every
-     module's C again, as it always did (check and test mode do not) *)
-  val appended = (if have && stamped then let
-      var sa : $B.builder_v = $B.create()
-      val () = bput_v(sa, "build/.sats_changed")
-      val arc = sh_script("printf '%s\\n' \"$1\" >> build/.bats_depgen",
-        $L.list_vt_cons(mk_arg(sa), $L.list_vt_nil()))
-    in arc = 0 end else true): bool
-  (* a key is written whole or not at all (bats#333): a key without that
-     line would leave the C fresh after a changed .sats *)
-  val () = (if have && ~appended && is_verbose() then let
-      val () = print! ("  ! no key for ")
-      val () = print_borrow(out_bv, 0, out_len - 1, out_len)
-    in println! (" (appending build/.sats_changed failed): the module is made again next time") end else ())
-  val () = (if ~have || ~appended then ()
+  val () = (if ~have then ()
     else (case+ read_whole_m(bv_lp, lp_len) of
       | ~whole_err(_) => ()
       | ~whole_ok(ar, piece, m, n) => let
@@ -999,7 +983,7 @@ fn patsopt_after {lph,lo,li,ln,ls,le:agz}{no,ni,nn,ns,ne:pos}{om:nat | om <= no;
   (ph: !$A.borrow(byte, lph, 12288), phlen: int,
    out_bv: !$A.borrow(byte, lo, no), out_len: int om,
    in_bv: !$A.borrow(byte, li, ni), in_len: int im,
-   bv_nma: !$A.borrow(byte, ln, nn), nml: int nl, named: bool, stamped: bool, keyed: bool, listed: bool,
+   bv_nma: !$A.borrow(byte, ln, nn), nml: int nl, named: bool, keyed: bool, listed: bool,
    bv_sa: !$A.borrow(byte, ls, ns), sl: int sm, bv_ea: !$A.borrow(byte, le, ne), el: int em,
    hit: bool, ran: int): int = let
   (* patsopt wrote <out>.raw, which relative_c puts at out *)
@@ -1063,8 +1047,8 @@ fn patsopt_after {lph,lo,li,ln,ls,le:agz}{no,ni,nn,ns,ne:pos}{om:nat | om <= no;
         in end)
     in end)
   val () = (if rc2 <> 0 then ()
-    else if named then memo_record(ph, phlen, stamped, bv_nma, nml, listed, out_bv, out_len, in_bv, in_len)
-    else memo_record(ph, phlen, stamped, bv_nma, 0, listed, out_bv, out_len, in_bv, in_len))
+    else if named then memo_record(ph, phlen, bv_nma, nml, listed, out_bv, out_len, in_bv, in_len)
+    else memo_record(ph, phlen, bv_nma, 0, listed, out_bv, out_len, in_bv, in_len))
 in rc2 end
 
 (* A patsopt run begun, with what its end needs: copies of the paths and of the ATS2 home (the caller's
@@ -1073,7 +1057,7 @@ datavtype patsopt_job =
   | {lh,lo,li,ln,ls,le:agz}{no,ni,nn,ns,ne:pos}{om:nat | om <= no; om <= 524288}{im:nat | im <= ni; im <= 524288}{nl:nat | nl <= nn; nl <= 524288}{sm:nat | sm <= ns; sm <= 524288}{em:nat | em <= ne; em <= 524288}
     patsopt_job_mk of (patsopt_started, $A.arr(byte, lh, 12288), int,
       $A.arr(byte, lo, no), int om, $A.arr(byte, li, ni), int im,
-      $A.arr(byte, ln, nn), int nl, bool, bool,
+      $A.arr(byte, ln, nn), int nl, bool,
       $A.arr(byte, ls, ns), int sm, $A.arr(byte, le, ne), int em, bool)
 
 (* The queue, oldest first; the count is in the type, at most 256 (as cc_pool) *)
@@ -1089,7 +1073,7 @@ val g_patsopt_begun = ref<int>(0)
 (* A job ends: the run waited for and said (or, after a failure was said already, only waited for), then the
    rest of the module's run *)
 fn patsopt_job_end (job: patsopt_job): void = let
-  val+ ~patsopt_job_mk(st, pha, phlen, oa, om, ia, im, na, nl, named, stamped, sa, sm, ea, em, keyed) = job
+  val+ ~patsopt_job_mk(st, pha, phlen, oa, om, ia, im, na, nl, named, sa, sm, ea, em, keyed) = job
   val @(fz_ph, bv_ph) = $A.freeze<byte>(pha)
   val @(fz_o, bv_o) = $A.freeze<byte>(oa)
   val @(fz_i, bv_i) = $A.freeze<byte>(ia)
@@ -1111,7 +1095,7 @@ fn patsopt_job_end (job: patsopt_job): void = let
           val () = print_borrow(bv_i, 0, im, im)
         in print_newline() end else ())
       val ran = patsopt_end(st, bv_i, im, bv_r, rl)
-    in patsopt_after(bv_ph, phlen, bv_o, om, bv_i, im, bv_n, nl, named, stamped, keyed, false, bv_s, sm, bv_e, em, false, ran) end): int
+    in patsopt_after(bv_ph, phlen, bv_o, om, bv_i, im, bv_n, nl, named, keyed, false, bv_s, sm, bv_e, em, false, ran) end): int
   val () = $A.drop<byte>(fz_r, bv_r)
   val () = $A.free<byte>($A.thaw<byte>(fz_r))
   val () = $A.drop<byte>(fz_e, bv_e)
@@ -1191,9 +1175,7 @@ fn patsopt_body {lph:agz}{lo:agz}{li:agz}{no,ni:pos}{om:nat | om <= no; om <= 52
    in_bv: !$A.borrow(byte, li, ni), in_len: int im): int = let
   val () = key_drop(out_bv, out_len)
   (* the names of the files patsopt could read, as they are before it runs
-     (see the check memo): in a build too (bats#323), where the key also
-     names build/.sats_changed *)
-  val stamped = ~is_test_mode()
+     (see the check memo): in a build too (bats#323, bats#716) *)
   var nm : $B.builder_v = $B.create()
   val named = names_digest(nm)
   val @(nma, nml) = $B.into_arr(nm)
@@ -1264,7 +1246,7 @@ in
     val () = $A.drop<byte>(fz_ea, bv_ea)
     val () = $A.drop<byte>(fz_sa, bv_sa)
     val () = patsopt_pool_submit(patsopt_job_mk(st, pha, phlen, oa, ol, ia, il,
-      $A.thaw<byte>(fz_nma), nml, named, stamped, $A.thaw<byte>(fz_sa), sl, $A.thaw<byte>(fz_ea), el, keyed))
+      $A.thaw<byte>(fz_nma), nml, named, $A.thaw<byte>(fz_sa), sl, $A.thaw<byte>(fz_ea), el, keyed))
   in 0 end
   else let
     (* patsopt run here, as the serial build does *)
@@ -1273,7 +1255,7 @@ in
     val ran = (if hit then 0 else patsopt_only(ph, phlen, bv_ra, rl, in_bv, in_len)): int
     val () = $A.drop<byte>(fz_ra, bv_ra)
     val () = $A.free<byte>($A.thaw<byte>(fz_ra))
-    val rc2 = patsopt_after(ph, phlen, out_bv, out_len, in_bv, in_len, bv_nma, nml, named, stamped, keyed, keyed, bv_sa, sl, bv_ea, el, hit, ran)
+    val rc2 = patsopt_after(ph, phlen, out_bv, out_len, in_bv, in_len, bv_nma, nml, named, keyed, keyed, bv_sa, sl, bv_ea, el, hit, ran)
     val () = $A.drop<byte>(fz_nma, bv_nma)
     val () = $A.free<byte>($A.thaw<byte>(fz_nma))
     val () = $A.drop<byte>(fz_ea, bv_ea)

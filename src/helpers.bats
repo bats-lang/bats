@@ -1097,11 +1097,12 @@ in bput_v(b, ")") end
 
 (* build/.sats_changed is written whenever an emitted .sats changes, with
    new bytes each time: the sha256 of what it held (a chain, so no content
-   comes back). In a build a module's C is fresh only when the key recorded
-   beside it (<C>.key, cache.bats's memo_record: the files patsopt read for
-   the module, and this file) is the one its inputs give now, so a change to
-   a .sats rebuilds every module (bats#254: a time cannot tell, a build and
-   its inputs share a second) *)
+   comes back). No key names it (bats#716, keyword: build-module-keys): a
+   module's C is fresh when the key recorded beside it (<C>.key, cache.bats's
+   memo_record: the files patsopt read for the module) is the one its inputs
+   give now, in a build as in a check, so a changed .sats makes again the
+   modules that read it and no other. The stamp's write also says the names
+   of the project's .sats are to be listed again (names_set_fresh) *)
 fn sats_stamp_path (): $B.builder_v = let
   var b : $B.builder_v = $B.create()
   val () = bput_v(b, "build/.sats_changed")

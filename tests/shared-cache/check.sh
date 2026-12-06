@@ -49,9 +49,13 @@ for c in $(cd "$A/build" && find . -name '*_dats.c'); do
   cmp "$A/build/$c" "$B/build/$c" || { echo "FAIL: $c differs between the two paths"; exit 1; }
 done
 
-# m.sats changes: m and what staloads it miss, n hits
+# m.sats changes: m and what staloads it miss, n hits. n's key beside its C
+# names no file of m (bats#716), so n is not made again at all: its key is
+# removed, as a restored build/ without it would be, so that n is looked up and
+# the cache gives its C back
 sleep 1
 m "$B" 2
+rm -f "$B/build/src/n_dats.c.key"
 build "$B" "$TMP/b2.log"
 grep -a -- '+ patsopt' "$TMP/b2.log" | grep -a 'src/n_dats.c' | grep -aq '(cached)' || { echo "FAIL: n missed for a change to m.sats"; cat "$TMP/b2.log"; exit 1; }
 grep -a -- '+ patsopt' "$TMP/b2.log" | grep -a 'src/bin/sh_dats.c' | grep -avq '(cached)' || { echo "FAIL: the binary hit with m.sats changed"; cat "$TMP/b2.log"; exit 1; }
