@@ -1772,7 +1772,7 @@ implement spawn_child (nul | path, argv, stdin_cfg, stdout_cfg, stderr_cfg) =
   spawn_child_with(nul | path, argv, $L.list_vt_nil(), stdin_cfg, stdout_cfg, stderr_cfg)
 
 (* The exit status of a waited child, as the callers that only want a number use it
-   (keyword: wait-outcome, bats#544): the status of one that exited; ~1 for one a signal ended,
+   (keyword: capture, bats#544): the status of one that exited; ~1 for one a signal ended,
    a failed wait and a status that is neither, each its own arm so none is folded by accident.
    Callers that must tell them apart match child_wait_outcome themselves. *)
 
