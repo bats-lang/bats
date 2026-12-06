@@ -3082,9 +3082,7 @@ implement patsopt_drop(st, out_bv, out_len) =
       var eb : $B.builder_v = $B.create()
       val () = drain_fd(err_fd, eb, 0)
       val () = $R.discard<int><$F.io_error>($F.file_close(err_fd))
-      val () = (case+ $P.child_wait(child) of
-        | ~$R.ok(_) => ()
-        | ~$R.err(_) => ())
+      val () = wait_outcome_drop($P.child_wait_outcome(child))
       val () = $B.builder_free(eb)
       (* a dropped job never reaches stdout_take: its slot's file (above 0) goes here, so build/ does not depend on --jobs *)
       val () = stdout_remove(slot)
