@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   relock:
-    uses: bats-lang/repository-prototype/.github/workflows/relock-pins.yml@375300562066971c9dcc7f6f141e5cb5dbbf5163 # repository-prototype main 3753005
+    uses: bats-lang/repository-prototype/.github/workflows/relock-pins.yml@3438ddc2090438515c50fa12a55cdeb032e69350 # repository-prototype main 3438ddc
     secrets: inherit
     with:
       # bootstrap/c is the C of the compiler and its locked packages, so a
