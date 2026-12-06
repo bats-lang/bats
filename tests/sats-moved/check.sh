@@ -9,8 +9,9 @@
 # stale, so a static test that adds a snippet to one module checked the
 # whole project again, twice. What still makes main's C stale: a change
 # to a #pub declaration; a newline that may be in a string literal of
-# the .sats (a string's length is part of its type); and any .sats
-# change in build mode, whose C is shipped.
+# the .sats (a string's length is part of its type). Build mode keys a C
+# the same way (bats#716): a moved .sats keeps main's C there too, and it
+# is the C a cold build makes.
 # usage: tests/sats-moved/check.sh <bats-binary> <repository-dir>
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -92,5 +93,34 @@ sleep 1
 m 'fn g (): int = 2
 ' ''
 step build "moved, in build mode"
-[ "$C" -nt "$TMP/main" ] || { echo "FAIL: main's C was kept in build mode"; exit 1; }
+# a build's key is the check's key (bats#716): a .sats that only moved makes no
+# module's C again, and the C kept is the one a cold build of the same sources makes
+[ ! "$C" -nt "$TMP/main" ] || { echo "FAIL: main's C was made again in build mode for a .sats that only moved"; exit 1; }
+[ "$S" -nt "$TMP/sats" ] || { echo "FAIL: m.sats did not move in build mode"; exit 1; }
+cp "$C" "$TMP/main.kept.c"
+rm -rf "$P/build"
+run build "cold build"
+cmp -s "$TMP/main.kept.c" "$C" || { echo "FAIL: main's kept C is not a cold build's"; diff "$TMP/main.kept.c" "$C" | head -20; exit 1; }
+# and what makes main's C stale in a check does in a build: a #pub declaration
+# added, and a .sats with a newline in a string literal that moved
+sleep 1
+m 'fn g (): int = 2
+' '#pub fn k (): int
+
+implement k () = 3
+'
+step build "a #pub declaration added, in build mode"
+[ "$C" -nt "$TMP/main" ] || { echo "FAIL: main's C was kept in build mode for a #pub change"; exit 1; }
+sleep 1
+m '' '#pub macdef s = "a
+b"
+'
+step build "a #pub string literal with a newline, in build mode"
+sleep 1
+m 'fn g (): int = 2
+' '#pub macdef s = "a
+b"
+'
+step build "moved, with a newline in a string literal, in build mode"
+[ "$C" -nt "$TMP/main" ] || { echo "FAIL: main's C was kept in build mode for a .sats with a newline in a string"; exit 1; }
 echo "sats-moved: ok"

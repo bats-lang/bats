@@ -1,0 +1,3 @@
+# file | lemma | operator | reason: the accepted mutants of the fixture that are explained
+src/lib.bats | vacuous_five | * | its quantifier has no value: the fixture of a vacuous lemma
+src/lib.bats | below_double | bound<= | n <= 1 * n is true: an equivalent mutant

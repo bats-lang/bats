@@ -39,7 +39,11 @@ staload "lock.sats"
 
 (* Preprocess one .bats file: read -> lex -> emit -> write .sats + .dats
    All three path borrows must be null-terminated builder arrays, in their
-   first sm, ss and sd bytes *)
+   first sm, ss and sd bytes. With --jobs over 1 the emit is a child's, run
+   beside the others (keyword: emit jobs); the note (note_bv[0, nm), none
+   when nm is 0) is printed, and the build fails, when the emit fails, after
+   what the emit printed and in module order. *)
+
 
 
 
@@ -58,13 +62,15 @@ fn preprocess_changed {l1,l2,l3,ls:agz}{nsa:pos}{msa:nat | msa <= nsa; msa <= 52
    sats_bv: !$A.borrow(byte, l2, n2), ss: int m2,
    dats_bv: !$A.borrow(byte, l3, n3), sd: int m3,
    bv_sa: !$A.borrow(byte, ls, nsa), sl: int msa, hs: $B.builder_v,
-   build_target: target, is_unsafe: bool): int = let
+   build_target: target, is_unsafe: bool, child: bool): int = let
   (* the .src first emptied, before anything of the module is written: a
      .src that still holds the old hash, beside a .dats or .sats cut short
      by a write that failed, would make them fresh (bats-lang/bats#359) *)
-  val emptied = write_settle(bv_sa, sl, write_file_from_builder_m(bv_sa, sl, $B.create()))
+  val emptied = (case+ write_settled(bv_sa, sl, write_file_from_builder_m(bv_sa, sl, $B.create())) of
+    | ~Settled() => true
+    | ~Failed() => false): bool
 in
-  if emptied <> 0 then let
+  if ~emptied then let
     val () = $B.builder_free(hs)
   in ~1 end
   else case+ read_whole_m(src_bv, sm) of
@@ -91,36 +97,46 @@ in
       val () = $A.drop<byte>(fz_src, bv_src)
       val () = whole_free(ar, $A.thaw<byte>(fz_src))
       (* Write .sats, unless it holds these bytes already: every module that
-         staloads it is rebuilt when it changes (touch_sats_stamp). In
+         reads it is rebuilt when it changes (its key names it, keyword:
+         build-module-keys). In
          check and test mode, whose C is never shipped, not when it has
          only moved (sats_moved): a private declaration added or changed
          before its #pub ones, as a static test's snippet is, changes no
          module that staloads it, so only this module is checked again. *)
       val [ks:int] sc = rope_text(sats)
-      val r1 = (if file_has_rope(sats_bv, ss, sc) then 0
+      val r1 = (if file_has_rope(sats_bv, ss, sc) then true
         else let
-          val before = (if is_test_mode() then read_whole_m(sats_bv, ss)
-                        else whole_err($F.NotFound())): whole_file
-          (* the stamp first (see sats_stamp_save): a kill between the two
-             must not leave a C fresh that was built from the older .sats *)
-          val saved = (if is_test_mode() then sats_stamp_save()
-                       else whole_err($F.NotFound())): whole_file
-          val stamped = touch_sats_stamp()
-          val r = (if stamped = 0 then write_settle(sats_bv, ss, write_file_from_rope(sats_bv, ss, sc))
-            else ~1): int
-          val moved = (if r = 0 then sats_moved(before, sats_bv, ss)
-            else let
-              val () = (case+ before of
-                | ~whole_ok(ar, p, _, _) => whole_free(ar, p)
-                | ~whole_err(_) => ())
-            in false end): bool
-          val () = sats_stamp_end(saved, moved)
-        in r end): int
+          (* a child emit takes the stamp alone: others run beside it (keyword: emit jobs) *)
+          val lk = (if child then emit_lock_take() else EmitNotNeeded()): emit_lock
+          val r = (if ~emit_lock_held(lk) then false else let
+            val before = (if is_test_mode() then read_whole_m(sats_bv, ss)
+                          else whole_err($F.NotFound())): whole_file
+            (* the stamp first (see sats_stamp_save): a kill between the two
+               must not leave a C fresh that was built from the older .sats *)
+            val saved = (if is_test_mode() then sats_stamp_save()
+                         else whole_err($F.NotFound())): whole_file
+            val stamped = touch_sats_stamp()
+            val r = (if stamped = 0 then (case+ write_settled(sats_bv, ss, write_file_from_rope(sats_bv, ss, sc)) of
+                | ~Settled() => true
+                | ~Failed() => false)
+              else false): bool
+            val moved = (if r then sats_moved(before, sats_bv, ss)
+              else let
+                val () = (case+ before of
+                  | ~whole_ok(ar, p, _, _) => whole_free(ar, p)
+                  | ~whole_err(_) => ())
+              in false end): bool
+            val () = sats_stamp_end(saved, moved)
+          in r end): bool
+          val () = emit_lock_give(lk)
+        in r end): bool
       val () = text_list_free(sc)
       val [kd:int] dc = rope_text(dats)
       (* a write that failed stops the module: nothing more of it is written *)
-      val r2 = (if r1 = 0 then write_settle(dats_bv, sd, write_file_from_rope(dats_bv, sd, dc))
-        else ~1): int
+      val r2 = (if r1 then (case+ write_settled(dats_bv, sd, write_file_from_rope(dats_bv, sd, dc)) of
+          | ~Settled() => true
+          | ~Failed() => false)
+        else false): bool
       val () = text_list_free(dc)
       (* <dats>.pre: its prelude line count, for mapping patsopt's line
          numbers back to the .bats (Rust: DatsFile.prelude_offset) *)
@@ -134,16 +150,20 @@ in
       var nb : $B.builder_v = $B.create()
       val () = put_int_v(nb, pre_lines)
       val nbv = nb
-      val r3 = (if r1 = 0 && r2 = 0 then write_settle(bv_pa, pa_len, write_file_from_builder_m(bv_pa, pa_len, nbv))
-        else let val () = $B.builder_free(nbv) in ~1 end): int
+      val r3 = (if r1 && r2 then (case+ write_settled(bv_pa, pa_len, write_file_from_builder_m(bv_pa, pa_len, nbv)) of
+          | ~Settled() => true
+          | ~Failed() => false)
+        else let val () = $B.builder_free(nbv) in false end): bool
       val () = $A.drop<byte>(fz_pa, bv_pa)
       val () = $A.free<byte>($A.thaw<byte>(fz_pa))
       val rc0 = (if safety_errors > 0 then safety_errors
-        else if r1 = 0 then (if r2 = 0 then (if r3 = 0 then 0 else ~1) else ~1) else ~1): int
+        else if r1 && r2 && r3 then 0 else ~1): int
       (* <dats>.src: the source's hash when the emission succeeded, else
          it stays empty (above), so that a failed emission is never fresh;
          a hash that cannot be written whole is a failure too *)
-      val rc = (if rc0 = 0 then write_settle(bv_sa, sl, write_file_from_builder_m(bv_sa, sl, hs))
+      val rc = (if rc0 = 0 then (case+ write_settled(bv_sa, sl, write_file_from_builder_m(bv_sa, sl, hs)) of
+          | ~Settled() => 0
+          | ~Failed() => ~1)
         else let
           val () = $B.builder_free(hs)
         in rc0 end): int
@@ -153,14 +173,18 @@ in
     in ~1 end
 end
 
-implement preprocess_one
-  (src_bv, sm, sats_bv, ss, dats_bv, sd, build_target, is_unsafe, target_changed) = let
-  (* Cache check: the .dats is fresh when the source still has the sha256
-     it was emitted from (kept in <dats>.src) and the target is the same.
-     An mtime cannot tell: a relocked dependency's files keep their
-     archive's mtimes, older than the .dats emitted from the files they
-     replace. (The .dats is written on every emission; the .sats only when
-     it changes.) *)
+(* What the freshness of a module's .dats says: whether it is fresh, the
+   source's hash (for <dats>.src once the .dats is written) and the path of
+   the .src. Cache check: the .dats is fresh when the source still has the
+   sha256 it was emitted from (kept in <dats>.src) and the target is the
+   same. An mtime cannot tell: a relocked dependency's files keep their
+   archive's mtimes, older than the .dats emitted from the files they
+   replace. (The .dats is written on every emission; the .sats only when it
+   changes.) *)
+fn module_state {l1,l3:agz}{n1,n3:pos}{m1:nat | m1 <= n1; m1 <= 524288}{m3:nat | m3 <= n3; m3 <= 524288}
+  (src_bv: !$A.borrow(byte, l1, n1), sm: int m1,
+   dats_bv: !$A.borrow(byte, l3, n3), sd: int m3, target_changed: bool)
+  : [ls:agz][nsa:pos][msa:nat | msa <= nsa; msa <= 524288] @(bool, $B.builder_v, $A.arr(byte, ls, nsa), int msa) = let
   var hb : $B.builder_v = $B.create()
   val hashed = put_file_sha256_m(src_bv, sm, hb)
   var sb : $B.builder_v = $B.create()
@@ -177,23 +201,185 @@ implement preprocess_one
     else if ~hashed then false
     else if ~dats_there then false
     else file_has_bytes_m(bv_sa, sl, bv_ha, hlen)): bool
-  (* The hash, for <dats>.src once the .dats is written *)
-  var hs0 : $B.builder_v = $B.create()
-  val () = copy_to_builder_v(bv_ha, 0, hlen, hlen, hs0)
-  val hs = hs0
+  var hs : $B.builder_v = $B.create()
+  val () = copy_to_builder_v(bv_ha, 0, hlen, hlen, hs)
   val () = $A.drop<byte>(fz_ha, bv_ha)
   val () = $A.free<byte>($A.thaw<byte>(fz_ha))
+  val () = $A.drop<byte>(fz_sa, bv_sa)
+in @(fresh, hs, $A.thaw<byte>(fz_sa), sl) end
+
+(* emit jobs: the words a child emit is started with after its own path: _emit, the three paths, the target
+   (0 native, 1 wasm), the package's unsafety and the test mode (0 or 1), each ended by a NUL *)
+fn emit_words {l1,l2,l3:agz}{n1,n2,n3:pos}{m1:nat | m1 <= n1}{m2:nat | m2 <= n2}{m3:nat | m3 <= n3}
+  (src_bv: !$A.borrow(byte, l1, n1), sm: int m1,
+   sats_bv: !$A.borrow(byte, l2, n2), ss: int m2,
+   dats_bv: !$A.borrow(byte, l3, n3), sd: int m3,
+   build_target: target, is_unsafe: bool): $B.builder_v = let
+  var w : $B.builder_v = $B.create()
+  val () = bput_v(w, "_emit")
+  val () = put_char_v(w, 0)
+  val () = copy_to_builder_v(src_bv, 0, find_null_bv_from(src_bv, 0, sm), sm, w)
+  val () = put_char_v(w, 0)
+  val () = copy_to_builder_v(sats_bv, 0, find_null_bv_from(sats_bv, 0, ss), ss, w)
+  val () = put_char_v(w, 0)
+  val () = copy_to_builder_v(dats_bv, 0, find_null_bv_from(dats_bv, 0, sd), sd, w)
+  val () = put_char_v(w, 0)
+  val () = put_char_v(w, (if same_target(build_target, Wasm()) then 49 else 48))
+  val () = put_char_v(w, 0)
+  val () = put_char_v(w, (if is_unsafe then 49 else 48))
+  val () = put_char_v(w, 0)
+  val () = put_char_v(w, (if is_test_mode() then 49 else 48))
+  val () = put_char_v(w, 0)
+in w end
+
+implement preprocess_one
+  (src_bv, sm, sats_bv, ss, dats_bv, sd, build_target, is_unsafe, target_changed, note_bv, nm) = let
+  val @(fresh, hs, sa, sl) = module_state(src_bv, sm, dats_bv, sd, target_changed)
+  val @(fz_sa, bv_sa) = $A.freeze<byte>(sa)
+  (* a child when more than one emit may run (emit jobs); false when it was not started, every earlier job ended *)
+  val started = (if fresh then false
+    else if jobs_effective() > 1 then
+      emit_start(emit_words(src_bv, sm, sats_bv, ss, dats_bv, sd, build_target, is_unsafe),
+        src_bv, sm, note_bv, nm)
+    else false): bool
 in
-  if fresh then let
+  if fresh || started then let
     val () = $B.builder_free(hs)
     val () = $A.drop<byte>(fz_sa, bv_sa)
     val () = $A.free<byte>($A.thaw<byte>(fz_sa))
-  in 0 end
+  in end
   else let
-    val rc = preprocess_changed(src_bv, sm, sats_bv, ss, dats_bv, sd, bv_sa, sl, hs, build_target, is_unsafe)
+    val rc = preprocess_changed(src_bv, sm, sats_bv, ss, dats_bv, sd, bv_sa, sl, hs, build_target, is_unsafe, false)
     val () = $A.drop<byte>(fz_sa, bv_sa)
     val () = $A.free<byte>($A.thaw<byte>(fz_sa))
-  in rc end
+  in
+    if rc <> 0 && nm > 0 then let
+      val () = set_build_err()
+    in print_borrow(note_bv, 0, nm, nm) end
+    else ()
+  end
+end
+
+(* preprocess_one with its note in a builder (consumed) *)
+fn preprocess_noted
+  {l1,l2,l3:agz}{n1,n2,n3:pos}{m1:nat | m1 <= n1; m1 <= 524288}
+  {m2:nat | m2 <= n2; m2 <= 524288}{m3:nat | m3 <= n3; m3 <= 524288}
+  (src_bv: !$A.borrow(byte, l1, n1), sm: int m1,
+   sats_bv: !$A.borrow(byte, l2, n2), ss: int m2,
+   dats_bv: !$A.borrow(byte, l3, n3), sd: int m3,
+   build_target: target, is_unsafe: bool, target_changed: bool, note: $B.builder_v): void = let
+  val @(na, nl) = $B.into_arr(note)
+  val @(fz_n, bv_n) = $A.freeze<byte>(na)
+  val () = preprocess_one(src_bv, sm, sats_bv, ss, dats_bv, sd, build_target, is_unsafe, target_changed, bv_n, nl)
+  val () = $A.drop<byte>(fz_n, bv_n)
+in $A.free<byte>($A.thaw<byte>(fz_n)) end
+
+(* emit jobs: the end of the word that starts at p of buf[0, k) *)
+fun emit_word_end {l:agz}{k:nat | k <= 8192}{p:nat | p <= k} .<k - p>.
+  (buf: !$A.arr(byte, l, 8192), k: int k, p: int p): [r:nat | p <= r; r <= k] int r =
+  if p >= k then p
+  else if byte2int0($A.get<byte>(buf, p)) = 0 then p
+  else emit_word_end(buf, k, p + 1)
+
+(* emit jobs: the start of word n (argv[0] is word 0) of buf[0, k) *)
+fun emit_word_start {l:agz}{k:nat | k <= 8192}{p:nat | p <= k} .<k - p>.
+  (buf: !$A.arr(byte, l, 8192), k: int k, p: int p, n: int): [r:nat | r <= k] int r =
+  if n <= 0 then p
+  else let
+    val e = emit_word_end(buf, k, p)
+  in if e >= k then e else emit_word_start(buf, k, e + 1, n - 1) end
+
+(* emit jobs: word n of buf[0, k), then a NUL, in a builder *)
+fn emit_word {l:agz}{k:nat | k <= 8192} (buf: !$A.arr(byte, l, 8192), k: int k, n: int): $B.builder_v = let
+  fun put {p,e:nat | p <= e; e <= k} .<e - p>.
+    (buf: !$A.arr(byte, l, 8192), p: int p, e: int e, b: !$B.builder_v >> $B.builder_v): void =
+    if p >= e then ()
+    else let
+      val () = put_char_v(b, byte2int0($A.get<byte>(buf, p)))
+    in put(buf, p + 1, e, b) end
+  val st = emit_word_start(buf, k, 0, n)
+  val e = emit_word_end(buf, k, st)
+  var b : $B.builder_v = $B.create()
+  val () = put(buf, st, e, b)
+  val () = put_char_v(b, 0)
+in b end
+
+(* emit jobs: whether word n of buf[0, k) is the one byte "1" *)
+fn emit_word_one {l:agz}{k:nat | k <= 8192} (buf: !$A.arr(byte, l, 8192), k: int k, n: int): bool = let
+  val st = emit_word_start(buf, k, 0, n)
+  val e = emit_word_end(buf, k, st)
+in e = st + 1 && byte2int0($A.get<byte>(buf, st)) = 49 end
+
+(* emit jobs: whether word 1 is _emit *)
+fn emit_named {l:agz}{k:nat | k <= 8192} (buf: !$A.arr(byte, l, 8192), k: int k): bool = let
+  val st = emit_word_start(buf, k, 0, 1)
+  val e = emit_word_end(buf, k, st)
+  fun same {s:nat | s <= k}{i:nat | i <= 5} .<5 - i>. (buf: !$A.arr(byte, l, 8192), k: int k, st: int s, i: int i): bool =
+    if i >= 5 then true
+    else if st + i >= k then false
+    else if byte2int0($A.get<byte>(buf, st + i)) <> char2int0(string_get_at("_emit", i)) then false
+    else same(buf, k, st, i + 1)
+in e = st + 5 && same(buf, k, st, 0) end
+
+(* emit jobs: what emit_main did: ran the child emit (and exited), found another command, could not read the
+   arguments, or found _emit in arguments cut at the buffer's 8192 bytes *)
+
+
+
+
+
+
+(* emit jobs: a child emit, `bats _emit <src> <sats> <dats> <target> <unsafe> <test>` (emit_words): the module
+   is emitted as preprocess_one does it in bats itself, with the stamp under the emit lock, and the child exits
+   with the status bits its parent reads (emit_job_end): 1 the emit failed, 2 the build failed, 4 the stamp
+   moved, 8 the emit lock was refused. A cut _emit writes nothing (emit_start starts none over 8191 bytes). *)
+
+
+implement emit_main () = let
+  val args = $A.alloc<byte>(8192)
+in
+  case+ $E.args_read(args, 8192) of
+  | ~$R.none() => let
+      val () = $A.free<byte>(args)
+    in EmitArgsUnread() end
+  | ~$R.some(k) =>
+      if ~emit_named(args, k) then let
+        val () = $A.free<byte>(args)
+      in EmitNotCalled() end
+      else if k >= 8192 then let
+        val () = $A.free<byte>(args)
+      in EmitArgsCut() end
+      else let
+        val build_target = (if emit_word_one(args, k, 5) then Wasm() else Native()): target
+        val is_unsafe = emit_word_one(args, k, 6)
+        val () = set_test_mode(emit_word_one(args, k, 7))
+        val @(sp, sm) = $B.into_arr(emit_word(args, k, 2))
+        val @(ssa, ss) = $B.into_arr(emit_word(args, k, 3))
+        val @(sda, sd) = $B.into_arr(emit_word(args, k, 4))
+        val () = $A.free<byte>(args)
+        val @(fz_sp, bv_sp) = $A.freeze<byte>(sp)
+        val @(fz_ss, bv_ss) = $A.freeze<byte>(ssa)
+        val @(fz_sd, bv_sd) = $A.freeze<byte>(sda)
+        (* names_fresh false at the end says the stamp moved (touch_sats_stamp) *)
+        val () = names_set_fresh(true)
+        val @(_, hs, sa, sl) = module_state(bv_sp, sm, bv_sd, sd, true)
+        val @(fz_sa, bv_sa) = $A.freeze<byte>(sa)
+        val rc = preprocess_changed(bv_sp, sm, bv_ss, ss, bv_sd, sd, bv_sa, sl, hs, build_target, is_unsafe, true)
+        val () = $A.drop<byte>(fz_sa, bv_sa)
+        val () = $A.free<byte>($A.thaw<byte>(fz_sa))
+        val () = $A.drop<byte>(fz_sd, bv_sd)
+        val () = $A.free<byte>($A.thaw<byte>(fz_sd))
+        val () = $A.drop<byte>(fz_ss, bv_ss)
+        val () = $A.free<byte>($A.thaw<byte>(fz_ss))
+        val () = $A.drop<byte>(fz_sp, bv_sp)
+        val () = $A.free<byte>($A.thaw<byte>(fz_sp))
+        val failed = (if rc <> 0 then 1 else 0): int
+        val broke = (if has_build_err() then 2 else 0): int
+        val moved = (if names_fresh() then 0 else 4): int
+        val refused = (if emit_lock_refused() then 8 else 0): int
+        val status = failed + broke + moved + refused
+        val () = exit_void(status)
+      in EmitRan() end
 end
 
 (* ============================================================
@@ -565,7 +751,9 @@ implement write_native_runtime_h (dir, dlen) = let
   val () = put_char_v(pb, 0)
   val @(pa, pa_len) = $B.into_arr(pb)
   val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-  val rc = write_settle(bv_p, pa_len, write_file_from_builder_m(bv_p, pa_len, b))
+  val rc = (case+ write_settled(bv_p, pa_len, write_file_from_builder_m(bv_p, pa_len, b)) of
+    | ~Settled() => 0
+    | ~Failed() => ~1): int
   val () = $A.drop<byte>(fz_p, bv_p)
   val () = $A.free<byte>($A.thaw<byte>(fz_p))
   (* the stubs *)
@@ -583,7 +771,9 @@ implement write_native_runtime_h (dir, dlen) = let
     val () = put_char_v(sp, 0)
     val @(spa, spa_len) = $B.into_arr(sp)
     val @(fz_s, bv_s) = $A.freeze<byte>(spa)
-    val rc = write_settle(bv_s, spa_len, write_file_from_builder_m(bv_s, spa_len, sb))
+    val rc = (case+ write_settled(bv_s, spa_len, write_file_from_builder_m(bv_s, spa_len, sb)) of
+      | ~Settled() => 0
+      | ~Failed() => ~1): int
     val () = $A.drop<byte>(fz_s, bv_s)
     val () = $A.free<byte>($A.thaw<byte>(fz_s))
   in rc end
@@ -638,7 +828,9 @@ implement write_wasm_runtime_h() = let
   val () = bput_v(b, "#endif\n")
   val @(p, p_len) = str_into_arr("build/_bats_wasm_runtime.h")
   val @(fz_p, bv_p) = $A.freeze<byte>(p)
-  val rc = write_settle(bv_p, p_len, write_file_from_builder_m(bv_p, p_len, b))
+  val rc = (case+ write_settled(bv_p, p_len, write_file_from_builder_m(bv_p, p_len, b)) of
+    | ~Settled() => 0
+    | ~Failed() => ~1): int
   val () = $A.drop<byte>(fz_p, bv_p)
   val () = $A.free<byte>($A.thaw<byte>(fz_p))
 in rc end
@@ -673,7 +865,9 @@ implement write_wasm_runtime_c() = let
   val () = bput_v(b, "else{*(void**)ptr=ward_fl_over;ward_fl_over=ptr;}}\n")
   val @(p, p_len) = str_into_arr("build/_bats_wasm_runtime.c")
   val @(fz_p, bv_p) = $A.freeze<byte>(p)
-  val rc = write_settle(bv_p, p_len, write_file_from_builder_m(bv_p, p_len, b))
+  val rc = (case+ write_settled(bv_p, p_len, write_file_from_builder_m(bv_p, p_len, b)) of
+    | ~Settled() => 0
+    | ~Failed() => ~1): int
   val () = $A.drop<byte>(fz_p, bv_p)
   val () = $A.free<byte>($A.thaw<byte>(fz_p))
 in rc end
@@ -690,7 +884,9 @@ implement write_wasm_stubs() = let
     val () = bput_v(sb, stub)
     val @(pp, pp_len) = str_into_arr(path)
     val @(fz_pp, bv_pp) = $A.freeze<byte>(pp)
-    val rc = write_settle(bv_pp, pp_len, write_file_from_builder_m(bv_pp, pp_len, sb))
+    val rc = (case+ write_settled(bv_pp, pp_len, write_file_from_builder_m(bv_pp, pp_len, sb)) of
+      | ~Settled() => 0
+      | ~Failed() => ~1): int
     val () = $A.drop<byte>(fz_pp, bv_pp)
     val () = $A.free<byte>($A.thaw<byte>(fz_pp))
   in rc end
@@ -1502,15 +1698,13 @@ in
                                     val () = put_char_v(sd2, 0)
                                     val @(sda2, len_bv_sd2) = $B.into_arr(sd2)
                                     val @(fz_sd2, bv_sd2) = $A.freeze<byte>(sda2)
-                                    val pr2 = preprocess_one(bv_sp2, len_bv_sp2, bv_ss2, len_bv_ss2, bv_sd2, len_bv_sd2, build_target, true, target_changed)
-                                    val () = (if pr2 <> 0 then let
-                                      val () = set_build_err()
-                                      val () = print! ("warning: preprocess failed for dep ")
-                                      val () = print_borrow(ns_bv, 0, ns_len, 1024)
-                                      val () = print! ("/")
-                                      val () = print_borrow(bv_se, 0, sel, 1024)
-                                    in print_newline() end
-                                    else ())
+                                    var note2 : $B.builder_v = $B.create()
+                                    val () = bput_v(note2, "warning: preprocess failed for dep ")
+                                    val () = copy_to_builder_v(ns_bv, 0, ns_len, 1024, note2)
+                                    val () = bput_v(note2, "/")
+                                    val () = copy_to_builder_v(bv_se, 0, sel, 1024, note2)
+                                    val () = bput_v(note2, "\n")
+                                    val () = preprocess_noted(bv_sp2, len_bv_sp2, bv_ss2, len_bv_ss2, bv_sd2, len_bv_sd2, build_target, true, target_changed, note2)
                                     val () = $A.drop<byte>(fz_sp2, bv_sp2)
                                     val () = $A.free<byte>($A.thaw<byte>(fz_sp2))
                                     val () = $A.drop<byte>(fz_ss2, bv_ss2)
@@ -1587,9 +1781,7 @@ in
                                                     val () = put_char_v(sd_ns, 0)
                                                     val @(sda_ns, len_bv_sdn) = $B.into_arr(sd_ns)
                                                     val @(fz_sdn, bv_sdn) = $A.freeze<byte>(sda_ns)
-                                                    val pr_ns = preprocess_one(bv_spn, len_bv_spn, bv_ssn, len_bv_ssn, bv_sdn, len_bv_sdn, build_target, true, target_changed)
-                                                    val () = (if pr_ns <> 0 then ()
-                                                    else ())
+                                                    val () = preprocess_noted(bv_spn, len_bv_spn, bv_ssn, len_bv_ssn, bv_sdn, len_bv_sdn, build_target, true, target_changed, $B.create())
                                                     val () = $A.drop<byte>(fz_spn, bv_spn)
                                                     val () = $A.free<byte>($A.thaw<byte>(fz_spn))
                                                     val () = $A.drop<byte>(fz_ssn, bv_ssn)
@@ -1654,13 +1846,11 @@ in
                     val () = put_char_v(sd, 0)
                     val @(sda, len_bv_sd) = $B.into_arr(sd)
                     val @(fz_sd, bv_sd) = $A.freeze<byte>(sda)
-                    val pr = preprocess_one(bv_sp, len_bv_sp, bv_ss, len_bv_ss, bv_sd, len_bv_sd, build_target, true, target_changed)
-                    val () = (if pr <> 0 then let
-                      val () = set_build_err()
-                      val () = print! ("warning: preprocess failed for dep ")
-                      val () = print_borrow(bv_e, 0, elen, 1024)
-                    in print_newline() end
-                    else ())
+                    var note : $B.builder_v = $B.create()
+                    val () = bput_v(note, "warning: preprocess failed for dep ")
+                    val () = copy_to_builder_v(bv_e, 0, elen, 1024, note)
+                    val () = bput_v(note, "\n")
+                    val () = preprocess_noted(bv_sp, len_bv_sp, bv_ss, len_bv_ss, bv_sd, len_bv_sd, build_target, true, target_changed, note)
                     (* Scan additional .bats files in this dep *)
                     var dep_src_b : $B.builder_v = $B.create()
                     val () = bput_v(dep_src_b, "bats_modules/")
@@ -1721,13 +1911,11 @@ in
                                     val () = put_char_v(sd_ex, 0)
                                     val @(sda_ex, len_bv_sda) = $B.into_arr(sd_ex)
                                     val @(fz_sda, bv_sda) = $A.freeze<byte>(sda_ex)
-                                    val pr_ex = preprocess_one(bv_spa, len_bv_spa, bv_ssa, len_bv_ssa, bv_sda, len_bv_sda, build_target, true, target_changed)
-                                    val () = (if pr_ex <> 0 then let
-                                      val () = set_build_err()
-                                      val () = print! ("warning: preprocess failed for extra file in dep ")
-                                      val () = print_borrow(dep_bv, 0, dep_len, 1024)
-                                    in print_newline() end
-                                    else ())
+                                    var note_ex : $B.builder_v = $B.create()
+                                    val () = bput_v(note_ex, "warning: preprocess failed for extra file in dep ")
+                                    val () = copy_to_builder_v(dep_bv, 0, dep_len, 1024, note_ex)
+                                    val () = bput_v(note_ex, "\n")
+                                    val () = preprocess_noted(bv_spa, len_bv_spa, bv_ssa, len_bv_ssa, bv_sda, len_bv_sda, build_target, true, target_changed, note_ex)
                                     val () = $A.drop<byte>(fz_spa, bv_spa)
                                     val () = $A.free<byte>($A.thaw<byte>(fz_spa))
                                     val () = $A.drop<byte>(fz_ssa, bv_ssa)
@@ -1763,6 +1951,9 @@ in
           in end
         | ~$R.err(_) => ())
 
+      (* the dependencies' emits end before the stamp is written here
+         (facts, inputs, built) and build/src is pruned (emit jobs) *)
+      val () = cc_pool_drain()
       (* Step 3a': the cache's orphans go, before the module list is
          read from build/src (#219) *)
       val () = prune_orphans()
@@ -1820,13 +2011,11 @@ in
                     val () = put_char_v(sd_sm, 0)
                     val @(sda_sm, len_bv_sda_sm) = $B.into_arr(sd_sm)
                     val @(fz_sda_sm, bv_sda_sm) = $A.freeze<byte>(sda_sm)
-                    val pr_sm = preprocess_one(bv_spa_sm, len_bv_spa_sm, bv_ssa_sm, len_bv_ssa_sm, bv_sda_sm, len_bv_sda_sm, build_target, is_unsafe, target_changed)
-                    val () = (if pr_sm <> 0 then let
-                      val () = set_build_err()
-                      val () = print! ("warning: preprocess failed for src/")
-                      val () = print_borrow(bv_esm, 0, elen_sm, 1024)
-                    in print_newline() end
-                    else ())
+                    var note_sm : $B.builder_v = $B.create()
+                    val () = bput_v(note_sm, "warning: preprocess failed for src/")
+                    val () = copy_to_builder_v(bv_esm, 0, elen_sm, 1024, note_sm)
+                    val () = bput_v(note_sm, "\n")
+                    val () = preprocess_noted(bv_spa_sm, len_bv_spa_sm, bv_ssa_sm, len_bv_ssa_sm, bv_sda_sm, len_bv_sda_sm, build_target, is_unsafe, target_changed, note_sm)
                     val () = $A.drop<byte>(fz_spa_sm, bv_spa_sm)
                     val () = $A.free<byte>($A.thaw<byte>(fz_spa_sm))
                     val () = $A.drop<byte>(fz_ssa_sm, bv_ssa_sm)
@@ -1899,14 +2088,12 @@ in
                   val () = put_char_v(sd, 0)
                   val @(sda, len_bv_sd) = $B.into_arr(sd)
                   val @(fz_sd, bv_sd) = $A.freeze<byte>(sda)
-                  val pr = (if skip_bin then 0
-                    else preprocess_one(bv_sp, len_bv_sp, bv_ss, len_bv_ss, bv_sd, len_bv_sd, binary_target, is_unsafe, target_changed)): int
-                  val () = (if pr <> 0 then let
-                    val () = set_build_err()
-                    val () = print! ("error: preprocess failed for ")
-                    val () = print_borrow(bv_e, 0, elen, 1024)
-                  in print_newline() end
-                  else ())
+                  val () = (if skip_bin then () else let
+                      var note : $B.builder_v = $B.create()
+                      val () = bput_v(note, "error: preprocess failed for ")
+                      val () = copy_to_builder_v(bv_e, 0, elen, 1024, note)
+                      val () = bput_v(note, "\n")
+                    in preprocess_noted(bv_sp, len_bv_sp, bv_ss, len_bv_ss, bv_sd, len_bv_sd, binary_target, is_unsafe, target_changed, note) end)
                   val () = $A.drop<byte>(fz_sd, bv_sd)
                   val () = $A.free<byte>($A.thaw<byte>(fz_sd))
                   val () = $A.drop<byte>(fz_ss, bv_ss)
@@ -2027,11 +2214,12 @@ in
                     val () = put_char_v(ep, 0)
                     val @(epa, epa_len) = $B.into_arr(ep)
                     val @(fz_ep, bv_ep) = $A.freeze<byte>(epa)
-                    val ew = write_settle(bv_ep, epa_len, write_file_from_builder_m(bv_ep, epa_len, entry))
+                    val () = (case+ write_settled(bv_ep, epa_len, write_file_from_builder_m(bv_ep, epa_len, entry)) of
+                      | ~Settled() => ()
+                      (* write_settled said why, and failed the build *)
+                      | ~Failed() => ())
                     val () = $A.drop<byte>(fz_ep, bv_ep)
                     val () = $A.free<byte>($A.thaw<byte>(fz_ep))
-                    (* write_settle said why, and failed the build *)
-                    val () = (if ew <> 0 then set_build_err() else ())
 
                     (* Step 6: Run patsopt on all .dats files *)
                     (* patsopt for dep modules *)
@@ -2439,6 +2627,8 @@ in
                     val () = $A.free<byte>($A.thaw<byte>(fz_ei))
                     in () end)
 
+                    (* every patsopt job ended, so every C is in place (bats#563, keyword: patsopt jobs) *)
+                    val () = patsopt_pool_drain()
                     (* Step 7: clang compile all _dats.c -- skip when --to-c *)
                     val rl = (if is_to_c() then 0 else if has_build_err() then 1 else let
                     (* Compile deps *)
@@ -3151,11 +3341,15 @@ in
               end
               end
             val () = emit_bins(d2, 0, $F.entries_count(d2))
+            (* every emit ends before a bin is checked (emit jobs) *)
+            val () = cc_pool_drain()
             val () = scan_bins(d2, 0, $F.entries_count(d2), bv_patshome, phlen, release)
             val () = $F.entries_free(d2)
           in end
         | ~$R.err(_) => ())
 
+      (* every emit ends before patsopt reads a .sats or .dats (emit jobs) *)
+      val () = cc_pool_drain()
       (* Run patsopt on src/lib.bats if scan_src_modules preprocessed it *)
       val @(lib_d_path, lib_d_path_len) = str_into_arr("build/src/lib.dats")
       val @(fz_ldp, bv_ldp) = $A.freeze<byte>(lib_d_path)
@@ -3202,6 +3396,7 @@ in
           val @(src_dir, src_dir_len) = str_into_arr("build/src")
           val @(fz_sd, bv_sd) = $A.freeze<byte>(src_dir)
           val () = patsopt_dir_extra(bv_sd, src_dir_len, bv_patshome, phlen)
+          val () = patsopt_pool_drain()
           val () = $A.drop<byte>(fz_sd, bv_sd)
           val () = $A.free<byte>($A.thaw<byte>(fz_sd))
         in end
