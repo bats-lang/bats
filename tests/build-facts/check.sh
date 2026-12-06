@@ -89,4 +89,14 @@ rm "$Q/src/bin/facts.bats"
 printf '(* not a staload of "_bats_facts.sats" *)\nimplement main0 () = println! ("_bats_facts.sats")\n' > "$Q/src/bin/facts.bats"
 GIT_CEILING_DIRECTORIES="$TMP" "$BATS" build --only debug --only native > "$TMP/6.log" 2>&1 || { echo "FAIL: a build without facts outside git"; cat "$TMP/6.log"; exit 1; }
 [ ! -e "$Q/build/src/_bats_facts.dats" ] || { echo "FAIL: facts written for a project that does not name them"; exit 1; }
+# a project that stops naming them keeps neither the module's C nor its
+# object (bats-lang/bats#272): the build links and runs without them
+cd "$P"
+[ -e build/src/_bats_facts_dats.c ] && [ -e build/src/_bats_facts_dats.o ] || { echo "FAIL: the facts build left no C or object to remove"; exit 1; }
+printf '#include "share/atspre_staload.hats"\nstaload "other.sats"\nimplement main0 () = println! (h ())\n' > "$P/src/bin/facts.bats"
+build "$TMP/7.log"
+for f in sats dats _dats.c _dats.o; do
+  [ ! -e "build/src/_bats_facts.$f" ] && [ ! -e "build/src/_bats_facts$f" ] || { echo "FAIL: build/src/_bats_facts*$f was kept"; exit 1; }
+done
+[ "$(./dist/debug/facts)" = "1" ] || { echo "FAIL: the build without facts did not run"; exit 1; }
 echo "build-facts: ok"

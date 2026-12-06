@@ -95,8 +95,8 @@ fun line_end {l:agz}{n:pos}{i,k:nat} .<max(n - i, 0)>.
 
 (* Writes build/src/_bats_facts.sats and .dats when a module names them
    (each only when its bytes change; the .sats, which never changes,
-   stamps a .sats change the first time, before it is written), or removes them when none
-   does. A commit git cannot name is an error, which says so. *)
+   stamps a .sats change the first time, before it is written), or removes them, with the
+   module's C and object, when none does (#272). A commit git cannot name is an error, which says so. *)
 #pub fn write_facts (): void
 
 implement write_facts () =
@@ -111,8 +111,13 @@ implement write_facts () =
     val () = bput_v(b3, "build/src/_bats_facts.sats")
     var b4 = $B.create()
     val () = bput_v(b4, "build/src/_bats_facts.dats")
+    var b5 = $B.create()
+    val () = bput_v(b5, "build/src/_bats_facts_dats.c")
+    var b6 = $B.create()
+    val () = bput_v(b6, "build/src/_bats_facts_dats.o")
     val _ = run_cmd(nul_x | bv_x, $L.list_vt_cons(mk_arg(b1), $L.list_vt_cons(mk_arg(b2),
-      $L.list_vt_cons(mk_arg(b3), $L.list_vt_cons(mk_arg(b4), $L.list_vt_nil())))))
+      $L.list_vt_cons(mk_arg(b3), $L.list_vt_cons(mk_arg(b4), $L.list_vt_cons(mk_arg(b5),
+      $L.list_vt_cons(mk_arg(b6), $L.list_vt_nil())))))))
     val () = $A.cborrow_drop(fz_x, bv_x)
   in $A.barr_free($A.barr_thaw(fz_x)) end
   else let
