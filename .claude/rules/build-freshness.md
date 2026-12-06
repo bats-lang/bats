@@ -15,7 +15,7 @@ A build reuses what an earlier build produced when it is still fresh; the Rust b
 patsopt on everything. A `.bats` is emitted again only when its bytes are not those its `.dats` was
 emitted from (their sha256, kept in `<dats>.src`; an mtime cannot tell, since a relocked
 dependency's files keep their archive's older mtimes, `tests/source-replaced`); its `.sats` is
-written only when its bytes change, and then `build/.sats_changed` is written (no key names it, keyword: build-module-keys, check-memo.md). Nothing reads a time
+written only when its bytes change, and then `build/.sats_changed` is written. Nothing reads a time
 to decide what is fresh (bats#254: a build and its inputs are made in one whole second, a stash is
 moved with its mtimes, a file is touched or replaced with an old time; each gave a build that did
 the work again, or not at all).

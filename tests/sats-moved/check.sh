@@ -101,4 +101,26 @@ cp "$C" "$TMP/main.kept.c"
 rm -rf "$P/build"
 run build "cold build"
 cmp -s "$TMP/main.kept.c" "$C" || { echo "FAIL: main's kept C is not a cold build's"; diff "$TMP/main.kept.c" "$C" | head -20; exit 1; }
+# and what makes main's C stale in a check does in a build: a #pub declaration
+# added, and a .sats with a newline in a string literal that moved
+sleep 1
+m 'fn g (): int = 2
+' '#pub fn k (): int
+
+implement k () = 3
+'
+step build "a #pub declaration added, in build mode"
+[ "$C" -nt "$TMP/main" ] || { echo "FAIL: main's C was kept in build mode for a #pub change"; exit 1; }
+sleep 1
+m '' '#pub macdef s = "a
+b"
+'
+step build "a #pub string literal with a newline, in build mode"
+sleep 1
+m 'fn g (): int = 2
+' '#pub macdef s = "a
+b"
+'
+step build "moved, with a newline in a string literal, in build mode"
+[ "$C" -nt "$TMP/main" ] || { echo "FAIL: main's C was kept in build mode for a .sats with a newline in a string"; exit 1; }
 echo "sats-moved: ok"
