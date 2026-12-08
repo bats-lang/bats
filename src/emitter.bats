@@ -597,51 +597,77 @@ in @(dep_count + 2, emit_errors) end
 
 $UNITTEST.run(native) begin
 
-(* dependency tests: whether a[i, i + 9) is "test_kept" *)
-fun kept_name_at {l:agz}{cap:pos}{i:nat | i + 9 <= cap}{j:nat | j <= 9} .<9 - j>.
-  (a: !$A.arr(byte, l, cap), i: int i, j: int j): bool =
-  if j >= 9 then true
-  else if byte2int0($A.get<byte>(a, i + j)) <> char2int0(string_get_at("test_kept", j)) then false
-  else kept_name_at(a, i, j + 1)
+(* dependency tests: whether a[i, i + len) is the bytes of needle *)
+fun needle_at {l:agz}{cap:pos}{sn:pos}{i:nat | i + sn <= cap}{j:nat | j <= sn} .<sn - j>.
+  (a: !$A.arr(byte, l, cap), i: int i, needle: string sn, len: int sn, j: int j): bool =
+  if j >= len then true
+  else if byte2int0($A.get<byte>(a, i + j)) <> char2int0(string_get_at(needle, j)) then false
+  else needle_at(a, i, needle, len, j + 1)
 
-(* dependency tests: whether a[i, n) holds "test_kept" *)
-fun holds_kept_name {l:agz}{cap:pos}{n:nat | n <= cap}{i:nat | i <= n} .<n - i>.
-  (a: !$A.arr(byte, l, cap), n: int n, i: int i): bool =
-  if i + 9 > n then false
-  else if kept_name_at(a, i, 0) then true
-  else holds_kept_name(a, n, i + 1)
+(* dependency tests: whether a[i, n) holds needle *)
+fun holds_needle {l:agz}{cap:pos}{n:nat | n <= cap}{sn:pos}{i:nat | i <= n} .<n - i>.
+  (a: !$A.arr(byte, l, cap), n: int n, needle: string sn, len: int sn, i: int i): bool =
+  if i + len > n then false
+  else if needle_at(a, i, needle, len, 0) then true
+  else holds_needle(a, n, needle, len, i + 1)
 
-(* dependency tests: whether a chunk of the text holds "test_kept"; the chunks are freed *)
-fun chunks_hold_kept_name {k:nat} .<k>. (chunks: text_list(k)): bool =
+(* dependency tests: whether a chunk of the text holds needle; the chunks are freed *)
+fun chunks_hold {k:nat}{sn:pos} .<k>. (chunks: text_list(k), needle: string sn, len: int sn): bool =
   case+ chunks of
   | ~text_nil() => false
   | ~text_cons(a, n, rest) => let
-      val here = holds_kept_name(a, n, 0)
+      val here = holds_needle(a, n, needle, len, 0)
       val () = $A.free<byte>(a)
-      val later = chunks_hold_kept_name(rest)
+      val later = chunks_hold(rest, needle, len)
     in here || later end
 
-(* dependency tests: whether the .dats emitted in check mode from a module with a test block, as owner's, names
-   the test (in the block or in the test dispatch) *)
-fn emits_kept_test (owner: module_owner): bool = let
-  val source = $A.alloc<byte>(109)
-  val () = $A.write_text(source, 0, $A.text_lit("#pub fn one (): int\n\nimplement one () = 1\n\n$UNITTEST.run(native) begin\nfn test_kept (): bool = one() = 1\nend\n"), 109)
+(* dependency tests: the text emitted in check mode, as owner's, from a module whose test block uses file *)
+datatype emitted_text = EmittedDats | EmittedSats
+
+(* dependency tests: whether the .dats or .sats emitted in check mode, as owner's, from a module whose
+   $UNITTEST.run block has a #use of file and a test, holds needle *)
+fn emitted_holds {sn:pos} (owner: module_owner, text: emitted_text, needle: string sn): bool = let
+  val source = $A.alloc<byte>(124)
+  val () = $A.write_text(source, 0, $A.text_lit("#pub fn one (): int\n\nimplement one () = 1\n\n$UNITTEST.run(native) begin\n#use file as F\nfn test_kept (): bool = one() = 1\nend\n"), 124)
   val @(frozen, borrowed) = $A.freeze<byte>(source)
-  val xs = lex_spans(borrowed, 109, 109)
+  val xs = lex_spans(borrowed, 124, 124)
   val sats = $B.rope_create()
   val dats = $B.rope_create()
   val mode = is_test_mode()
   val () = set_test_mode(true)
-  val _ = do_emit(borrowed, 109, xs, Native(), owner, false, sats, dats)
+  val _ = do_emit(borrowed, 124, xs, Native(), owner, false, sats, dats)
   val () = set_test_mode(mode)
   val () = spans_free(xs)
   val () = $A.drop<byte>(frozen, borrowed)
   val () = $A.free<byte>($A.thaw<byte>(frozen))
-  val () = text_list_free(rope_text(sats))
-in chunks_hold_kept_name(rope_text(dats)) end
+  val len = g1u2i(string1_length(needle))
+in
+  case+ text of
+  | EmittedDats() => let
+      val () = text_list_free(rope_text(sats))
+    in chunks_hold(rope_text(dats), needle, len) end
+  | EmittedSats() => let
+      val () = text_list_free(rope_text(dats))
+    in chunks_hold(rope_text(sats), needle, len) end
+end
 
-fn test_dependency_module_emits_no_test (): bool = ~emits_kept_test(DependencyModule())
+(* the block and the test dispatch name the test *)
+fn test_dependency_module_emits_no_test (): bool = ~emitted_holds(DependencyModule(), EmittedDats(), "test_kept")
 
-fn test_project_module_emits_its_test (): bool = emits_kept_test(ProjectModule())
+fn test_project_module_emits_its_test (): bool = emitted_holds(ProjectModule(), EmittedDats(), "test_kept")
+
+(* the .dats prelude (build_prelude) staloads the used package's .dats *)
+fn test_dependency_module_dats_prelude_staloads_no_test_package (): bool =
+  ~emitted_holds(DependencyModule(), EmittedDats(), "\"file/src/lib.dats\"")
+
+fn test_project_module_dats_prelude_staloads_its_test_package (): bool =
+  emitted_holds(ProjectModule(), EmittedDats(), "\"file/src/lib.dats\"")
+
+(* the .sats prelude (build_prelude_sats) staloads the used package's .sats *)
+fn test_dependency_module_sats_prelude_staloads_no_test_package (): bool =
+  ~emitted_holds(DependencyModule(), EmittedSats(), "file/src/lib.sats")
+
+fn test_project_module_sats_prelude_staloads_its_test_package (): bool =
+  emitted_holds(ProjectModule(), EmittedSats(), "file/src/lib.sats")
 
 end
