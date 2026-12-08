@@ -2005,9 +2005,9 @@ fun implement_live_in_tests {k:nat} .<k>. (facts: file_facts(k)): bool =
       val later = implement_live_in_tests(rest)
     in here || later end
 
-(* dependency tests: the facts of a module whose one implement is in its $UNITTEST block, as its own or, mapped
-   by dependency_facts, as a dependency's *)
-fn test_block_implement_live (as_dependency: bool): bool = let
+(* dependency tests: the facts of a module whose one implement is in its $UNITTEST block, as listing's: a
+   dependency's are added to a project as bats_modules/utdep/src/lib.bats and read back *)
+fn block_facts_as (listing: listing): [k:nat] file_facts(k) = let
   val source = $A.alloc<byte>(75)
   val () = $A.write_text(source, 0, $A.text_lit("#pub fun one (): int\n\n$UNITTEST.run(native) begin\nimplement one () = 1\nend\n"), 75)
   val @(frozen, borrowed) = $A.freeze<byte>(source)
@@ -2015,12 +2015,36 @@ fn test_block_implement_live (as_dependency: bool): bool = let
   val () = $A.drop<byte>(frozen, borrowed)
   val () = $A.free<byte>($A.thaw<byte>(frozen))
 in
-  if as_dependency then implement_live_in_tests(dependency_facts(facts))
-  else implement_live_in_tests(facts)
+  case+ listing of
+  | OwnListing() => facts
+  | DependencyListing() => let
+      val path = $A.alloc<byte>(31)
+      val () = $A.write_text(path, 0, $A.text_lit("bats_modules/utdep/src/lib.bats"), 31)
+      val @(frozen_path, borrowed_path) = $A.freeze<byte>(path)
+      val named = name_of_range(borrowed_path, 31, 0, 31, false)
+      val () = $A.drop<byte>(frozen_path, borrowed_path)
+      val () = $A.free<byte>($A.thaw<byte>(frozen_path))
+    in
+      case+ named of
+      | ~NameAbsent() => facts
+      | ~NameHere(name) => let
+          val whole = project_add_dependency_file(project_new(), 0, 0, name, facts)
+          val+ ~Project(roots, files) = whole
+          val () = roots_free(roots)
+        in
+          case+ files of
+          | ~project_files_nil() => file_facts_nil()
+          | ~project_files_cons(~ProjectFile(_, _, _, kept, read_back), rest) => let
+              val () = name_bytes_free(kept)
+              val () = files_free(rest)
+            in read_back end
+        end
+    end
 end
 
-fn test_dependency_test_block_implement_is_live_in_no_test_build (): bool = ~test_block_implement_live(true)
+fn test_dependency_test_block_implement_is_live_in_no_test_build (): bool =
+  ~implement_live_in_tests(block_facts_as(DependencyListing()))
 
-fn test_own_test_block_implement_is_live_in_test_builds (): bool = test_block_implement_live(false)
-
+fn test_own_test_block_implement_is_live_in_test_builds (): bool =
+  implement_live_in_tests(block_facts_as(OwnListing()))
 end
