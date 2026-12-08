@@ -144,8 +144,12 @@ runs:
     # module (bats#263)
     # Each package is tried ATTEMPTS times, because a resolver outage of
     # the runner (bats#651) is over in a minute; a failure names the package
-    # and the attempt on standard output. The program between the markers is
-    # the text tests/setup-action/check.sh runs (keyword: apt-retry).
+    # and the attempt on standard output. Before each attempt after the first
+    # the package lists are updated, because a runner's lists can lack a
+    # package (bats#733: "Unable to locate package lld"), which no wait
+    # fixes; a failed update is named and the attempt is made. The program
+    # between the markers is the text tests/setup-action/check.sh runs
+    # (keyword: apt-retry).
     # install-only (the repository's own jobs) stops after it.
     - name: Install libgmp-dev and lld
       shell: bash
@@ -165,6 +169,9 @@ runs:
             fi
             sleep $((attempt * 15))
             attempt=$((attempt + 1))
+            if ! sudo apt-get update -q; then
+              echo "setup-bats: the update of the package lists failed before attempt $attempt of $ATTEMPTS"
+            fi
           done
         done
         # apt-retry end
