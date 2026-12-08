@@ -47,9 +47,16 @@ fn preprocess_one
   (src_bv: !$A.borrow(byte, l1, n1), sm: int m1,
    sats_bv: !$A.borrow(byte, l2, n2), ss: int m2,
    dats_bv: !$A.borrow(byte, l3, n3), sd: int m3,
-   build_target: target, is_unsafe: bool,
+   build_target: target, owner: module_owner, is_unsafe: bool,
    target_changed: bool,
    note_bv: !$A.borrow(byte, ln, nn), nm: int nm): void
+
+
+
+
+
+
+
 
 
 
@@ -332,6 +339,7 @@ datavtype emit_call =
 
 
 fn emit_main (): emit_call
+
 
 
 
@@ -1402,6 +1410,60 @@ fn do_build {lt:agz}
 
 
 fn do_build_plain(release: profile, build_target: target): void
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
