@@ -37,7 +37,7 @@ staload "lock.sats"
   (src_bv: !$A.borrow(byte, l1, n1), sm: int m1,
    sats_bv: !$A.borrow(byte, l2, n2), ss: int m2,
    dats_bv: !$A.borrow(byte, l3, n3), sd: int m3,
-   build_target: target, is_unsafe: bool,
+   build_target: target, owner: module_owner, is_unsafe: bool,
    target_changed: bool,
    note_bv: !$A.borrow(byte, ln, nn), nm: int nm): void
 
@@ -50,7 +50,7 @@ fn preprocess_changed {l1,l2,l3,ls:agz}{nsa:pos}{msa:nat | msa <= nsa; msa <= 52
    sats_bv: !$A.borrow(byte, l2, n2), ss: int m2,
    dats_bv: !$A.borrow(byte, l3, n3), sd: int m3,
    bv_sa: !$A.borrow(byte, ls, nsa), sl: int msa, hs: $B.builder_v,
-   build_target: target, is_unsafe: bool, child: bool): int = let
+   build_target: target, owner: module_owner, is_unsafe: bool, child: bool): int = let
   (* the .src first emptied, before anything of the module is written: a
      .src that still holds the old hash, beside a .dats or .sats cut short
      by a write that failed, would make them fresh (bats-lang/bats#359) *)
@@ -80,7 +80,7 @@ in
       val () = bput_v(hb, "\"\n")
       val () = $B.rope_append(dats, hb)
       val @(pre_lines, safety_errors) =
-        do_emit(bv_src, m, xs, build_target, is_unsafe, sats, dats)
+        do_emit(bv_src, m, xs, build_target, owner, is_unsafe, sats, dats)
       val () = spans_free(xs)
       val () = $A.drop<byte>(fz_src, bv_src)
       val () = whole_free(ar, $A.thaw<byte>(fz_src))
@@ -197,12 +197,13 @@ fn module_state {l1,l3:agz}{n1,n3:pos}{m1:nat | m1 <= n1; m1 <= 524288}{m3:nat |
 in @(fresh, hs, $A.thaw<byte>(fz_sa), sl) end
 
 (* emit jobs: the words a child emit is started with after its own path: _emit, the three paths, the target
-   (0 native, 1 wasm), the package's unsafety and the test mode (0 or 1), each ended by a NUL *)
+   (0 native, 1 wasm), the package's unsafety, the test mode and whether the module is a dependency's
+   (0 or 1, keyword: dependency tests), each ended by a NUL *)
 fn emit_words {l1,l2,l3:agz}{n1,n2,n3:pos}{m1:nat | m1 <= n1}{m2:nat | m2 <= n2}{m3:nat | m3 <= n3}
   (src_bv: !$A.borrow(byte, l1, n1), sm: int m1,
    sats_bv: !$A.borrow(byte, l2, n2), ss: int m2,
    dats_bv: !$A.borrow(byte, l3, n3), sd: int m3,
-   build_target: target, is_unsafe: bool): $B.builder_v = let
+   build_target: target, owner: module_owner, is_unsafe: bool): $B.builder_v = let
   var w : $B.builder_v = $B.create()
   val () = bput_v(w, "_emit")
   val () = put_char_v(w, 0)
@@ -218,16 +219,18 @@ fn emit_words {l1,l2,l3:agz}{n1,n2,n3:pos}{m1:nat | m1 <= n1}{m2:nat | m2 <= n2}
   val () = put_char_v(w, 0)
   val () = put_char_v(w, (if is_test_mode() then 49 else 48))
   val () = put_char_v(w, 0)
+  val () = put_char_v(w, (case+ owner of ProjectModule() => 48 | DependencyModule() => 49))
+  val () = put_char_v(w, 0)
 in w end
 
 implement preprocess_one
-  (src_bv, sm, sats_bv, ss, dats_bv, sd, build_target, is_unsafe, target_changed, note_bv, nm) = let
+  (src_bv, sm, sats_bv, ss, dats_bv, sd, build_target, owner, is_unsafe, target_changed, note_bv, nm) = let
   val @(fresh, hs, sa, sl) = module_state(src_bv, sm, dats_bv, sd, target_changed)
   val @(fz_sa, bv_sa) = $A.freeze<byte>(sa)
   (* a child when more than one emit may run (emit jobs); false when it was not started, every earlier job ended *)
   val started = (if fresh then false
     else if jobs_effective() > 1 then
-      emit_start(emit_words(src_bv, sm, sats_bv, ss, dats_bv, sd, build_target, is_unsafe),
+      emit_start(emit_words(src_bv, sm, sats_bv, ss, dats_bv, sd, build_target, owner, is_unsafe),
         src_bv, sm, note_bv, nm)
     else false): bool
 in
@@ -237,7 +240,7 @@ in
     val () = $A.free<byte>($A.thaw<byte>(fz_sa))
   in end
   else let
-    val rc = preprocess_changed(src_bv, sm, sats_bv, ss, dats_bv, sd, bv_sa, sl, hs, build_target, is_unsafe, false)
+    val rc = preprocess_changed(src_bv, sm, sats_bv, ss, dats_bv, sd, bv_sa, sl, hs, build_target, owner, is_unsafe, false)
     val () = $A.drop<byte>(fz_sa, bv_sa)
     val () = $A.free<byte>($A.thaw<byte>(fz_sa))
   in
@@ -255,10 +258,10 @@ fn preprocess_noted
   (src_bv: !$A.borrow(byte, l1, n1), sm: int m1,
    sats_bv: !$A.borrow(byte, l2, n2), ss: int m2,
    dats_bv: !$A.borrow(byte, l3, n3), sd: int m3,
-   build_target: target, is_unsafe: bool, target_changed: bool, note: $B.builder_v): void = let
+   build_target: target, owner: module_owner, is_unsafe: bool, target_changed: bool, note: $B.builder_v): void = let
   val @(na, nl) = $B.into_arr(note)
   val @(fz_n, bv_n) = $A.freeze<byte>(na)
-  val () = preprocess_one(src_bv, sm, sats_bv, ss, dats_bv, sd, build_target, is_unsafe, target_changed, bv_n, nl)
+  val () = preprocess_one(src_bv, sm, sats_bv, ss, dats_bv, sd, build_target, owner, is_unsafe, target_changed, bv_n, nl)
   val () = $A.drop<byte>(fz_n, bv_n)
 in $A.free<byte>($A.thaw<byte>(fz_n)) end
 
@@ -298,6 +301,10 @@ fn emit_word_one {l:agz}{k:nat | k <= 8192} (buf: !$A.arr(byte, l, 8192), k: int
   val e = emit_word_end(buf, k, st)
 in e = st + 1 && byte2int0($A.get<byte>(buf, st)) = 49 end
 
+(* emit jobs: whose module the child emits, from word 8 that emit_words wrote (keyword: dependency tests) *)
+fn owner_of_words {l:agz}{k:nat | k <= 8192} (buf: !$A.arr(byte, l, 8192), k: int k): module_owner =
+  if emit_word_one(buf, k, 8) then DependencyModule() else ProjectModule()
+
 (* emit jobs: whether word 1 is _emit *)
 fn emit_named {l:agz}{k:nat | k <= 8192} (buf: !$A.arr(byte, l, 8192), k: int k): bool = let
   val st = emit_word_start(buf, k, 0, 1)
@@ -317,7 +324,7 @@ in e = st + 5 && same(buf, k, st, 0) end
   | EmitArgsUnread of ()
   | EmitArgsCut of ()
 
-(* emit jobs: a child emit, `bats _emit <src> <sats> <dats> <target> <unsafe> <test>` (emit_words): the module
+(* emit jobs: a child emit, `bats _emit <src> <sats> <dats> <target> <unsafe> <test> <dependency>` (emit_words): the module
    is emitted as preprocess_one does it in bats itself, with the stamp under the emit lock, and the child exits
    with the status bits its parent reads (emit_job_end): 1 the emit failed, 2 the build failed, 4 the stamp
    moved, 8 the emit lock was refused. A cut _emit writes nothing (emit_start starts none over 8191 bytes). *)
@@ -341,6 +348,7 @@ in
         val build_target = (if emit_word_one(args, k, 5) then Wasm() else Native()): target
         val is_unsafe = emit_word_one(args, k, 6)
         val () = set_test_mode(emit_word_one(args, k, 7))
+        val owner = owner_of_words(args, k)
         val @(sp, sm) = $B.into_arr(emit_word(args, k, 2))
         val @(ssa, ss) = $B.into_arr(emit_word(args, k, 3))
         val @(sda, sd) = $B.into_arr(emit_word(args, k, 4))
@@ -352,7 +360,7 @@ in
         val () = names_set_fresh(true)
         val @(_, hs, sa, sl) = module_state(bv_sp, sm, bv_sd, sd, true)
         val @(fz_sa, bv_sa) = $A.freeze<byte>(sa)
-        val rc = preprocess_changed(bv_sp, sm, bv_ss, ss, bv_sd, sd, bv_sa, sl, hs, build_target, is_unsafe, true)
+        val rc = preprocess_changed(bv_sp, sm, bv_ss, ss, bv_sd, sd, bv_sa, sl, hs, build_target, owner, is_unsafe, true)
         val () = $A.drop<byte>(fz_sa, bv_sa)
         val () = $A.free<byte>($A.thaw<byte>(fz_sa))
         val () = $A.drop<byte>(fz_sd, bv_sd)
@@ -1380,7 +1388,7 @@ end
 
 (* The build's target and mode as the digit kept in build/.bats_target:
    0 native, 1 wasm, plus 2 in check and test mode, whose output also
-   holds the $UNITTEST blocks *)
+   holds the project's $UNITTEST blocks (keyword: dependency tests) *)
 fn target_mark (build_target: target, test_mode: bool): int = let
   val base = (case+ build_target of Native() => 0 | Wasm() => 1): int
 in if test_mode then base + 2 else base end
@@ -1692,7 +1700,7 @@ in
                                     val () = bput_v(note2, "/")
                                     val () = copy_to_builder_v(bv_se, 0, sel, 1024, note2)
                                     val () = bput_v(note2, "\n")
-                                    val () = preprocess_noted(bv_sp2, len_bv_sp2, bv_ss2, len_bv_ss2, bv_sd2, len_bv_sd2, build_target, true, target_changed, note2)
+                                    val () = preprocess_noted(bv_sp2, len_bv_sp2, bv_ss2, len_bv_ss2, bv_sd2, len_bv_sd2, build_target, DependencyModule(), true, target_changed, note2)
                                     val () = $A.drop<byte>(fz_sp2, bv_sp2)
                                     val () = $A.free<byte>($A.thaw<byte>(fz_sp2))
                                     val () = $A.drop<byte>(fz_ss2, bv_ss2)
@@ -1769,7 +1777,7 @@ in
                                                     val () = put_char_v(sd_ns, 0)
                                                     val @(sda_ns, len_bv_sdn) = $B.into_arr(sd_ns)
                                                     val @(fz_sdn, bv_sdn) = $A.freeze<byte>(sda_ns)
-                                                    val () = preprocess_noted(bv_spn, len_bv_spn, bv_ssn, len_bv_ssn, bv_sdn, len_bv_sdn, build_target, true, target_changed, $B.create())
+                                                    val () = preprocess_noted(bv_spn, len_bv_spn, bv_ssn, len_bv_ssn, bv_sdn, len_bv_sdn, build_target, DependencyModule(), true, target_changed, $B.create())
                                                     val () = $A.drop<byte>(fz_spn, bv_spn)
                                                     val () = $A.free<byte>($A.thaw<byte>(fz_spn))
                                                     val () = $A.drop<byte>(fz_ssn, bv_ssn)
@@ -1838,7 +1846,7 @@ in
                     val () = bput_v(note, "warning: preprocess failed for dep ")
                     val () = copy_to_builder_v(bv_e, 0, elen, 1024, note)
                     val () = bput_v(note, "\n")
-                    val () = preprocess_noted(bv_sp, len_bv_sp, bv_ss, len_bv_ss, bv_sd, len_bv_sd, build_target, true, target_changed, note)
+                    val () = preprocess_noted(bv_sp, len_bv_sp, bv_ss, len_bv_ss, bv_sd, len_bv_sd, build_target, DependencyModule(), true, target_changed, note)
                     (* Scan additional .bats files in this dep *)
                     var dep_src_b : $B.builder_v = $B.create()
                     val () = bput_v(dep_src_b, "bats_modules/")
@@ -1903,7 +1911,7 @@ in
                                     val () = bput_v(note_ex, "warning: preprocess failed for extra file in dep ")
                                     val () = copy_to_builder_v(dep_bv, 0, dep_len, 1024, note_ex)
                                     val () = bput_v(note_ex, "\n")
-                                    val () = preprocess_noted(bv_spa, len_bv_spa, bv_ssa, len_bv_ssa, bv_sda, len_bv_sda, build_target, true, target_changed, note_ex)
+                                    val () = preprocess_noted(bv_spa, len_bv_spa, bv_ssa, len_bv_ssa, bv_sda, len_bv_sda, build_target, DependencyModule(), true, target_changed, note_ex)
                                     val () = $A.drop<byte>(fz_spa, bv_spa)
                                     val () = $A.free<byte>($A.thaw<byte>(fz_spa))
                                     val () = $A.drop<byte>(fz_ssa, bv_ssa)
@@ -2003,7 +2011,7 @@ in
                     val () = bput_v(note_sm, "warning: preprocess failed for src/")
                     val () = copy_to_builder_v(bv_esm, 0, elen_sm, 1024, note_sm)
                     val () = bput_v(note_sm, "\n")
-                    val () = preprocess_noted(bv_spa_sm, len_bv_spa_sm, bv_ssa_sm, len_bv_ssa_sm, bv_sda_sm, len_bv_sda_sm, build_target, is_unsafe, target_changed, note_sm)
+                    val () = preprocess_noted(bv_spa_sm, len_bv_spa_sm, bv_ssa_sm, len_bv_ssa_sm, bv_sda_sm, len_bv_sda_sm, build_target, ProjectModule(), is_unsafe, target_changed, note_sm)
                     val () = $A.drop<byte>(fz_spa_sm, bv_spa_sm)
                     val () = $A.free<byte>($A.thaw<byte>(fz_spa_sm))
                     val () = $A.drop<byte>(fz_ssa_sm, bv_ssa_sm)
@@ -2081,7 +2089,7 @@ in
                       val () = bput_v(note, "error: preprocess failed for ")
                       val () = copy_to_builder_v(bv_e, 0, elen, 1024, note)
                       val () = bput_v(note, "\n")
-                    in preprocess_noted(bv_sp, len_bv_sp, bv_ss, len_bv_ss, bv_sd, len_bv_sd, binary_target, is_unsafe, target_changed, note) end)
+                    in preprocess_noted(bv_sp, len_bv_sp, bv_ss, len_bv_ss, bv_sd, len_bv_sd, binary_target, ProjectModule(), is_unsafe, target_changed, note) end)
                   val () = $A.drop<byte>(fz_sd, bv_sd)
                   val () = $A.free<byte>($A.thaw<byte>(fz_sd))
                   val () = $A.drop<byte>(fz_ss, bv_ss)
@@ -3483,4 +3491,58 @@ in
     in end
     end
   end
+end
+
+$UNITTEST.run(native) begin
+
+(* dependency tests: buf[at, at + n) is the bytes of a *)
+fun copy_words {l,la:agz}{cap:pos}{n:nat | n <= cap}{at:nat | at + n <= 8192}{i:nat | i <= n} .<n - i>.
+  (buf: !$A.arr(byte, l, 8192), a: !$A.borrow(byte, la, cap), at: int at, n: int n, i: int i): void =
+  if i >= n then ()
+  else let
+    val () = $A.set<byte>(buf, at + i, $A.read<byte>(a, i))
+  in copy_words(buf, a, at, n, i + 1) end
+
+(* dependency tests: the owner read from words[0, n) after an argv[0]; words that do not fit the child's 8192
+   bytes are read back as the other owner than asked, so both tests fail *)
+fn owner_of_copy {la:agz}{cap:pos}{n:nat | n <= cap}
+  (words: !$A.borrow(byte, la, cap), n: int n, asked: module_owner): module_owner =
+  if n + 2 > 8192 then (case+ asked of ProjectModule() => DependencyModule() | DependencyModule() => ProjectModule())
+  else let
+    val buf = $A.alloc<byte>(8192)
+    val () = $A.set<byte>(buf, 0, $A.int2byte(98))
+    val () = copy_words(buf, words, 2, n, 0)
+    val read = owner_of_words(buf, n + 2)
+    val () = $A.free<byte>(buf)
+  in read end
+
+(* dependency tests: the owner a child emit reads from the words emit_words made for owner *)
+fn owner_read_back (owner: module_owner): module_owner = let
+  val path = $A.alloc<byte>(2)
+  val () = $A.set<byte>(path, 0, $A.int2byte(120))
+  val @(frozen, source) = $A.freeze<byte>(path)
+  val sats = $A.dup<byte>(frozen, source)
+  val dats = $A.dup<byte>(frozen, source)
+  val made = emit_words(source, 2, sats, 2, dats, 2, Native(), owner, false)
+  val () = $A.drop<byte>(frozen, source)
+  val () = $A.drop<byte>(frozen, sats)
+  val () = $A.drop<byte>(frozen, dats)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+  val @(words, n) = $B.into_arr(made)
+  val @(frozen_words, borrowed_words) = $A.freeze<byte>(words)
+  val read = owner_of_copy(borrowed_words, n, owner)
+  val () = $A.drop<byte>(frozen_words, borrowed_words)
+  val () = $A.free<byte>($A.thaw<byte>(frozen_words))
+in read end
+
+fn test_child_emits_a_dependency_module_as_one (): bool =
+  case+ owner_read_back(DependencyModule()) of
+  | DependencyModule() => true
+  | ProjectModule() => false
+
+fn test_child_emits_a_project_module_as_one (): bool =
+  case+ owner_read_back(ProjectModule()) of
+  | ProjectModule() => true
+  | DependencyModule() => false
+
 end

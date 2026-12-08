@@ -220,12 +220,22 @@ fn emit_dep_stld_sats {ls:agz}{ns:pos}
   val () = rput(out, 10)   (* \n *)
 in end
 
+(* Whose module is emitted: the project's, or a dependency's under bats_modules/ (keyword: dependency tests) *)
+#pub datatype module_owner = ProjectModule | DependencyModule
+
+(* Whether the $UNITTEST blocks of a module are code: the project's in check and test mode, a
+   dependency's never, its tests being its own check's and test's (keyword: dependency tests) *)
+fn keeps_unittest (owner: module_owner): bool =
+  case+ owner of
+  | ProjectModule() => is_test_mode()
+  | DependencyModule() => false
+
 (* The target state inside a $UNITTEST block entered at target_state:
-   its contents are code in check and test mode, and blanked otherwise
-   (as in a non-matching #target block) *)
-fn unittest_enter (target_state: int): int =
+   its contents are code when the module keeps its tests, and blanked
+   otherwise (as in a non-matching #target block) *)
+fn unittest_enter (target_state: int, owner: module_owner): int =
   if target_state > 0 then target_state + 1
-  else if is_test_mode() then 0
+  else if keeps_unittest(owner) then 0
   else 1
 
 (* ============================================================
@@ -317,13 +327,13 @@ fn emit_code_span {ls:agz}{ns:pos}
     in 0 end
 
 (* The target state after sp: entering a #target block for another
-   target, or a $UNITTEST block outside check and test mode, blanks
-   what is in it *)
-fn next_state {n:int} (sp: !span(n), ts: int, build_target: target): int =
+   target, or a $UNITTEST block the module does not keep, blanks what
+   is in it *)
+fn next_state {n:int} (sp: !span(n), ts: int, build_target: target, owner: module_owner): int =
   case+ sp of
   | STargetBegin(_, _, t) =>
     if ts > 0 then ts + 1 else if same_target(t, build_target) then 0 else 1
-  | SUnittestBegin(_, _, _, _) => unittest_enter(ts)
+  | SUnittestBegin(_, _, _, _) => unittest_enter(ts, owner)
   | STargetEnd(_, _) => (if ts > 0 then ts - 1 else 0)
   | SUnittestEnd(_, _) => (if ts > 0 then ts - 1 else 0)
   | _ => ts
@@ -378,35 +388,35 @@ fn prelude_line {ls:agz}{ns:pos}
 fun emit_spans {ls:agz}{ns:pos}{k:nat} .<k>.
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
    sats: !$B.rope, dats: !$B.rope,
-   build_target: target, is_unsafe: bool, errors: int, ts: int): int =
+   build_target: target, owner: module_owner, is_unsafe: bool, errors: int, ts: int): int =
   case+ xs of
   | spans_nil() => errors
   | spans_cons(sp, tl) => let
       val e1 = emit_one(src, src_max, sp, sats, dats, is_unsafe, ts)
-    in emit_spans(src, src_max, tl, sats, dats, build_target, is_unsafe, errors + e1,
-                  next_state(sp, ts, build_target)) end
+    in emit_spans(src, src_max, tl, sats, dats, build_target, owner, is_unsafe, errors + e1,
+                  next_state(sp, ts, build_target, owner)) end
 
 (* Build dats prelude: a staload of each #use dependency, not in a
    blanked block; the number of them *)
 fun build_prelude {ls:agz}{ns:pos}{k:nat} .<k>.
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   prelude: !$B.rope, build_target: target, ts: int): int =
+   prelude: !$B.rope, build_target: target, owner: module_owner, ts: int): int =
   case+ xs of
   | spans_nil() => 0
   | spans_cons(sp, tl) => let
       val c = prelude_line(src, src_max, sp, prelude, ts, false)
-    in c + build_prelude(src, src_max, tl, prelude, build_target, next_state(sp, ts, build_target)) end
+    in c + build_prelude(src, src_max, tl, prelude, build_target, owner, next_state(sp, ts, build_target, owner)) end
 
 (* Build sats prelude: staload ALIAS = "pkg/src/lib.sats" for each #use
    not in a blanked block *)
 fun build_prelude_sats {ls:agz}{ns:pos}{k:nat} .<k>.
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   prelude: !$B.rope, build_target: target, ts: int): void =
+   prelude: !$B.rope, build_target: target, owner: module_owner, ts: int): void =
   case+ xs of
   | spans_nil() => ()
   | spans_cons(sp, tl) => let
       val _ = prelude_line(src, src_max, sp, prelude, ts, true)
-    in build_prelude_sats(src, src_max, tl, prelude, build_target, next_state(sp, ts, build_target)) end
+    in build_prelude_sats(src, src_max, tl, prelude, build_target, owner, next_state(sp, ts, build_target, owner)) end
 
 (* ============================================================
    Test functions: each "fn <name> ()" of a $UNITTEST.run block
@@ -550,13 +560,13 @@ fn put_dispatch_decl {l:agz}{nt:pos}{tlen:nat | tlen <= nt}
     val () = put_dispatch(t, tlen, 0, tlen, 0, dats)
   in rbput(dats, "false\n") end
 
-(* In check and test mode, a module with tests declares
+(* A module that keeps its tests (keeps_unittest) declares
    __bats_test (i: int): bool, which runs its i-th test (in source
    order), for bats test's runner to call *)
 fn put_test_dispatch {ls:agz}{ns:pos}{k:nat}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   sats: !$B.rope, dats: !$B.rope): void =
-  if ~is_test_mode() then () else let
+   owner: module_owner, sats: !$B.rope, dats: !$B.rope): void =
+  if ~keeps_unittest(owner) then () else let
   var tb : $B.builder_v = $B.create()
   val k = collect_tests(src, src_max, xs, tb)
   val @(ta, tlen) = $B.into_arr(tb)
@@ -570,17 +580,68 @@ in $A.free<byte>($A.thaw<byte>(fz_t)) end
    dats prelude, both self-staloads included, the number of errors) *)
 #pub fn do_emit {ls:agz}{ns:pos}{k:nat}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   build_target: target, is_unsafe: bool, sats: !$B.rope, dats: !$B.rope
+   build_target: target, owner: module_owner, is_unsafe: bool, sats: !$B.rope, dats: !$B.rope
   ): @(int, int)
 
-implement do_emit (src, src_max, xs, build_target, is_unsafe, sats, dats) = let
+implement do_emit (src, src_max, xs, build_target, owner, is_unsafe, sats, dats) = let
   (* The staload of each dependency, to the dats (after its self-staload
      line) and, with its alias, to the sats *)
-  val dep_count = build_prelude(src, src_max, xs, dats, build_target, 0)
-  val () = build_prelude_sats(src, src_max, xs, sats, build_target, 0)
+  val dep_count = build_prelude(src, src_max, xs, dats, build_target, owner, 0)
+  val () = build_prelude_sats(src, src_max, xs, sats, build_target, owner, 0)
   val () = !g_main0_renamed := false
-  val emit_errors = emit_spans(src, src_max, xs, sats, dats, build_target, is_unsafe, 0, 0)
+  val emit_errors = emit_spans(src, src_max, xs, sats, dats, build_target, owner, is_unsafe, 0, 0)
   (* The entry point was renamed in the dats (emit_code_v); declare it *)
   val () = put_main0_decl(sats)
-  val () = put_test_dispatch(src, src_max, xs, sats, dats)
+  val () = put_test_dispatch(src, src_max, xs, owner, sats, dats)
 in @(dep_count + 2, emit_errors) end
+
+$UNITTEST.run(native) begin
+
+(* dependency tests: whether a[i, i + 9) is "test_kept" *)
+fun kept_name_at {l:agz}{cap:pos}{i:nat | i + 9 <= cap}{j:nat | j <= 9} .<9 - j>.
+  (a: !$A.arr(byte, l, cap), i: int i, j: int j): bool =
+  if j >= 9 then true
+  else if byte2int0($A.get<byte>(a, i + j)) <> char2int0(string_get_at("test_kept", j)) then false
+  else kept_name_at(a, i, j + 1)
+
+(* dependency tests: whether a[i, n) holds "test_kept" *)
+fun holds_kept_name {l:agz}{cap:pos}{n:nat | n <= cap}{i:nat | i <= n} .<n - i>.
+  (a: !$A.arr(byte, l, cap), n: int n, i: int i): bool =
+  if i + 9 > n then false
+  else if kept_name_at(a, i, 0) then true
+  else holds_kept_name(a, n, i + 1)
+
+(* dependency tests: whether a chunk of the text holds "test_kept"; the chunks are freed *)
+fun chunks_hold_kept_name {k:nat} .<k>. (chunks: text_list(k)): bool =
+  case+ chunks of
+  | ~text_nil() => false
+  | ~text_cons(a, n, rest) => let
+      val here = holds_kept_name(a, n, 0)
+      val () = $A.free<byte>(a)
+      val later = chunks_hold_kept_name(rest)
+    in here || later end
+
+(* dependency tests: whether the .dats emitted in check mode from a module with a test block, as owner's, names
+   the test (in the block or in the test dispatch) *)
+fn emits_kept_test (owner: module_owner): bool = let
+  val source = $A.alloc<byte>(109)
+  val () = $A.write_text(source, 0, $A.text_lit("#pub fn one (): int\n\nimplement one () = 1\n\n$UNITTEST.run(native) begin\nfn test_kept (): bool = one() = 1\nend\n"), 109)
+  val @(frozen, borrowed) = $A.freeze<byte>(source)
+  val xs = lex_spans(borrowed, 109, 109)
+  val sats = $B.rope_create()
+  val dats = $B.rope_create()
+  val mode = is_test_mode()
+  val () = set_test_mode(true)
+  val _ = do_emit(borrowed, 109, xs, Native(), owner, false, sats, dats)
+  val () = set_test_mode(mode)
+  val () = spans_free(xs)
+  val () = $A.drop<byte>(frozen, borrowed)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+  val () = text_list_free(rope_text(sats))
+in chunks_hold_kept_name(rope_text(dats)) end
+
+fn test_dependency_module_emits_no_test (): bool = ~emits_kept_test(DependencyModule())
+
+fn test_project_module_emits_its_test (): bool = emits_kept_test(ProjectModule())
+
+end
