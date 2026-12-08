@@ -183,6 +183,15 @@ jobs:
         working-directory: tests/proved-sha256
         run: dist/debug/proved_sha256 ${{ github.workspace }}/dist/debug/bats
 
+      # The dependency-tests test is written in bats (bats#726): built, then run on the compiler under test
+      - name: Build the dependency-tests test
+        working-directory: tests/dependency-tests
+        run: ~/bats-bin/bats build --repository ~/repository
+
+      - name: Fixture test dependency-tests
+        working-directory: tests/dependency-tests
+        run: dist/debug/dependency_tests ${{ github.workspace }}/dist/debug/bats ~/repository
+
       - name: Verify bootstrap/c matches sources
         id: verify-bootstrap
         run: |
@@ -224,6 +233,7 @@ jobs:
             tests/toml-fields/work
             tests/build-jobs/work
             tests/proved-sha256/work
+            tests/dependency-tests/work
           include-hidden-files: true
           if-no-files-found: ignore
 
@@ -326,7 +336,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Every job passed
-        uses: bats-lang/repository-prototype/.github/actions/check-aggregate@dc3d3b7f6c8bab0509cafd2532eae089c45778ab # repository-prototype main dc3d3b7
+        uses: bats-lang/repository-prototype/.github/actions/check-aggregate@346b042afe93f7c2b313d3d078210fd45ae55bdd # repository-prototype main 346b042
         with:
           jobs: affected plan build fixtures
           results: ${{ toJSON(needs) }}
