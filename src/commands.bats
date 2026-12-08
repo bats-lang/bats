@@ -1708,8 +1708,8 @@ end
 
 implement do_check() = let
   val () = clear_build_err()
-  (* Check mode: the $UNITTEST blocks are type-checked too (Rust:
-     build::check preprocesses with check_mode) *)
+  (* Check mode: the project's $UNITTEST blocks are type-checked too (Rust:
+     build::check preprocesses with check_mode); a dependency's are not (keyword: dependency tests) *)
   val () = set_test_mode(true)
   val () = do_build_plain(Debug(), Native())
   val () = do_build_plain(Debug(), Wasm())
