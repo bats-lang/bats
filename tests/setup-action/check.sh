@@ -154,9 +154,11 @@ mutant commit any-letter-allowed '[0-9a-f]' '[0-9a-z]'
 mutant commit no-end-anchor '+$/' '+/'
 mutant commit no-start-anchor '/^BATS_COMMIT' '/BATS_COMMIT'
 
-# The apt step (bats#651, keyword: apt-retry): the text between `# apt-retry begin` and
+# The apt step (bats#651, bats#733, keyword: apt-retry): the text between `# apt-retry begin` and
 # `# apt-retry end` of the action runs here with stand-ins for sudo, sleep and apt-get, the
-# apt-get one failing as a runner that cannot resolve the Ubuntu mirrors does.
+# apt-get one failing as a runner that cannot resolve the Ubuntu mirrors does (FAIL_PACKAGE,
+# which may be `update`), or as one whose package lists lack a package until an
+# `apt-get update` has run (STALE_PACKAGE: "Unable to locate package").
 {
   inside=0
   while IFS= read -r line || [ -n "$line" ]; do
@@ -174,22 +176,30 @@ printf '#!/bin/sh\nexec "$@"\n' > "$TMP/stand-in/sudo"
 printf '#!/bin/sh\necho "$1" >> "$APT_TMP/sleeps"\n' > "$TMP/stand-in/sleep"
 cat > "$TMP/stand-in/apt-get" <<'APT'
 #!/bin/sh
-# apt-get install -y -q <package>: fails FAIL_COUNT times for FAIL_PACKAGE, as a DNS outage does
-for package; do :; done
+# apt-get update -q, or apt-get install -y -q <package>: the call is `update` or the package; it
+# fails FAIL_COUNT times for FAIL_PACKAGE, as a DNS outage does, and an install of STALE_PACKAGE
+# fails until an update has succeeded, as stale package lists do
+if [ "$1" = update ]; then package=update; else for package; do :; done; fi
 echo "$package" >> "$APT_TMP/calls"
 n=$(grep -c -x "$package" "$APT_TMP/calls")
 if [ "$package" = "$FAIL_PACKAGE" ] && [ "$n" -le "$FAIL_COUNT" ]; then
   echo "W: Temporary failure resolving 'azure.archive.ubuntu.com'" >&2
   exit 100
 fi
+if [ "$package" = update ]; then : > "$APT_TMP/updated"; exit 0; fi
+if [ "$package" = "$STALE_PACKAGE" ] && [ ! -f "$APT_TMP/updated" ]; then
+  echo "E: Unable to locate package $package" >&2
+  exit 100
+fi
 APT
 chmod +x "$TMP/stand-in/sudo" "$TMP/stand-in/sleep" "$TMP/stand-in/apt-get"
 
-# apt_run <program> <fail package> <fail count>: the exit status; stdout in $TMP/apt.out, calls in $TMP/apt/calls
+# apt_run <program> <fail package> <fail count> [<stale package>]: the exit status; stdout in
+# $TMP/apt.out, calls in $TMP/apt/calls
 apt_run() {
   rm -rf "$TMP/apt"; mkdir -p "$TMP/apt"
   status=0
-  APT_TMP="$TMP/apt" FAIL_PACKAGE=$2 FAIL_COUNT=$3 ATTEMPTS=5 PATH="$TMP/stand-in:$PATH" \
+  APT_TMP="$TMP/apt" FAIL_PACKAGE=$2 FAIL_COUNT=$3 STALE_PACKAGE=${4:-none} ATTEMPTS=5 PATH="$TMP/stand-in:$PATH" \
     sh "$1" > "$TMP/apt.out" 2> "$TMP/apt.err" || status=$?
   [ -f "$TMP/apt/calls" ] || : > "$TMP/apt/calls"
 }
@@ -197,21 +207,27 @@ apt_calls() { tr '\n' ' ' < "$TMP/apt/calls"; }
 apt_cases() { # <program> <label>: 0 when every case has its verdict; the first wrong one is named
   apt_run "$1" none 0
   [ "$status" -eq 0 ] && [ "$(apt_calls)" = "libgmp-dev lld " ] || { echo "$2: a clean run"; return 1; }
+  apt_run "$1" none 0 lld
+  [ "$status" -eq 0 ] && [ "$(apt_calls)" = "libgmp-dev lld update lld " ] \
+    && grep -qx "setup-bats: the install of lld failed on attempt 1 of 5" "$TMP/apt.out" || { echo "$2: lld is not in the package lists until an update"; return 1; }
+  apt_run "$1" update 1 lld
+  [ "$status" -eq 0 ] && [ "$(apt_calls)" = "libgmp-dev lld update lld update lld " ] \
+    && grep -qx "setup-bats: the update of the package lists failed before attempt 2 of 5" "$TMP/apt.out" || { echo "$2: lld is not in the package lists and the first update fails"; return 1; }
   apt_run "$1" libgmp-dev 1
-  [ "$status" -eq 0 ] && [ "$(apt_calls)" = "libgmp-dev libgmp-dev lld " ] \
+  [ "$status" -eq 0 ] && [ "$(apt_calls)" = "libgmp-dev update libgmp-dev lld " ] \
     && grep -qx "setup-bats: the install of libgmp-dev failed on attempt 1 of 5" "$TMP/apt.out" || { echo "$2: libgmp-dev fails on the first attempt"; return 1; }
   apt_run "$1" lld 4
-  [ "$status" -eq 0 ] && [ "$(apt_calls)" = "libgmp-dev lld lld lld lld lld " ] || { echo "$2: lld fails four times"; return 1; }
+  [ "$status" -eq 0 ] && [ "$(apt_calls)" = "libgmp-dev lld update lld update lld update lld update lld " ] || { echo "$2: lld fails four times"; return 1; }
   apt_run "$1" lld 99
-  [ "$status" -eq 1 ] && [ "$(apt_calls)" = "libgmp-dev lld lld lld lld lld " ] \
+  [ "$status" -eq 1 ] && [ "$(apt_calls)" = "libgmp-dev lld update lld update lld update lld update lld " ] \
     && grep -qx "setup-bats: the install of lld failed on attempt 5 of 5" "$TMP/apt.out" \
     && grep -qx "::error::setup-bats: the install of lld failed on every one of 5 attempts" "$TMP/apt.out" || { echo "$2: lld fails every attempt"; return 1; }
   apt_run "$1" libgmp-dev 99
-  [ "$status" -eq 1 ] && [ "$(apt_calls)" = "libgmp-dev libgmp-dev libgmp-dev libgmp-dev libgmp-dev " ] \
+  [ "$status" -eq 1 ] && [ "$(apt_calls)" = "libgmp-dev update libgmp-dev update libgmp-dev update libgmp-dev update libgmp-dev " ] \
     && grep -qx "setup-bats: the install of libgmp-dev failed on attempt 3 of 5" "$TMP/apt.out" || { echo "$2: libgmp-dev fails every attempt"; return 1; }
 }
 apt_cases "$TMP/apt.sh" apt-retry || fail "the apt program gives a wrong answer"
-echo "ok   the apt program: a mirror that fails the first attempt, four attempts, every attempt"
+echo "ok   the apt program: lists that lack lld until an update, a failed update, a mirror that fails the first attempt, four attempts, every attempt"
 apt_mutant() { # <label> <old> <new>
   text_replace "$2" "$3" < "$TMP/apt.sh" > "$TMP/apt-mutant.sh"
   if cmp -s "$TMP/apt.sh" "$TMP/apt-mutant.sh"; then fail "apt mutant $1 changed nothing"; fi
@@ -223,6 +239,8 @@ apt_mutant one-more-attempt '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -gt "$ATTEM
 apt_mutant only-first-package 'libgmp-dev lld; do' 'libgmp-dev; do'
 apt_mutant no-package-name 'the install of $package failed on attempt' 'the install failed on attempt'
 apt_mutant no-attempt-number 'on attempt $attempt of' 'on attempt of'
+apt_mutant no-update 'if ! sudo apt-get update -q; then' 'if false; then'
+apt_mutant failed-update-stops 'if ! sudo apt-get update -q; then' 'sudo apt-get update -q; if false; then'
 
 # The fetch of the pinned bats commit (bats#708, keyword: fetch-retry): the text between `# fetch-retry begin` and
 # `# fetch-retry end` of the action runs here with stand-ins for sleep and git, the git one refusing as a runner
