@@ -1206,14 +1206,14 @@ fun names_has_other_workflow {l:agz}{m:nat | m <= 65536}{p:nat | p <= m} .<m - p
   end
 
 (* Whether the path names[p, e) is the file `name`, at the root or in a directory: a file the relock's npm and Gradle steps move (bats-lang/repository-prototype#826) *)
-fn dependency_file {l:agz}{e:nat | e <= 65536}{p:nat | p <= e}{sn:nat}
-  (names: !$A.borrow(byte, l, 65536), p: int p, e: int e, name: string sn): bool = let
-  val nl = g1u2i(string1_length(name))
+fn dependency_file {l:agz}{e:nat | e <= 65536}{p:nat | p <= e}{name_size:nat}
+  (names: !$A.borrow(byte, l, 65536), p: int p, e: int e, name: string name_size): bool = let
+  val name_length = g1u2i(string1_length(name))
 in
   if span_is(names, p, e, name) then true
-  else if e - p < nl + 1 then false
-  else if ~lit_here(names, e - nl, e, name, nl, 0) then false
-  else peek(names, e - nl - 1, e) = 47
+  else if e - p < name_length + 1 then false
+  else if ~lit_here(names, e - name_length, e, name, name_length, 0) then false
+  else peek(names, e - name_length - 1, e) = 47
 end
 
 (* Whether the path names[p, e) is a file of the npm dependencies or of the Gradle wrapper, which the relock moves in its one pull request (#392, #415, #416) *)
