@@ -20,7 +20,7 @@ staload "pins.sats"
 staload "merge_proof.sats"
 
 (* ------------------------------------------------------------------ *)
-(* Reading the merge group'text ref (keyword: merge-group-run) *)
+(* Reading the merge group's ref (keyword: merge-group-run) *)
 
 fn is_digit (byte_value: int): bool = byte_value >= 48 && byte_value <= 57
 
@@ -112,7 +112,7 @@ in () end
 (* ------------------------------------------------------------------ *)
 (* The three questions, each in the answer of the one before (keyword: merge-group-run) *)
 
-(* The artifact the run kept (none: nothing to restore, exit 0, empty values): the name is the prefix and the head (bv_sha), printed with the run'text id *)
+(* The artifact the run kept (none: nothing to restore, exit 0, empty values): the name is the prefix and the head (bv_sha), printed with the run's id *)
 fn find_artifact {cmd_addr,sha_addr,run_addr:agz}{repo_at,repo_to,prefix_at,prefix_to:int}{run_n:nat}
   (cmd: !$A.borrow(byte, cmd_addr, 4096), repo_at: int repo_at, repo_to: int repo_to, prefix_at: int prefix_at, prefix_to: int prefix_to, number: int,
    bv_sha: !$A.borrow(byte, sha_addr, 4096), bv_run: !$A.borrow(byte, run_addr, 4096), run_n: int run_n): void = let
@@ -156,7 +156,7 @@ fn find_artifact {cmd_addr,sha_addr,run_addr:agz}{repo_at,repo_to,prefix_at,pref
   val () = $A.free<byte>($A.thaw<byte>(fz))
 in () end
 
-(* The newest successful run of the workflow on the pull request'text head (bv_sha) *)
+(* The newest successful run of the workflow on the pull request's head (bv_sha) *)
 fn find_run {cmd_addr,sha_addr:agz}{repo_at,repo_to,flow_at,flow_to,prefix_at,prefix_to:int}
   (cmd: !$A.borrow(byte, cmd_addr, 4096), repo_at: int repo_at, repo_to: int repo_to, flow_at: int flow_at, flow_to: int flow_to,
    prefix_at: int prefix_at, prefix_to: int prefix_to, number: int, bv_sha: !$A.borrow(byte, sha_addr, 4096)): void = let
@@ -242,7 +242,7 @@ fn usage_error (): void = let
   val () = prerr_newline()
 in set_exit_code(2) end
 
-(* The pull request number of a merge group'text ref cmd[at, to): gh-readonly-queue/<base>/pr-<number>-<40 hex>, with refs/heads/ before it or not; -1 when it is not one *)
+(* The pull request number of a merge group's ref cmd[at, to): gh-readonly-queue/<base>/pr-<number>-<40 hex>, with refs/heads/ before it or not; -1 when it is not one *)
 fn number_of_ref {addr:agz}{at,to:nat | at <= to; to <= 4096}
   (cmd: !$A.borrow(byte, addr, 4096), at: int at, to: int to): int = let
   val base = (if starts_at(cmd, at, to, "refs/heads/", 11, 0) then at + 11 else at): [start:nat] int start
