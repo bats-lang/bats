@@ -4,8 +4,8 @@
 #  * a merge group's ref (with and without refs/heads/, a base with a slash) prints BUILD_RUN_ID and BUILD_ARTIFACT, and gh was asked
 #    for the pull request, then the runs on its head, then the artifacts of that run, by those paths
 #  * a ref that is not a merge group's, and arguments that are not names, are refused (exit 2) before gh is called
-#  * a pull request gh does not find, one with no successful run, a run with no unexpired artifact, and a head or run id that
-#    is not what gh promised each print a different error and exit 1
+#  * a pull request with no successful run and a run with no unexpired artifact: exit 0, BUILD_RUN_ID= and BUILD_ARTIFACT= empty,
+#    each its own reason on stderr; a pull request gh does not find and a head or run id that is not what gh promised: exit 1
 # usage: tests/merge-group-run/check.sh <bats-binary> <repository-dir>
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -73,15 +73,22 @@ run o/r "gh-readonly-queue/main/pr-8-$sha" check.yml build- && fail "a pull requ
 grep -q "could not read pull request 8 (status 1)" "$TMP/err" || fail "missing pull request: '$(cat "$TMP/err")'"
 run o/r "gh-readonly-queue/main/pr-9-$sha" check.yml build- && fail "a head that is not a sha was accepted"
 grep -q "did not answer a head of 40 lowercase hex digits for pull request 9" "$TMP/err" || fail "bad head: '$(cat "$TMP/err")'"
-GH_CASE=none; export GH_CASE; run o/r "gh-readonly-queue/main/pr-10-$sha" check.yml build- && fail "a pull request with no run was accepted"
-grep -q "pull request 10 has no successful pull_request run of check.yml on its head $head" "$TMP/err" || fail "no run: '$(cat "$TMP/err")'"
 GH_CASE=badid; export GH_CASE; run o/r "gh-readonly-queue/main/pr-10-$sha" check.yml build- && fail "a run id that is not a number was accepted"
 grep -q "run id that is not a number" "$TMP/err" || fail "bad run id: '$(cat "$TMP/err")'"
-GH_CASE=noartifact; export GH_CASE; run o/r "gh-readonly-queue/main/pr-11-$sha" check.yml build- && fail "a run with no artifact was accepted"
-grep -q "run 4242 of pull request 11 kept no artifact build-$head that has not expired" "$TMP/err" || fail "no artifact: '$(cat "$TMP/err")'"
 [ ! -s "$TMP/out" ] || fail "a failed run printed on stdout"
+ok "a question gh fails or answers wrongly is an error of its own (exit 1), with nothing on stdout"
+
+# No build to restore: exit 0, both values empty, the reason on stderr (a caller gates its download on BUILD_RUN_ID)
+GH_CASE=none; export GH_CASE; run o/r "gh-readonly-queue/main/pr-10-$sha" check.yml build- || fail "a pull request with no run failed the command"
+[ "$(cat "$TMP/out")" = "BUILD_RUN_ID=
+BUILD_ARTIFACT=" ] || fail "no run printed '$(cat "$TMP/out")'"
+grep -q "no build to restore: pull request 10 has no successful pull_request run of check.yml on its head $head" "$TMP/err" || fail "no run: '$(cat "$TMP/err")'"
+GH_CASE=noartifact; export GH_CASE; run o/r "gh-readonly-queue/main/pr-11-$sha" check.yml build- || fail "a run with no artifact failed the command"
+[ "$(cat "$TMP/out")" = "BUILD_RUN_ID=
+BUILD_ARTIFACT=" ] || fail "no artifact printed '$(cat "$TMP/out")'"
+grep -q "no build to restore: run 4242 of pull request 11 kept no artifact build-$head that has not expired" "$TMP/err" || fail "no artifact: '$(cat "$TMP/err")'"
 GH_CASE=ok; export GH_CASE
-ok "each question gh cannot answer is an error of its own, with nothing on stdout"
+ok "no run and no artifact exit 0 with empty values and each its own reason on stderr"
 
 "$BATS" rXn-group-merge o/r "gh-readonly-queue/main/pr-7-$sha" check.yml build- 2>&1 | grep -q BUILD_RUN_ID && fail "a near miss ran merge-group-run"
 ok "the command word must match"
