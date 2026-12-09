@@ -792,16 +792,16 @@ in
 end
 
 (* The text of the tool to stderr *)
-fn prerr_tool (t: !tool): void = let
+fn prerr_tool (directory: !tool): void = let
   fun loop {l:agz}{n:nat}{i:nat | i <= n} .<n - i>.
     (a: !$A.arr(byte, l, n), n: int n, i: int i): void =
     if i >= n then ()
     else let
       val () = prerr_char(int2char0(byte2int0($A.get<byte>(a, i))))
     in loop(a, n, i + 1) end
-  val+ @tool_mk(a, n) = t
+  val+ @tool_mk(a, n) = directory
   val () = loop(a, n, 0)
-  prval () = fold@(t)
+  prval () = fold@(directory)
 in () end
 
 (* ln -s <this program> <stand-in directory>/gh: the command under test asks `gh`, and this program answers as gh *)
