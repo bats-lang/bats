@@ -223,23 +223,23 @@ in set_exit_code(2) end
 (* The pull request number of a merge group's ref cmd[at, to): gh-readonly-queue/<base>/pr-<number>-<40 hex>, with refs/heads/ before it or not; -1 when it is not one *)
 fn number_of_ref {l:agz}{at,to:nat | at <= to; to <= 4096}
   (cmd: !$A.borrow(byte, l, 4096), at: int at, to: int to): int = let
-  val base = (if starts_at(cmd, at, to, "refs/heads/", 11, 0) then at + 11 else at): [b:nat] int b
+  val base = (if starts_at(cmd, at, to, "refs/heads/", 11, 0) then at + 11 else at): [start:nat] int start
 in
   if not(starts_at(cmd, base, to, "gh-readonly-queue/", 18, 0)) then ~1
   else let
-    val q = (if base + 18 > to then ~1 else last_marker(cmd, base + 18, to, ~1)): [q:int] int q
+    val marker_at = (if base + 18 > to then ~1 else last_marker(cmd, base + 18, to, ~1)): [marker_at:int] int marker_at
   in
-    if q < 0 then ~1
-    else if q + 4 > to then ~1
+    if marker_at < 0 then ~1
+    else if marker_at + 4 > to then ~1
     else let
-      val d = digits_end(cmd, q + 4, to)
+      val digits_to = digits_end(cmd, marker_at + 4, to)
     in
-      if d = q + 4 then ~1
-      else if d - (q + 4) > 7 then ~1
-      else if peek(cmd, d, to) <> 45 then ~1
-      else if d + 41 <> to then ~1
-      else if not(hex_run(cmd, d + 1, to, 40)) then ~1
-      else number_of_digits(cmd, q + 4, d, 0)
+      if digits_to = marker_at + 4 then ~1
+      else if digits_to - (marker_at + 4) > 7 then ~1
+      else if peek(cmd, digits_to, to) <> 45 then ~1
+      else if digits_to + 41 <> to then ~1
+      else if not(hex_run(cmd, digits_to + 1, to, 40)) then ~1
+      else number_of_digits(cmd, marker_at + 4, digits_to, 0)
     end
   end
 end

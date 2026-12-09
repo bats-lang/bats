@@ -60,11 +60,17 @@ for ref in main refs/heads/main "gh-readonly-queue/main/pr--$sha" "gh-readonly-q
 done
 ok "a ref that is not a merge group's is refused before gh is called"
 
-for args in "o/r" "o/r ref" "o/r ref check.yml" "o r" "o/r/x ref check.yml build-" "o/r ref check.yml?x build-" "o/r ref check.yml build-&x" ; do
-  # shellcheck disable=SC2086
-  if "$BATS" merge-group-run $args > "$TMP/out" 2> "$TMP/err"; then fail "'$args' was accepted"; fi
-  grep -q "usage: bats merge-group-run" "$TMP/err" || fail "'$args': no usage"
-done
+usage_refused() {
+  if "$BATS" merge-group-run "$@" > "$TMP/out" 2> "$TMP/err"; then fail "'$*' was accepted"; fi
+  grep -q "usage: bats merge-group-run" "$TMP/err" || fail "'$*': no usage"
+}
+usage_refused o/r
+usage_refused o/r ref
+usage_refused o/r ref check.yml
+usage_refused o r
+usage_refused o/r/x ref check.yml build-
+usage_refused o/r ref 'check.yml?x' build-
+usage_refused o/r ref check.yml 'build-&x'
 if "$BATS" merge-group-run o/r "gh-readonly-queue/main/pr-7-$sha" check.yml build- extra > "$TMP/out" 2> "$TMP/err"; then fail "an extra argument was accepted"; fi
 grep -q "usage: bats merge-group-run" "$TMP/err" || fail "an extra argument: no usage"
 ok "arguments that are not four names are a usage error"
