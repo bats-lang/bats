@@ -39,8 +39,9 @@ inputs:
       The commit the version names (bats writes its date and short SHA as
       the facts a build is stamped with, from BATS_COMMIT): a pull request's
       own head, not the merge GitHub tests, and a merge group's own commit.
-      The head is the merge's second parent, so the checkout must be two
-      commits deep (fetch-depth: 2) or the commit must be fetched.
+      The head is the merge's second parent, which a checkout at the default
+      depth (1) lacks: the action fetches the commit from origin when it is
+      absent.
     default: ${{ github.event.pull_request.head.sha || github.sha }}
   profile:
     description: >-
@@ -292,16 +293,35 @@ runs:
 
     # The commit the version names (quire#219): bats writes the facts (the
     # commit's date and short SHA, bats#250) from BATS_COMMIT, for every
-    # later step. A pull request's head is the merge's second parent, so the
-    # commit is in the checkout only two commits deep (fetch-depth: 2)
+    # later step. A pull request's head is the merge's second parent, which a
+    # checkout at the default depth (1) lacks, so the commit is fetched from
+    # origin when it is absent, tried ATTEMPTS times as the other fetch is (bats#702). The program between the markers is
+    # the text tests/setup-action/check.sh runs (keyword: fetch-commit).
     - name: Name the commit built from
       if: ${{ inputs.install-only != 'true' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
         COMMIT: ${{ steps.pins.outputs.commit }}
+        ATTEMPTS: '5'
       run: |
         set -eu
+        # fetch-commit begin
+        if ! git cat-file -e "$COMMIT^{commit}" 2>/dev/null; then
+          attempt=1
+          while :; do
+            if git fetch -q --depth 1 origin "$COMMIT"; then break; fi
+            echo "setup-bats: the fetch of commit $COMMIT failed on attempt $attempt of $ATTEMPTS"
+            if [ "$attempt" -ge "$ATTEMPTS" ]; then
+              echo "::error::setup-bats: commit $COMMIT is not in the checkout and could not be fetched from origin in $ATTEMPTS attempts"
+              exit 1
+            fi
+            sleep $((attempt * 15))
+            attempt=$((attempt + 1))
+          done
+          echo "setup-bats: fetched commit $COMMIT from origin, the checkout did not have it"
+        fi
+        # fetch-commit end
         bats record-commit "$COMMIT" > "$RUNNER_TEMP/commit.env"
         # env-line (bats#510, setup-action.md): the program between the markers is run on good
         # and bad lines by tests/setup-action/check.sh; BATS_COMMIT= and 40 lowercase hex digits

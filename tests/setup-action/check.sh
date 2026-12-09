@@ -307,4 +307,90 @@ fetch_mutant no-sleep 'sleep $((attempt * 15))' ':'
 fetch_mutant flat-wait 'sleep $((attempt * 15))' 'sleep 15'
 fetch_mutant no-attempt-number 'on attempt $attempt of' 'on attempt of'
 
+# The commit the version names (bats#702, keyword: fetch-commit): the text between `# fetch-commit begin` and
+# `# fetch-commit end` of the action runs here in a depth-1 clone of a merge whose second parent is
+# the commit, as a pull request's checkout is, with a local repository as origin.
+{
+  inside=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    trimmed=${line#"${line%%[![:space:]]*}"}
+    case $trimmed in
+      "# fetch-commit begin") inside=1; continue ;;
+      "# fetch-commit end") inside=0; continue ;;
+    esac
+    if [ "$inside" -eq 1 ]; then printf '%s\n' "${line#        }"; fi
+  done < "$ACTION"
+} > "$TMP/fetch-commit.sh"
+[ -s "$TMP/fetch-commit.sh" ] || fail "the action holds no fetch-commit program"
+gitq() { git -c user.name=t -c user.email=t@example.com -c init.defaultBranch=main "$@"; }
+SRC="$TMP/commit-origin"
+gitq init -q "$SRC"
+gitq -C "$SRC" config uploadpack.allowAnySHA1InWant true
+gitq -C "$SRC" commit -q --allow-empty -m base
+gitq -C "$SRC" checkout -q -b head
+gitq -C "$SRC" commit -q --allow-empty -m head
+PR_HEAD=$(git -C "$SRC" rev-parse HEAD)
+gitq -C "$SRC" checkout -q main
+gitq -C "$SRC" commit -q --allow-empty -m moved
+gitq -C "$SRC" merge -q --no-ff -m merge head
+# a git that refuses its first FAIL_COUNT fetches, as a 403 of github.com does, and is the real one otherwise;
+# a sleep that records its argument
+mkdir -p "$TMP/commit-stand-in"
+REAL_GIT=$(command -v git)
+cat > "$TMP/commit-stand-in/git" <<GIT
+#!/bin/sh
+if [ "\$1" = fetch ]; then
+  echo fetch >> "\$COMMIT_RUN/calls"
+  if [ "\$(grep -c -x fetch "\$COMMIT_RUN/calls")" -le "\$FAIL_COUNT" ]; then
+    echo "fatal: unable to access 'https://github.com/': The requested URL returned error: 403" >&2
+    exit 128
+  fi
+fi
+exec $REAL_GIT "\$@"
+GIT
+printf '#!/bin/sh\necho "$1" >> "$COMMIT_RUN/sleeps"\n' > "$TMP/commit-stand-in/sleep"
+chmod +x "$TMP/commit-stand-in/git" "$TMP/commit-stand-in/sleep"
+# fetch_commit_run <program> <commit> [<fail count>]: the exit status; stdout in $TMP/fetch-commit.out, in a new depth-1 clone
+fetch_commit_run() {
+  rm -rf "$TMP/commit-clone" "$TMP/commit-run"; mkdir -p "$TMP/commit-run"
+  git clone -q --depth 1 "file://$SRC" "$TMP/commit-clone"
+  status=0
+  (cd "$TMP/commit-clone" && COMMIT=$2 ATTEMPTS=5 FAIL_COUNT=${3:-0} COMMIT_RUN="$TMP/commit-run" PATH="$TMP/commit-stand-in:$PATH" sh -eu "$1") > "$TMP/fetch-commit.out" 2> "$TMP/fetch-commit.err" || status=$?
+}
+commit_sleeps() { [ -f "$TMP/commit-run/sleeps" ] && tr '\n' ' ' < "$TMP/commit-run/sleeps" || true; }
+fetch_commit_cases() { # <program> <label>: 0 when every case has its verdict; the first wrong one is named
+  fetch_commit_run "$1" "$PR_HEAD"
+  [ "$status" -eq 0 ] && git -C "$TMP/commit-clone" cat-file -e "$PR_HEAD^{commit}" && [ -z "$(commit_sleeps)" ] \
+    && grep -qx "setup-bats: fetched commit $PR_HEAD from origin, the checkout did not have it" "$TMP/fetch-commit.out" || { echo "$2: a head the depth-1 checkout lacks"; return 1; }
+  fetch_commit_run "$1" "$(git -C "$SRC" rev-parse main)"
+  [ "$status" -eq 0 ] && [ ! -s "$TMP/fetch-commit.out" ] || { echo "$2: a commit the checkout has is fetched"; return 1; }
+  fetch_commit_run "$1" "$PR_HEAD" 1
+  [ "$status" -eq 0 ] && [ "$(commit_sleeps)" = "15 " ] && git -C "$TMP/commit-clone" cat-file -e "$PR_HEAD^{commit}" \
+    && grep -qx "setup-bats: the fetch of commit $PR_HEAD failed on attempt 1 of 5" "$TMP/fetch-commit.out" || { echo "$2: the first fetch is refused"; return 1; }
+  fetch_commit_run "$1" "$PR_HEAD" 4
+  [ "$status" -eq 0 ] && [ "$(commit_sleeps)" = "15 30 45 60 " ] || { echo "$2: four fetches are refused"; return 1; }
+  fetch_commit_run "$1" "$PR_HEAD" 99
+  [ "$status" -eq 1 ] && [ "$(commit_sleeps)" = "15 30 45 60 " ] \
+    && grep -qx "::error::setup-bats: commit $PR_HEAD is not in the checkout and could not be fetched from origin in 5 attempts" "$TMP/fetch-commit.out" || { echo "$2: every fetch is refused"; return 1; }
+  fetch_commit_run "$1" 0000000000000000000000000000000000000001
+  [ "$status" -eq 1 ] \
+    && grep -qx "::error::setup-bats: commit 0000000000000000000000000000000000000001 is not in the checkout and could not be fetched from origin in 5 attempts" "$TMP/fetch-commit.out" || { echo "$2: a commit origin does not have"; return 1; }
+}
+fetch_commit_cases "$TMP/fetch-commit.sh" fetch-commit || fail "the fetch-commit program gives a wrong answer"
+echo "ok   the fetch-commit program: a head a depth-1 checkout lacks, a commit it has, a first fetch refused, four, every fetch, a commit origin lacks"
+fetch_commit_mutant() { # <label> <old> <new>
+  text_replace "$2" "$3" < "$TMP/fetch-commit.sh" > "$TMP/fetch-commit-mutant.sh"
+  if cmp -s "$TMP/fetch-commit.sh" "$TMP/fetch-commit-mutant.sh"; then fail "fetch-commit mutant $1 changed nothing"; fi
+  if fetch_commit_cases "$TMP/fetch-commit-mutant.sh" "$1" > "$TMP/fetch-commit-mutant.log"; then fail "fetch-commit mutant $1 passed every case"; fi
+  echo "ok   fetch-commit mutant $1 is caught by '$(cat "$TMP/fetch-commit-mutant.log")'"
+}
+fetch_commit_mutant no-fetch 'git fetch -q --depth 1 origin "$COMMIT"' 'false'
+fetch_commit_mutant always-fetch 'if ! git cat-file -e' 'if git cat-file -e'
+fetch_commit_mutant failed-fetch-ignored 'exit 1' ':'
+fetch_commit_mutant no-retry '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -ge 1'
+fetch_commit_mutant one-more-attempt '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -gt "$ATTEMPTS"'
+fetch_commit_mutant no-sleep 'sleep $((attempt * 15))' ':'
+fetch_commit_mutant no-attempt-number 'on attempt $attempt of' 'on attempt of'
+fetch_commit_mutant no-commit-name 'commit $COMMIT is not in the checkout' 'the commit is not in the checkout'
+
 echo "setup-action: ok"
