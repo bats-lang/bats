@@ -91,6 +91,13 @@ fn gh_line {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
 
 fn fail_run (): void = set_exit_code(1)
 
+(* No build to restore: the two values are empty and the exit status is 0, so a caller gates its download on BUILD_RUN_ID *)
+fn print_empty (): void = let
+  val () = print_string("BUILD_RUN_ID=")
+  val () = print_newline()
+  val () = print_string("BUILD_ARTIFACT=")
+in print_newline() end
+
 fn say {sn:nat} (s: string sn): void = let
   val () = prerr! (s)
   val () = prerr_newline()
@@ -99,7 +106,7 @@ in () end
 (* ------------------------------------------------------------------ *)
 (* The three questions, each in the answer of the one before (keyword: merge-group-run) *)
 
-(* The artifact the run kept: the name is the prefix and the head (bv_sha), printed with the run's id *)
+(* The artifact the run kept (none: nothing to restore, exit 0, empty values): the name is the prefix and the head (bv_sha), printed with the run's id *)
 fn find_artifact {lc,ls,lr:agz}{ra,rt,pa,pt:int}{rn:nat}
   (cmd: !$A.borrow(byte, lc, 4096), repo_at: int ra, repo_to: int rt, prefix_at: int pa, prefix_to: int pt, number: int,
    bv_sha: !$A.borrow(byte, ls, 4096), bv_run: !$A.borrow(byte, lr, 4096), run_n: int rn): void = let
@@ -123,7 +130,7 @@ fn find_artifact {lc,ls,lr:agz}{ra,rt,pa,pt:int}{rn:nat}
       val () = say(")")
     in fail_run() end
     else if n = 0 then let
-      val () = prerr! ("error: run ")
+      val () = prerr! ("no build to restore: run ")
       val () = prerr_seg(bv_run, 0, run_n, 4096)
       val () = prerr! (" of pull request ")
       val () = prerr! (number)
@@ -131,7 +138,7 @@ fn find_artifact {lc,ls,lr:agz}{ra,rt,pa,pt:int}{rn:nat}
       val () = prerr_seg(cmd, prefix_at, prefix_to, 4096)
       val () = prerr_seg(bv_sha, 0, 40, 4096)
       val () = say(" that has not expired: the pull request's build did not upload one, or its retention ended")
-    in fail_run() end
+    in print_empty() end
     else let
       val () = print_string("BUILD_RUN_ID=")
       val () = print_borrow(bv_run, 0, run_n, 4096)
@@ -164,14 +171,14 @@ fn find_run {lc,ls:agz}{ra,rt,fa,ft,pa,pt:int}
       val () = say(")")
     in fail_run() end
     else if n = 0 then let
-      val () = prerr! ("error: pull request ")
+      val () = prerr! ("no build to restore: pull request ")
       val () = prerr! (number)
       val () = prerr! (" has no successful pull_request run of ")
       val () = prerr_seg(cmd, flow_at, flow_to, 4096)
       val () = prerr! (" on its head ")
       val () = prerr_seg(bv_sha, 0, 40, 4096)
       val () = say(" (the run is not finished, failed, or its record is gone)")
-    in fail_run() end
+    in print_empty() end
     else if n > 18 || digits_end(bv, 0, n) <> n then let
       val () = prerr! ("error: gh api answered a run id that is not a number of at most 18 digits for pull request ")
       val () = prerr! (number)
