@@ -28,7 +28,7 @@ fn put {sn:nat} (out: !$B.builder_v >> $B.builder_v, s: string sn): void = let
 in loop(out, s, g1u2i(string1_length(s)), 0) end
 
 (* s repeated count times *)
-fn put_times {sn:nat}{c:nat} (out: !$B.builder_v >> $B.builder_v, s: string sn, count: int c): void = let
+fn put_times {sn:nat}{repeats:nat} (out: !$B.builder_v >> $B.builder_v, s: string sn, count: int repeats): void = let
   fun loop {k:nat} .<k>. (out: !$B.builder_v >> $B.builder_v, s: string sn, k: int k): void =
     if k <= 0 then () else let val () = put(out, s) in loop(out, s, k - 1) end
 in loop(out, s, count) end
@@ -245,11 +245,41 @@ in
   | ~$R.err(_) => $P.dev_null()
 end
 
-(* The program run with the given streams and environment entries added; its exit status, 127 when it did not start *)
+(* The program as a NUL-terminated path for spawn, copied from bv[0, len) *)
+fn spawn_path_from {l:agz}{n:pos}{m:nat | m <= n; m <= 524288} (bv: !$A.borrow(byte, l, n), len: int m)
+  : [lg:agz][ng:pos][cs:$A.cells][k:nat | k < ng] ($P.NUL_AT(cs, ng, k) | $A.barr(lg, ng, cs), int k) = let
+  fun fill {l:agz}{n:pos}{m:nat | m <= n}{lg:agz}{ng:pos | m < ng}{j:nat | j <= m} .<m - j>.
+    (src: !$A.borrow(byte, l, n), dst: !$A.arr(byte, lg, ng), len: int m, j: int j): void =
+    if j >= len then ()
+    else let
+      val () = $A.set<byte>(dst, j, $A.int2byte($AR.low_byte(byte2int0($A.read<byte>(src, j)))))
+    in fill(src, dst, len, j + 1) end
+  val grown = $A.alloc<byte>(len + 1)
+  val () = fill(bv, grown, len, 0)
+  val (cells | a) = $A.barr_of_arr(grown)
+  val (set | a) = $A.barr_set(a, len, 0)
+  prval len_ok = $A.setc_len(set, cells)
+  prval nul_ok = $A.setc_nth_same(set)
+  prval nul = $P.NUL_mk(len_ok, nul_ok)
+in (nul | a, len) end
+
+fn prerr_bytes {l:agz}{n:pos}{m:nat | m <= n} (bv: !$A.borrow(byte, l, n), len: int m): void = let
+  fun loop {l:agz}{n:pos}{m:nat | m <= n}{i:nat | i <= m} .<m - i>.
+    (bv: !$A.borrow(byte, l, n), len: int m, i: int i): void =
+    if i >= len then ()
+    else let
+      val () = prerr_char(int2char0(byte2int0($A.read<byte>(bv, i))))
+    in loop(bv, len, i + 1) end
+in loop(bv, len, 0) end
+
+(* The program run with the given streams and environment entries added; its exit status. A program that does not start, and a child
+   ended by a signal, a wait that failed or a status that is neither, are said on stderr and end this program with status 1 *)
 fn spawn_wait (command: $B.builder_v, out_cfg: $P.stream_config(false), err_cfg: $P.stream_config(false),
   extra: $L.listv($P.arg_entry)): int = let
   val @(program, argv) = command_parts(command)
-  val (nul | exec, _) = spawn_path(program)
+  val @(small, program_len) = $B.into_arr(program)
+  val @(fz_name, bv_name) = $A.freeze<byte>(small)
+  val (nul | exec, _) = spawn_path_from(bv_name, program_len)
   val @(fz, bv) = $A.barr_freeze(exec)
   val spawned = (case+ extra of
     | ~$L.list_vt_nil() =>
@@ -258,19 +288,38 @@ fn spawn_wait (command: $B.builder_v, out_cfg: $P.stream_config(false), err_cfg:
       $P.spawn_inherit_env_with_proved(nul | bv, argv, extra, $P.dev_null(), out_cfg, err_cfg))
     : $R.result($P.spawn_pipes(false, false, false), int)
   val status = (case+ spawned of
-    | ~$R.err(_) => 127
-    | ~$R.ok(sp) => let
-        val+ ~$P.spawn_pipes_mk(child, in_end, out_end, err_end) = sp
+    | ~$R.err(errno) => let
+        val () = prerr! ("could not start ")
+        val () = prerr_bytes(bv_name, program_len)
+        val () = prerr! (" (errno ", errno, ")\n")
+      in ~1 end
+    | ~$R.ok(pipes) => let
+        val+ ~$P.spawn_pipes_mk(child, in_end, out_end, err_end) = pipes
         val () = $P.pipe_end_close(in_end)
         val () = $P.pipe_end_close(out_end)
         val () = $P.pipe_end_close(err_end)
       in
-        case+ $P.child_wait(child) of
-        | ~$R.ok(n) => n
-        | ~$R.err(_) => ~1
+        case+ $P.child_wait_outcome(child) of
+        | ~$P.child_exited(code) => code
+        | ~$P.child_signaled(signal) => let
+            val () = prerr_bytes(bv_name, program_len)
+            val () = prerr! (" ended by signal ", signal, "\n")
+          in ~1 end
+        | ~$P.child_wait_failed(errno) => let
+            val () = prerr! ("could not wait for ")
+            val () = prerr_bytes(bv_name, program_len)
+            val () = prerr! (" (errno ", errno, ")\n")
+          in ~1 end
+        | ~$P.child_wait_unexpected(raw) => let
+            val () = prerr_bytes(bv_name, program_len)
+            val () = prerr! (": wait status ", raw, " is neither an exit nor a signal\n")
+          in ~1 end
       end): int
   val () = $A.cborrow_drop(fz, bv)
   val () = $A.barr_free($A.barr_thaw(fz))
+  val () = $A.drop<byte>(fz_name, bv_name)
+  val () = $A.free<byte>($A.thaw<byte>(fz_name))
+  val () = (if status < 0 then exit_void(1) else ())
 in status end
 
 (* The command run in dir (below the work directory; "" for the work directory itself) *)
@@ -298,25 +347,25 @@ in status end
 
 datavtype tool = {l:agz}{n:pos} tool_mk of ($A.arr(byte, l, n), int n)
 
-fn put_bats (command: !$B.builder_v >> $B.builder_v, t: !tool): void = let
+fn put_bats (command: !$B.builder_v >> $B.builder_v, bats_binary: !tool): void = let
   fun loop {l:agz}{n:nat}{i:nat | i <= n} .<n - i>.
     (out: !$B.builder_v >> $B.builder_v, a: !$A.arr(byte, l, n), n: int n, i: int i): void =
     if i >= n then ()
     else let
       val () = put_byte_v(out, byte2int0($A.get<byte>(a, i)))
     in loop(out, a, n, i + 1) end
-  val+ @tool_mk(a, n) = t
+  val+ @tool_mk(a, n) = bats_binary
   val () = loop(command, a, n, 0)
-  prval () = fold@(t)
+  prval () = fold@(bats_binary)
 in put_byte_v(command, 10) end
 
 (* bats runs with BATS_CACHE_DIR unset, as the cases need a build/ of their own; tail is the words after it *)
-fn bats_cmd {sn:nat} (t: !tool, tail: string sn): $B.builder_v = let
-  var c : $B.builder_v = $B.create()
-  val () = put(c, "env\n-u\nBATS_CACHE_DIR\n")
-  val () = put_bats(c, t)
-  val () = put(c, tail)
-in c end
+fn bats_cmd {sn:nat} (bats_binary: !tool, tail: string sn): $B.builder_v = let
+  var command : $B.builder_v = $B.create()
+  val () = put(command, "env\n-u\nBATS_CACHE_DIR\n")
+  val () = put_bats(command, bats_binary)
+  val () = put(command, tail)
+in command end
 
 fn nil_env (): $L.listv($P.arg_entry) = $L.list_vt_nil()
 
@@ -337,24 +386,24 @@ fn run_show (command: $B.builder_v): int =
    Checks on files, and the failure (the shim keeps its temporary directory when this exits 1)
    ============================================================ *)
 
-fn put_tool_text (out: !$B.builder_v >> $B.builder_v, t: !tool): void = let
+fn put_tool_text (out: !$B.builder_v >> $B.builder_v, bats_binary: !tool): void = let
   fun loop {l:agz}{n:nat}{i:nat | i <= n} .<n - i>.
     (out: !$B.builder_v >> $B.builder_v, a: !$A.arr(byte, l, n), n: int n, i: int i): void =
     if i >= n then ()
     else let
       val () = put_byte_v(out, byte2int0($A.get<byte>(a, i)))
     in loop(out, a, n, i + 1) end
-  val+ @tool_mk(a, n) = t
+  val+ @tool_mk(a, n) = bats_binary
   val () = loop(out, a, n, 0)
-  prval () = fold@(t)
+  prval () = fold@(bats_binary)
 in () end
 
 fn show_file {sn:nat} (file: string sn): void = let
   val () = fileref_flush(stdout_ref)
-  var c : $B.builder_v = $B.create()
-  val () = put(c, "cat\n")
-  val () = put(c, file)
-  val _ = run_in("", c, $P.inherit(), $P.inherit(), nil_env())
+  var command : $B.builder_v = $B.create()
+  val () = put(command, "cat\n")
+  val () = put(command, file)
+  val _ = run_in("", command, $P.inherit(), $P.inherit(), nil_env())
 in end
 
 fn die_file {sa,sb,sf:nat} (what: string sa, detail: string sb, file: string sf): void = let
@@ -366,31 +415,26 @@ fn die {sa,sb:nat} (what: string sa, detail: string sb): void = let
   val () = println! ("FAIL: ", what, detail)
 in exit_void(1) end
 
-fn run_log {sd:nat}{sl:nat} (dir: string sd, command: $B.builder_v, log: string sl): int = let
-  val out_cfg = open_stream(builder_of(log), $F.CreateOrTruncate())
-  val err_cfg = open_stream(builder_of(log), $F.AppendExisting())
-in run_in(dir, command, out_cfg, err_cfg, nil_env()) end
-
 fn setup {sc:nat} (command: $B.builder_v, what: string sc): void =
   if run_log("", command, "setup.log") = 0 then () else die_file("setup: ", what, "setup.log")
 
 (* The file holds exactly expected *)
 fn text_is {sf,sx,sl:nat} (file: string sf, expected: string sx, label: string sl): void = let
-  val _ = write_text(builder_of("expected.txt"), builder_of(expected))
-  var c : $B.builder_v = $B.create()
-  val () = put(c, "cmp\n-s\n")
-  val () = put(c, file)
-  val () = put(c, "\nexpected.txt")
-in if run_log("", c, "cmp.log") = 0 then () else die_file(label, ": the content differs in ", file) end
+  val () = (if write_text(builder_of("expected.txt"), builder_of(expected)) then () else die("could not write expected.txt for ", label))
+  var command : $B.builder_v = $B.create()
+  val () = put(command, "cmp\n-s\n")
+  val () = put(command, file)
+  val () = put(command, "\nexpected.txt")
+in if run_log("", command, "cmp.log") = 0 then () else die_file(label, ": the content differs in ", file) end
 
 (* A line of the file holds the text (grep -F) *)
 fn has {sf,sp,sl:nat} (file: string sf, text: string sp, label: string sl): void = let
-  var c : $B.builder_v = $B.create()
-  val () = put(c, "grep\n-aqF\n--\n")
-  val () = put(c, text)
-  val () = put(c, "\n")
-  val () = put(c, file)
-in if run_log("", c, "grep.log") = 0 then () else die_file(label, ": no line holds the text in ", file) end
+  var command : $B.builder_v = $B.create()
+  val () = put(command, "grep\n-aqF\n--\n")
+  val () = put(command, text)
+  val () = put(command, "\n")
+  val () = put(command, file)
+in if run_log("", command, "grep.log") = 0 then () else die_file(label, ": no line holds the text in ", file) end
 
 (* The file holds the bytes of the builder *)
 fn append_text (path: $B.builder_v, text: $B.builder_v): bool = let
@@ -489,27 +533,29 @@ fn finish_call (found: bool, command: $B.builder_v): void =
 
 fn stand_in {l:agz}{k:nat | k <= 4096} (buf: $A.arr(byte, l, 4096), k: int k): void = let
   val @(fz, bv) = $A.freeze<byte>(buf)
-  val z0 = zero_from(bv, k, 0)
-  val z1 = zero_from(bv, k, z0 + 1)
-  val z2 = zero_from(bv, k, z1 + 1)
-  val z3 = zero_from(bv, k, z2 + 1)
-  val z4 = zero_from(bv, k, z3 + 1)
+  val program_name_end = zero_from(bv, k, 0)
+  val api_end = zero_from(bv, k, program_name_end + 1)
+  val path_end = zero_from(bv, k, api_end + 1)
+  val jq_flag_end = zero_from(bv, k, path_end + 1)
+  val jq_program_end = zero_from(bv, k, jq_flag_end + 1)
   (* argv: gh, api, <path>, --jq, <program> *)
-  val path_at = z1 + 1
-  val program_at = z3 + 1
-  val () = (if path_at > z2 then exit_void(1) else ())
-  var line : $B.builder_v = piece(bv, k, path_at, z2)
+  val path_at = api_end + 1
+  val program_at = jq_flag_end + 1
+  val () = (if path_at > path_end then let
+      val () = prerr! ("gh stand-in: the call has no path\n")
+    in exit_void(1) end else ())
+  var line : $B.builder_v = piece(bv, k, path_at, path_end)
   val () = put_byte_v(line, 10)
   val _ = append_text(builder_of("gh.log"), line)
-  val pulls = (if path_at <= z2 then find_text(bv, path_at, z2, "/pulls/", 7) else ~1): [f:int] int f
-  val runs = (if path_at <= z2 then find_text(bv, path_at, z2, "/runs?", 6) else ~1): [f:int] int f
-  val artifacts = (if path_at <= z2 then find_text(bv, path_at, z2, "/artifacts?", 11) else ~1): [f:int] int f
+  val pulls = (if path_at <= path_end then find_text(bv, path_at, path_end, "/pulls/", 7) else ~1): [f:int] int f
+  val runs = (if path_at <= path_end then find_text(bv, path_at, path_end, "/runs?", 6) else ~1): [f:int] int f
+  val artifacts = (if path_at <= path_end then find_text(bv, path_at, path_end, "/artifacts?", 11) else ~1): [f:int] int f
   val digits_at = (if pulls >= 0 then pulls + 7 else 0): [a:nat] int a
-  val digits_end = (if digits_at <= z2 then digits_to(bv, digits_at, z2) else z2): [d:nat] int d
+  val digits_end = (if digits_at <= path_end then digits_to(bv, digits_at, path_end) else path_end): [digits_stop:nat] int digits_stop
   val found = path_exists(answer_of(bv, k, pulls, runs, artifacts, digits_at, digits_end))
   var command : $B.builder_v = $B.create()
   val () = put(command, "jq\n-r\n")
-  val () = put_builder(command, piece(bv, k, program_at, z4))
+  val () = put_builder(command, piece(bv, k, program_at, jq_program_end))
   val () = put_byte_v(command, 10)
   val () = put_builder(command, answer_of(bv, k, pulls, runs, artifacts, digits_at, digits_end))
   val () = $A.drop<byte>(fz, bv)
@@ -539,22 +585,22 @@ fn answers {sp,sq,sr,ss:nat} (number: string sp, pull: string sq, runs: string s
 in if string1_length(artifacts) > 0 then (if write_text(builder_of("answers/artifacts.json"), builder_of(artifacts)) then () else die("cannot write the artifacts answer", "")) else () end
 
 (* bats merge-group-run <words> with the stand-in directory first on PATH; the status *)
-fn go (t: !tool, standin: !tool, words: $B.builder_v): int = let
-  var c : $B.builder_v = $B.create()
-  val () = put(c, "env\nPATH=")
-  val () = put_tool_text(c, standin)
-  val () = put(c, ":/usr/bin:/bin\n")
-  val () = put_bats(c, t)
-  val () = put_builder(c, words)
-in run_split("", c, "case.out", "case.err") end
+fn go (bats_binary: !tool, standin: !tool, words: $B.builder_v): int = let
+  var command : $B.builder_v = $B.create()
+  val () = put(command, "env\nPATH=")
+  val () = put_tool_text(command, standin)
+  val () = put(command, ":/usr/bin:/bin\n")
+  val () = put_bats(command, bats_binary)
+  val () = put_builder(command, words)
+in run_split("", command, "case.out", "case.err") end
 
 fn words_of {sa,sb:nat} (ref: string sa, tail: string sb): $B.builder_v = let
-  var w : $B.builder_v = $B.create()
-  val () = put(w, "merge-group-run\no/r\n")
-  val () = put(w, ref)
-  val () = put(w, "\n")
-  val () = put(w, tail)
-in w end
+  var words : $B.builder_v = $B.create()
+  val () = put(words, "merge-group-run\no/r\n")
+  val () = put(words, ref)
+  val () = put(words, "\n")
+  val () = put(words, tail)
+in words end
 
 fn status_is {sl:nat} (got: int, want: int, label: string sl): void =
   if got = want then () else let
@@ -568,134 +614,134 @@ fn ok {sl:nat} (what: string sl): void = println! ("ok   ", what)
 
 #define WORKFLOW "check.yml\nbuild-"
 
-fn case_success (t: !tool, d: !tool): void = let
-  fn each {sa:nat} (t: !tool, d: !tool, ref: string sa): void = let
+fn case_success (bats_binary: !tool, standin_directory: !tool): void = let
+  fn each {sa:nat} (bats_binary: !tool, standin_directory: !tool, ref: string sa): void = let
     val () = answers("7", PULL, RUNS, ARTIFACTS)
-    val status = go(t, d, words_of(ref, WORKFLOW))
+    val status = go(bats_binary, standin_directory, words_of(ref, WORKFLOW))
     val () = status_is(status, 0, "a merge group's ref")
     val () = text_is("case.out", "BUILD_RUN_ID=4242\nBUILD_ARTIFACT=build-0123456789abcdef0123456789abcdef01234567\n", ref)
     val () = text_is("gh.log", "repos/o/r/pulls/7\nrepos/o/r/actions/workflows/check.yml/runs?event=pull_request&status=success&per_page=1&head_sha=0123456789abcdef0123456789abcdef01234567\nrepos/o/r/actions/runs/4242/artifacts?name=build-0123456789abcdef0123456789abcdef01234567\n", ref)
   in end
-  val () = each(t, d, "gh-readonly-queue/main/pr-7-1111111111111111111111111111111111111111")
-  val () = each(t, d, "refs/heads/gh-readonly-queue/main/pr-7-1111111111111111111111111111111111111111")
-in each(t, d, "gh-readonly-queue/release/1.0/pr-7-1111111111111111111111111111111111111111") end
+  val () = each(bats_binary, standin_directory, "gh-readonly-queue/main/pr-7-1111111111111111111111111111111111111111")
+  val () = each(bats_binary, standin_directory, "refs/heads/gh-readonly-queue/main/pr-7-1111111111111111111111111111111111111111")
+in each(bats_binary, standin_directory, "gh-readonly-queue/release/1.0/pr-7-1111111111111111111111111111111111111111") end
 
-fn case_not_refs (t: !tool, d: !tool): void = let
-  fn each {sa:nat} (t: !tool, d: !tool, ref: string sa): void = let
+fn case_not_refs (bats_binary: !tool, standin_directory: !tool): void = let
+  fn each {sa:nat} (bats_binary: !tool, standin_directory: !tool, ref: string sa): void = let
     val () = answers("7", PULL, RUNS, ARTIFACTS)
-    val status = go(t, d, words_of(ref, WORKFLOW))
+    val status = go(bats_binary, standin_directory, words_of(ref, WORKFLOW))
     val () = status_is(status, 2, ref)
     val () = text_is("case.out", "", ref)
     val () = has("case.err", "is not a merge group's ref", ref)
   in no_log(ref) end
-  val () = each(t, d, "main")
-  val () = each(t, d, "refs/heads/main")
-  val () = each(t, d, "gh-readonly-queue/main/pr--1111111111111111111111111111111111111111")
-  val () = each(t, d, "gh-readonly-queue/main/pr-7")
-  val () = each(t, d, "gh-readonly-queue/main/pr-7-11111111111111111111111111111111111111110")
-  val () = each(t, d, "gh-readonly-queue/main/pr-7-GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG")
-  val () = each(t, d, "gh-readonly-queue/main/pr-12345678-1111111111111111111111111111111111111111")
-  val () = each(t, d, "queue/main/pr-7-1111111111111111111111111111111111111111")
-in each(t, d, "gh-readonly-queue/main/x-7-1111111111111111111111111111111111111111") end
+  val () = each(bats_binary, standin_directory, "main")
+  val () = each(bats_binary, standin_directory, "refs/heads/main")
+  val () = each(bats_binary, standin_directory, "gh-readonly-queue/main/pr--1111111111111111111111111111111111111111")
+  val () = each(bats_binary, standin_directory, "gh-readonly-queue/main/pr-7")
+  val () = each(bats_binary, standin_directory, "gh-readonly-queue/main/pr-7-11111111111111111111111111111111111111110")
+  val () = each(bats_binary, standin_directory, "gh-readonly-queue/main/pr-7-GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG")
+  val () = each(bats_binary, standin_directory, "gh-readonly-queue/main/pr-12345678-1111111111111111111111111111111111111111")
+  val () = each(bats_binary, standin_directory, "queue/main/pr-7-1111111111111111111111111111111111111111")
+in each(bats_binary, standin_directory, "gh-readonly-queue/main/x-7-1111111111111111111111111111111111111111") end
 
-fn case_usage (t: !tool, d: !tool): void = let
-  fn each {sa:nat} (t: !tool, d: !tool, args: string sa): void = let
+fn case_usage (bats_binary: !tool, standin_directory: !tool): void = let
+  fn each {sa:nat} (bats_binary: !tool, standin_directory: !tool, args: string sa): void = let
     val () = answers("7", PULL, RUNS, ARTIFACTS)
-    var w : $B.builder_v = $B.create()
-    val () = put(w, "merge-group-run\n")
-    val () = put(w, args)
-    val status = go(t, d, w)
+    var words : $B.builder_v = $B.create()
+    val () = put(words, "merge-group-run\n")
+    val () = put(words, args)
+    val status = go(bats_binary, standin_directory, words)
     val () = status_is(status, 2, args)
     val () = text_is("case.out", "", args)
     val () = has("case.err", "usage: bats merge-group-run", args)
   in no_log(args) end
-  val () = each(t, d, "o/r")
-  val () = each(t, d, "o/r\nref")
-  val () = each(t, d, "o/r\nref\ncheck.yml")
-  val () = each(t, d, "o\nr")
-  val () = each(t, d, "o/r/x\nref\ncheck.yml\nbuild-")
-  val () = each(t, d, "o/r\nref\ncheck.yml?x\nbuild-")
-  val () = each(t, d, "o/r\nref\ncheck.yml\nbuild-&x")
-in each(t, d, "o/r\ngh-readonly-queue/main/pr-7-1111111111111111111111111111111111111111\ncheck.yml\nbuild-\nextra") end
+  val () = each(bats_binary, standin_directory, "o/r")
+  val () = each(bats_binary, standin_directory, "o/r\nref")
+  val () = each(bats_binary, standin_directory, "o/r\nref\ncheck.yml")
+  val () = each(bats_binary, standin_directory, "o\nr")
+  val () = each(bats_binary, standin_directory, "o/r/x\nref\ncheck.yml\nbuild-")
+  val () = each(bats_binary, standin_directory, "o/r\nref\ncheck.yml?x\nbuild-")
+  val () = each(bats_binary, standin_directory, "o/r\nref\ncheck.yml\nbuild-&x")
+in each(bats_binary, standin_directory, "o/r\ngh-readonly-queue/main/pr-7-1111111111111111111111111111111111111111\ncheck.yml\nbuild-\nextra") end
 
-fn case_long (t: !tool, d: !tool): void = let
+fn case_long (bats_binary: !tool, standin_directory: !tool): void = let
   val () = answers("7", PULL, RUNS, ARTIFACTS)
-  var w : $B.builder_v = $B.create()
-  val () = put(w, "merge-group-run\no/r\ngh-readonly-queue/main/pr-7-1111111111111111111111111111111111111111\ncheck.yml\n")
-  val () = put_times(w, "aaaaaaaaaa", 410)
-  val status = go(t, d, w)
+  var words : $B.builder_v = $B.create()
+  val () = put(words, "merge-group-run\no/r\ngh-readonly-queue/main/pr-7-1111111111111111111111111111111111111111\ncheck.yml\n")
+  val () = put_times(words, "aaaaaaaaaa", 410)
+  val status = go(bats_binary, standin_directory, words)
   val () = status_is(status, 2, "a command line of 4096 bytes or more")
   val () = text_is("case.out", "", "a command line of 4096 bytes or more")
   val () = has("case.err", "longer than 4095 bytes", "a command line of 4096 bytes or more")
 in no_log("a command line of 4096 bytes or more") end
 
 (* exit 1: nothing on stdout, a message of its own *)
-fn fails {sa,sn,sp,sq,sr,ss,st:nat} (t: !tool, d: !tool, label: string sa, number: string sn, pull: string sp, runs: string sq,
+fn fails {sa,sn,sp,sq,sr,ss,st:nat} (bats_binary: !tool, standin_directory: !tool, label: string sa, number: string sn, pull: string sp, runs: string sq,
   artifacts: string sr, message: string ss, ref: string st): void = let
   val () = answers(number, pull, runs, artifacts)
-  val status = go(t, d, words_of(ref, WORKFLOW))
+  val status = go(bats_binary, standin_directory, words_of(ref, WORKFLOW))
   val () = status_is(status, 1, label)
   val () = text_is("case.out", "", label)
 in has("case.err", message, label) end
 
-fn case_exit_one (t: !tool, d: !tool): void = let
-  val () = fails(t, d, "a pull request gh does not find", "8", "", "", "", "could not read pull request 8 (status 1)", "gh-readonly-queue/main/pr-8-1111111111111111111111111111111111111111")
-  val () = fails(t, d, "a head that is not a sha", "9", "{\"head\":{\"sha\":\"not-a-sha\",\"repo\":{\"full_name\":\"o/r\"}}}", "", "",
+fn case_exit_one (bats_binary: !tool, standin_directory: !tool): void = let
+  val () = fails(bats_binary, standin_directory, "a pull request gh does not find", "8", "", "", "", "could not read pull request 8 (status 1)", "gh-readonly-queue/main/pr-8-1111111111111111111111111111111111111111")
+  val () = fails(bats_binary, standin_directory, "a head that is not a sha", "9", "{\"head\":{\"sha\":\"not-a-sha\",\"repo\":{\"full_name\":\"o/r\"}}}", "", "",
     "did not answer a head of 40 lowercase hex digits for pull request 9", "gh-readonly-queue/main/pr-9-1111111111111111111111111111111111111111")
-  val () = fails(t, d, "a run id that is not a number", "10", PULL, "{\"workflow_runs\":[{\"id\":\"12ab\"}]}", "",
+  val () = fails(bats_binary, standin_directory, "a run id that is not a number", "10", PULL, "{\"workflow_runs\":[{\"id\":\"12ab\"}]}", "",
     "run id that is not a number", "gh-readonly-queue/main/pr-10-1111111111111111111111111111111111111111")
-  val () = fails(t, d, "gh failing on the runs question", "10", PULL, "", "",
+  val () = fails(bats_binary, standin_directory, "gh failing on the runs question", "10", PULL, "", "",
     "could not list the runs of the workflow (status 1)", "gh-readonly-queue/main/pr-10-1111111111111111111111111111111111111111")
-in fails(t, d, "gh failing on the artifacts question", "10", PULL, RUNS, "",
+in fails(bats_binary, standin_directory, "gh failing on the artifacts question", "10", PULL, RUNS, "",
     "could not list the artifacts of run 4242 (status 1)", "gh-readonly-queue/main/pr-10-1111111111111111111111111111111111111111") end
 
 (* exit 0, both values empty, a reason of its own *)
-fn nothing {sa,sn,sp,sq,sr,ss,st:nat} (t: !tool, d: !tool, label: string sa, number: string sn, pull: string sp, runs: string sq,
+fn nothing {sa,sn,sp,sq,sr,ss,st:nat} (bats_binary: !tool, standin_directory: !tool, label: string sa, number: string sn, pull: string sp, runs: string sq,
   artifacts: string sr, message: string ss, ref: string st): void = let
   val () = answers(number, pull, runs, artifacts)
-  val status = go(t, d, words_of(ref, WORKFLOW))
+  val status = go(bats_binary, standin_directory, words_of(ref, WORKFLOW))
   val () = status_is(status, 0, label)
   val () = text_is("case.out", NOTHING_OUT, label)
 in has("case.err", message, label) end
 
-fn case_exit_zero (t: !tool, d: !tool): void = let
-  val () = nothing(t, d, "a pull request with no run", "14", PULL, "{\"workflow_runs\":[]}", "",
+fn case_exit_zero (bats_binary: !tool, standin_directory: !tool): void = let
+  val () = nothing(bats_binary, standin_directory, "a pull request with no run", "14", PULL, "{\"workflow_runs\":[]}", "",
     "no build to restore: pull request 14 has no successful pull_request run of check.yml on its head 0123456789abcdef0123456789abcdef01234567", "gh-readonly-queue/main/pr-14-1111111111111111111111111111111111111111")
-  val () = nothing(t, d, "a run with no artifact", "11", PULL, RUNS, "{\"artifacts\":[]}",
+  val () = nothing(bats_binary, standin_directory, "a run with no artifact", "11", PULL, RUNS, "{\"artifacts\":[]}",
     "no build to restore: run 4242 of pull request 11 kept no artifact build-0123456789abcdef0123456789abcdef01234567 that has not expired", "gh-readonly-queue/main/pr-11-1111111111111111111111111111111111111111")
-  val () = nothing(t, d, "a run whose artifact expired", "15", PULL, RUNS,
+  val () = nothing(bats_binary, standin_directory, "a run whose artifact expired", "15", PULL, RUNS,
     "{\"artifacts\":[{\"name\":\"build-0123456789abcdef0123456789abcdef01234567\",\"expired\":true}]}",
     "no build to restore: run 4242 of pull request 15 kept no artifact", "gh-readonly-queue/main/pr-15-1111111111111111111111111111111111111111")
-  val () = nothing(t, d, "a pull request from a fork", "12",
+  val () = nothing(bats_binary, standin_directory, "a pull request from a fork", "12",
     "{\"head\":{\"sha\":\"0123456789abcdef0123456789abcdef01234567\",\"repo\":{\"full_name\":\"evil/r\"}}}", "", "",
     "no build to restore: pull request 12 is from another repository", "gh-readonly-queue/main/pr-12-1111111111111111111111111111111111111111")
   val () = text_is("gh.log", "repos/o/r/pulls/12\n", "a pull request from a fork asked gh for more than the pull request")
-  val () = nothing(t, d, "a pull request from a fork that is gone", "13",
+  val () = nothing(bats_binary, standin_directory, "a pull request from a fork that is gone", "13",
     "{\"head\":{\"sha\":\"0123456789abcdef0123456789abcdef01234567\",\"repo\":null}}", "", "",
     "no build to restore: pull request 13 is from another repository", "gh-readonly-queue/main/pr-13-1111111111111111111111111111111111111111")
 in text_is("gh.log", "repos/o/r/pulls/13\n", "a pull request from a gone fork asked gh for more than the pull request") end
 
-fn case_near_miss (t: !tool, d: !tool): void = let
+fn case_near_miss (bats_binary: !tool, standin_directory: !tool): void = let
   val () = answers("7", PULL, RUNS, ARTIFACTS)
-  var w : $B.builder_v = $B.create()
-  val () = put(w, "rXn-group-merge\no/r\ngh-readonly-queue/main/pr-7-1111111111111111111111111111111111111111\ncheck.yml\nbuild-")
-  val _ = go(t, d, w)
+  var words : $B.builder_v = $B.create()
+  val () = put(words, "rXn-group-merge\no/r\ngh-readonly-queue/main/pr-7-1111111111111111111111111111111111111111\ncheck.yml\nbuild-")
+  val _ = go(bats_binary, standin_directory, words)
 in no_log("a near miss of the command word") end
 
-fn run_all (t: !tool, d: !tool): void = let
-  val () = case_success(t, d)
+fn run_all (bats_binary: !tool, standin_directory: !tool): void = let
+  val () = case_success(bats_binary, standin_directory)
   val () = ok("a merge group's ref gives the run and the artifact of its pull request (the repository compared without case, an expired artifact skipped)")
-  val () = case_not_refs(t, d)
+  val () = case_not_refs(bats_binary, standin_directory)
   val () = ok("a ref that is not a merge group's is exit 2, before gh is called")
-  val () = case_usage(t, d)
+  val () = case_usage(bats_binary, standin_directory)
   val () = ok("arguments that are not four names are exit 2 and a usage line")
-  val () = case_long(t, d)
+  val () = case_long(bats_binary, standin_directory)
   val () = ok("a command line of 4096 bytes or more is exit 2 and says the bound")
-  val () = case_exit_one(t, d)
+  val () = case_exit_one(bats_binary, standin_directory)
   val () = ok("a question gh fails or answers wrongly is exit 1 and an error of its own, with nothing on stdout")
-  val () = case_exit_zero(t, d)
+  val () = case_exit_zero(bats_binary, standin_directory)
   val () = ok("no run, no unexpired artifact and a pull request from another repository are exit 0 with empty values and each its own reason")
-  val () = case_near_miss(t, d)
+  val () = case_near_miss(bats_binary, standin_directory)
 in ok("the command word must match") end
 
 (* ============================================================
@@ -745,6 +791,33 @@ in
   else false
 end
 
+(* The text of the tool to stderr *)
+fn prerr_tool (t: !tool): void = let
+  fun loop {l:agz}{n:nat}{i:nat | i <= n} .<n - i>.
+    (a: !$A.arr(byte, l, n), n: int n, i: int i): void =
+    if i >= n then ()
+    else let
+      val () = prerr_char(int2char0(byte2int0($A.get<byte>(a, i))))
+    in loop(a, n, i + 1) end
+  val+ @tool_mk(a, n) = t
+  val () = loop(a, n, 0)
+  prval () = fold@(t)
+in () end
+
+(* ln -s <this program> <stand-in directory>/gh: the command under test asks `gh`, and this program answers as gh *)
+fn link_command (argv0: $B.builder_v, standin_directory: !tool): $B.builder_v = let
+  var command : $B.builder_v = $B.create()
+  val () = put(command, "ln\n-s\n")
+  val () = put_builder(command, argv0)
+  val () = put(command, "\n")
+  val () = put_tool_text(command, standin_directory)
+  val () = put(command, "/gh")
+in command end
+
+fn usage_exit (): void = let
+  val () = prerr! ("usage: merge_group_run_test <bats binary> <stand-in directory>, both absolute paths\n")
+in exit_void(2) end
+
 implement main0 () = let
   val buf = $A.alloc<byte>(4096)
   val k = (case+ $E.args_read(buf, 4096) of | ~$R.some(k) => k | ~$R.none() => 0): [k:nat | k <= 4096] int k
@@ -758,24 +831,46 @@ in
       | given_some(tool_mk(_, width)) => zero + 1 + width + 1
       | given_none() => k): [s:int] int s
     val second = word_at(buf, k, second_at)
-    val () = $A.free<byte>(buf)
+    val @(fz_args, bv_args) = $A.freeze<byte>(buf)
+    val argv0 = slice_of(bv_args, 0, zero)
+    val () = $A.drop<byte>(fz_args, bv_args)
+    val () = $A.free<byte>($A.thaw<byte>(fz_args))
   in
     case+ (first, second) of
-    | (~given_some(t), ~given_some(d)) => let
+    | (~given_some(bats_binary), ~given_some(standin_directory)) => let
+        val linked = run_in("", link_command(argv0, standin_directory), $P.inherit(), $P.inherit(), nil_env())
+        val () = (if linked = 0 then () else let
+            val () = prerr! ("cannot link the stand-in gh into ")
+            val () = prerr_tool(standin_directory)
+            val () = prerr! ("\n")
+          in exit_void(1) end)
         val _ = run_show(builder_of("rm\n-rf\nwork"))
-        val _ = run_show(builder_of("mkdir\nwork"))
+        val made = run_show(builder_of("mkdir\nwork"))
+        val () = (if made = 0 then () else let
+            val () = prerr! ("cannot make the work directory work\n")
+          in exit_void(1) end)
         val inside = chdir_to(builder_of("work"))
-        val () = (if inside then () else exit_void(1))
-        val () = run_all(t, d)
+        val () = (if inside then () else let
+            val () = prerr! ("cannot enter the work directory work\n")
+          in exit_void(1) end)
+        val () = run_all(bats_binary, standin_directory)
         val _ = chdir_to(builder_of(".."))
         val _ = run_show(builder_of("rm\n-rf\nwork"))
         val () = println! ("merge-group-run: ok")
-        val+ ~tool_mk(a, _) = t
+        val+ ~tool_mk(a, _) = bats_binary
         val () = $A.free<byte>(a)
-        val+ ~tool_mk(b, _) = d
+        val+ ~tool_mk(b, _) = standin_directory
       in $A.free<byte>(b) end
-    | (~given_none(), ~given_none()) => exit_void(2)
-    | (~given_none(), ~given_some(x)) => let val+ ~tool_mk(a, _) = x val () = $A.free<byte>(a) in exit_void(2) end
-    | (~given_some(x), ~given_none()) => let val+ ~tool_mk(a, _) = x val () = $A.free<byte>(a) in exit_void(2) end
+    | (~given_none(), ~given_none()) => let val () = $B.builder_free(argv0) in usage_exit() end
+    | (~given_none(), ~given_some(x)) => let
+        val+ ~tool_mk(a, _) = x
+        val () = $A.free<byte>(a)
+        val () = $B.builder_free(argv0)
+      in usage_exit() end
+    | (~given_some(x), ~given_none()) => let
+        val+ ~tool_mk(a, _) = x
+        val () = $A.free<byte>(a)
+        val () = $B.builder_free(argv0)
+      in usage_exit() end
   end
 end
