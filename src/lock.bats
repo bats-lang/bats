@@ -1358,20 +1358,6 @@ fn archive_path {lr,la:agz}
   val @(pa, plen) = $B.into_arr(p)
 in @(pa, plen) end
 
-(* Whether bats_modules/<name>/src/lib.bats exists *)
-fn is_fetched {la:agz} (a: !$A.arr(byte, la, 256), k: nlen): bool = let
-  var p : $B.builder_v = $B.create()
-  val () = bput_v(p, "bats_modules/")
-  val () = put_name(a, k, p)
-  val () = bput_v(p, "/src/lib.bats")
-  val () = put_char_v(p, 0)
-  val @(pa, pal) = $B.into_arr(p)
-  val @(fz, bv) = $A.freeze<byte>(pa)
-  val r = file_exists_m(bv, pal)
-  val () = $A.drop<byte>(fz, bv)
-  val () = $A.free<byte>($A.thaw<byte>(fz))
-in r end
-
 (* rm -rf the path in b; consumes b (Rust: remove_dir_all) *)
 fn remove_tree (b: $B.builder_v): void = let
   val (nul_x | exec) = $P.path_of_string_proved("rm")
@@ -2240,30 +2226,10 @@ fun add_pdeps {n,s,m,c:nat} .<n>.
    Missing dependencies (Rust: build::resolve_deps, lock::ensure_deps)
    ============================================================ *)
 
-(* xs reversed onto acc *)
-fun names_rev {n,m:nat} .<n>. (xs: names(n), acc: names(m)): names(n + m) =
-  case+ xs of
-  | ~names_nil() => acc
-  | ~names_cons(a, k, rest) => names_rev(rest, names_cons(a, k, acc))
-
 fn names_empty {n:nat} (xs: !names(n)): bool =
   case+ xs of
   | names_nil() => true
   | names_cons(_, _, _) => false
-
-(* The names of xs, in order, that are neither path dependencies (pn)
-   nor already in bats_modules *)
-fun names_missing {n,np:nat} .<n>. (xs: names(n), pn: !names(np)): [m:nat] names(m) =
-  case+ xs of
-  | ~names_nil() => names_nil()
-  | ~names_cons(a, k, rest) =>
-    if names_has(pn, a, k) then let
-      val () = $A.free<byte>(a)
-    in names_missing(rest, pn) end
-    else if is_fetched(a, k) then let
-      val () = $A.free<byte>(a)
-    in names_missing(rest, pn) end
-    else names_cons(a, k, names_missing(rest, pn))
 
 (* ", " when sep *)
 fn put_sep (sep: bool, out: !$B.builder_v >> $B.builder_v): void =
@@ -2281,50 +2247,6 @@ fun put_names_list {n:nat} .<n>.
       prval () = fold@(xs)
     in end
 
-(* Fetches the newest version of each package of xs that meets cs
-   (Rust: ensure_deps); false after reporting one not found *)
-fun fetch_missing {n,nc:nat}{lr:agz} .<n>.
-  (xs: names(n), cs: !cons(nc), repo: !$A.borrow(byte, lr, 4096), rl: int): bool =
-  case+ xs of
-  | ~names_nil() => true
-  | ~names_cons(a, k, rest) =>
-    (case+ find_latest(repo, rl, a, k, false, cs) of
-     | ~$R.none() => let
-         val () = not_found(repo, rl, a, k)
-         val () = $A.free<byte>(a)
-         val () = names_free(rest)
-       in false end
-     | ~$R.some(v) => let
-         val @(arc, alen) = archive_path(repo, rl, a, k, v)
-         val @(fz_c, bv_c) = $A.freeze<byte>(arc)
-         val fetched = fetch(bv_c, alen, a, k, v, $B.create())
-         val () = $A.drop<byte>(fz_c, bv_c)
-         val () = $A.free<byte>($A.thaw<byte>(fz_c))
-         val () = cand_free(v)
-         val () = $A.free<byte>(a)
-       in
-         if fetched then fetch_missing(rest, cs, repo, rl)
-         else let val () = names_free(rest) in false end
-       end)
-
-(* Fetches missing under the project's constraints, when cst says they
-   were read; otherwise reports err; consumes err *)
-fn fetch_with {nm,nc:nat}{lr:agz}
-  (cst: int, cs: cons(nc), err: $B.builder_v, missing: names(nm),
-   repo: !$A.borrow(byte, lr, 4096), rl: int): bool =
-  if cst < 0 then let
-    val () = cons_free(cs)
-    val () = names_free(missing)
-    var e : $B.builder_v = err
-    val () = put_char_v(e, 10)
-    val () = prerr_builder(e)
-  in false end
-  else let
-    val () = $B.builder_free(err)
-    val ok = fetch_missing(missing, cs, repo, rl)
-    val () = cons_free(cs)
-  in ok end
-
 (* Rust's "missing dependencies: <a, b>. Use --repository <dir> to fetch
    them."; consumes missing *)
 fn report_missing {nm:nat} (missing: names(nm)): void = let
@@ -2334,6 +2256,119 @@ fn report_missing {nm:nat} (missing: names(nm)): void = let
   val () = bput_v(m, ". Use --repository <dir> to fetch them.\n")
   val () = names_free(missing)
 in prerr_builder(m) end
+
+(* acc, with the package of the path lst[s, e) added when the path is
+   bats_modules/<name>/src/lib.bats: "bats_modules/" and "/src/lib.bats"
+   are 13 bytes each *)
+fn held_add {l:agz}{n:pos}{fm:nat | fm <= n}{m:nat}
+  (lst: !$A.borrow(byte, l, n), fm: int fm, s: pos_t, e: pos_t, acc: names(m)): [m2:nat] names(m2) = let
+  var lib_c = @[char][13]('/', 's', 'r', 'c', '/', 'l', 'i', 'b', '.', 'b', 'a', 't', 's')
+  val ns = s + 13
+  val ne = e - 13
+in
+  if ne <= ns then acc
+  else if ~lit_at(lst, ne, fm, lib_c, 13) then acc
+  else let
+    val a = $A.alloc<byte>(256)
+    val k = copy_name(lst, ns, ne, fm, a, 0)
+  in
+    if k <= 0 then let
+      val () = $A.free<byte>(a)
+    in acc end
+    else names_cons(a, k, acc)
+  end
+end
+
+fun held_names {l:agz}{n:pos}{fm:nat | fm <= n; fm <= VMAX}{off:nat | off <= fm}{m:nat} .<fm - off>.
+  (lst: !$A.borrow(byte, l, n), fm: int fm, off: int off, len: int, acc: names(m)): [m2:nat] names(m2) =
+  if off >= len then acc
+  else let
+    val e = nul_in(lst, off, fm)
+    val acc2 = held_add(lst, fm, off, e, acc)
+  in if e >= fm then acc2 else held_names(lst, fm, e + 1, len, acc2) end
+
+(* The packages bats_modules holds: each bats_modules/<name>/src/lib.bats *)
+fn held_packages (): [u:nat] names(u) = let
+  var d : $B.builder_v = $B.create()
+  val () = bput_v(d, "bats_modules")
+  val @(fa, flen) = sorted_bats_files_m(d)
+  val @(fz, bv) = $A.freeze<byte>(fa)
+  val xs = held_names(bv, flen, 0, flen, names_nil())
+  val () = $A.drop<byte>(fz, bv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in xs end
+
+(* missing, with each package of stack, and each one the held copies
+   #use in turn, that bats_modules does not hold, the last reached first.
+   held is the packages bats_modules holds not yet walked (held_packages):
+   each one walked is taken out of it, so the walk ends, as resolve_all's
+   does over the repository's. The path dependencies pn are left out
+   (keyword: unlocked closure, bats#728) *)
+fun unheld_walk {s,m,np,u,w:nat} .<u, s>.
+  (stack: names(s), all: names(m), pn: !names(np), held: names(u), missing: names(w))
+  : [w2:nat] names(w2) =
+  case+ stack of
+  | ~names_nil() => let
+      val () = names_free(all)
+      val () = names_free(held)
+    in missing end
+  | ~names_cons(a, k, rest) =>
+    if names_has(pn, a, k) then let
+      val () = $A.free<byte>(a)
+    in unheld_walk(rest, all, pn, held, missing) end
+    else (case+ names_take(held, a, k) of
+      | ~NMissed(held2) => unheld_walk(rest, all, pn, held2, names_cons(a, k, missing))
+      | ~NTaken(held2) => let
+          val ts = dep_uses(a, k)
+          val @(stack2, all2) = push_new(ts, rest, all)
+          val () = $A.free<byte>(a)
+        in unheld_walk(stack2, all2, pn, held2, missing) end)
+
+(* The packages to resolve first: the #use packages of src/ and of each
+   path dependency's src, the last one first, the path dependencies left
+   out, and cs with the constraints of their bats.toml (Rust:
+   resolve_all, before resolving) *)
+fn project_queue {n,nc:nat} (ds: !pdeps(n), cs: cons(nc))
+  : [s,m,c:nat] @(names(s), names(m), cons(c)) = let
+  var src : $B.builder_v = $B.create()
+  val () = bput_v(src, "src")
+  val pkgs = collect_uses(src)
+  val all = names_copy(pkgs)
+in add_pdeps(ds, pkgs, all, cs) end
+
+(* What bats lock resolves under the project's constraints cs, from the
+   repository repo[0, rplen): the packages of project_queue and theirs,
+   into lock lines on lock (resolve_all). bats build, check and test with
+   no bats.lock resolve the same (keyword: unlocked closure, bats#728) *)
+fn resolve_project {lr:agz}{nc:nat}
+  (cs: cons(nc), repo: !$A.borrow(byte, lr, 4096), rplen: int, dev: bool,
+   lock: !$B.builder_v >> $B.builder_v): @(int, int) = let
+  val ds = project_pdeps()
+  val @(stack, all, cs2) = project_queue(ds, cs)
+  val pn = pdeps_names(ds)
+  val () = pdeps_free(ds)
+  val r = resolve_all(stack, all, cs2, pn, repo_packages(repo, rplen), repo, rplen, dev, lock, 0)
+  val () = names_free(pn)
+in r end
+
+(* resolve_project under the project's constraints, when cst says they
+   were read, writing no lock; otherwise reports err; consumes err.
+   Whether every package was resolved *)
+fn resolve_unlocked {nc:nat}{lr:agz}
+  (cst: int, cs: cons(nc), err: $B.builder_v,
+   repo: !$A.borrow(byte, lr, 4096), rplen: int): bool =
+  if cst < 0 then let
+    val () = cons_free(cs)
+    var e : $B.builder_v = err
+    val () = put_char_v(e, 10)
+    val () = prerr_builder(e)
+  in false end
+  else let
+    val () = $B.builder_free(err)
+    var lock : $B.builder_v = $B.create()
+    val @(st, _) = resolve_project(cs, repo, rplen, false, lock)
+    val () = $B.builder_free(lock)
+  in st >= 0 end
 
 (* Prints err and fails when the kind is not known; consumes err *)
 fn report_config (known: bool, err: $B.builder_v): void =
@@ -4318,11 +4353,7 @@ fn locked_with {n,nc:nat}{lr:agz}
         val () = cons_free(cs)
       in false end
       else let
-        var src : $B.builder_v = $B.create()
-        val () = bput_v(src, "src")
-        val pkgs = collect_uses(src)
-        val all = names_copy(pkgs)
-        val @(stack, all2, cs2) = add_pdeps(ds, pkgs, all, cs)
+        val @(stack, all2, cs2) = project_queue(ds, cs)
         val pn = pdeps_names(ds)
         val avail = lock_names(bv_o, lock_len, 0, names_nil())
         val r = walk_locked(stack, all2, cs2, pn, avail, bv_o, lock_len, repo, rl, true)
@@ -4346,10 +4377,14 @@ fn locked_deps {n:nat}{lr:agz}
 in locked_with(cst, cs, err, ds, repo, rl) end
 
 (* Before build, check or test: with a bats.lock, bats_modules holds
-   exactly the versions it locks (locked_deps); without one, every #use
-   package of src/ that is not a path dependency must be in bats_modules,
-   and the missing ones are fetched from the repository repo[0, rplen),
-   or reported when there is none (Rust: build::resolve_deps). false
+   exactly the versions it locks (locked_deps); without one, every
+   package the project reaches, through the #use lines of src/, of the
+   path dependencies and of each held package, must be in bats_modules.
+   When one is not, the packages are resolved from the repository
+   repo[0, rplen) as bats lock resolves them, its own dependencies too,
+   and no lock is written; with no repository the missing ones are
+   reported (keyword: unlocked closure, bats#728; the Rust bats's
+   build::resolve_deps fetched only the #use packages of src/). false
    after an error. *)
 #pub fn resolve_deps {lr:agz} (repo: !$A.borrow(byte, lr, 4096), rplen: int): bool
 
@@ -4368,12 +4403,11 @@ in
     val () = (if ok then () else set_build_err())
   in ok end
   else let
-    var src : $B.builder_v = $B.create()
-    val () = bput_v(src, "src")
-    val pkgs = names_rev(collect_uses(src), names_nil())
+    val @(stack, all, cs) = project_queue(ds, cons_nil())
+    val () = cons_free(cs)
     val pn = pdeps_names(ds)
     val () = pdeps_free(ds)
-    val missing = names_missing(pkgs, pn)
+    val missing = unheld_walk(stack, all, pn, held_packages(), names_nil())
     val () = names_free(pn)
   in
     if names_empty(missing) then let
@@ -4384,10 +4418,11 @@ in
       val () = set_build_err()
     in false end
     else let
+      val () = names_free(missing)
       var err : $B.builder_v = $B.create()
       val () = bput_v(err, "error: ")
       val @(cst, cs) = project_cons(err)
-      val ok = fetch_with(cst, cs, err, missing, repo, rplen)
+      val ok = resolve_unlocked(cst, cs, err, repo, rplen)
       val () = (if ok then () else set_build_err())
     in ok end
   end
@@ -4407,17 +4442,8 @@ fn lock_with {lr:agz}{nc:nat}
   in set_build_err() end
   else let
     val () = $B.builder_free(err)
-    var src : $B.builder_v = $B.create()
-    val () = bput_v(src, "src")
-    val pkgs = collect_uses(src)
-    val all = names_copy(pkgs)
-    val ds = project_pdeps()
-    val @(stack, all2, cs2) = add_pdeps(ds, pkgs, all, cs)
-    val pn = pdeps_names(ds)
-    val () = pdeps_free(ds)
     var lock : $B.builder_v = $B.create()
-    val @(st, n) = resolve_all(stack, all2, cs2, pn, repo_packages(repo, rplen), repo, rplen, dev, lock, 0)
-    val () = names_free(pn)
+    val @(st, n) = resolve_project(cs, repo, rplen, dev, lock)
   in finish_lock(st, n, lock, dry) end
 
 (* bats lock --repository <repo[0, rplen)> [--dev] [--dry-run]: resolves
