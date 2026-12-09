@@ -365,10 +365,9 @@ jobs:
       - name: The cheap job passed
         run: test "${{ needs.affected.result }}" = success
 
-      # two commits deep: a pull request's head is the merge's second parent
+      # the default depth (1): on a pull request the head is not in the checkout,
+      # and the action fetches it (bats#702)
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 2
 
       - name: Read the pins
         id: pins

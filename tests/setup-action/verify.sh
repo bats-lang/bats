@@ -33,7 +33,12 @@ command -v wasm-ld > /dev/null || fail "lld (wasm-ld) is not installed"
 # the merge's second parent, not the merge the checkout is at
 [ "${BATS_COMMIT:-}" = "$expected" ] || fail "BATS_COMMIT is '${BATS_COMMIT:-}', not $expected"
 if [ "$(git rev-parse HEAD)" != "$expected" ]; then
-  [ "$(git rev-parse 'HEAD^2')" = "$expected" ] || fail "$expected is neither HEAD nor the merge's second parent"
+  # a checkout at depth 1 does not know the merge's parents: the action fetched the head (bats#702)
+  if git rev-parse -q --verify 'HEAD^2' > /dev/null; then
+    [ "$(git rev-parse 'HEAD^2')" = "$expected" ] || fail "$expected is neither HEAD nor the merge's second parent"
+  else
+    git cat-file -e "$expected^{commit}" || fail "$expected is not in the checkout"
+  fi
   echo "BATS_COMMIT is the head $expected, not the merge $(git rev-parse HEAD)"
 fi
 
