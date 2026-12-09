@@ -129,6 +129,16 @@ start; set_pins "$c2" "$r2"; echo more >> "$TMP/app/src/a.txt"
 prove; expect extra-file 1 "NOT OK: the diff: src/a.txt is not a pin file"
 start; echo new > "$TMP/app/bats.toml"
 prove; expect new-file 1 "NOT OK: the diff: bats.toml is not a pin file"
+# the relock's npm and Gradle moves (repository-prototype#826): their files, at the root or in a directory, are pin files; a file of another name is not
+start; set_pins "$c2" "$r2"; mkdir -p "$TMP/app/gradle/wrapper" "$TMP/app/web/gradle/wrapper"
+for f in package.json pnpm-lock.yaml gradlew gradlew.bat gradle/wrapper/gradle-wrapper.properties gradle/wrapper/gradle-wrapper.jar web/package.json web/gradle/wrapper/gradle-wrapper.properties; do echo moved > "$TMP/app/$f"; done
+prove; expect dependency-files 0 "OK: main...pr changes only pins"
+start; set_pins "$c2" "$r2"; mkdir -p "$TMP/app/gradle/wrapper"; echo moved > "$TMP/app/gradle/wrapper/other.properties"
+prove; expect gradle-other-file 1 "NOT OK: the diff: gradle/wrapper/other.properties is not a pin file"
+start; set_pins "$c2" "$r2"; echo moved > "$TMP/app/my-package.json"
+prove; expect package-json-suffix 1 "NOT OK: the diff: my-package.json is not a pin file"
+start; set_pins "$c2" "$r2"; mkdir -p "$TMP/app/sub"; echo moved > "$TMP/app/sub/gradlew.sh"
+prove; expect gradlew-other-name 1 "NOT OK: the diff: sub/gradlew.sh is not a pin file"
 # bootstrap/c (bats#703): the C a moved bats.lock regenerates is in the diff with it; without a lock move it is no pin file
 start; echo "$r2" > "$TMP/app/.github/repository-version"; set_lock "pkg 2.0 $sha20"; mkdir -p "$TMP/app/bootstrap/c/src"; echo regenerated > "$TMP/app/bootstrap/c/src/a_dats.c"; echo regenerated > "$TMP/app/bootstrap/c/Makefile"
 prove; expect bootstrap-with-lock 0 "ok   bootstrap/c: 2 files, the C regenerated from the moved bats.lock; checked by CI's step \"Verify bootstrap/c matches sources\", not here"
