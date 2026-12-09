@@ -1454,6 +1454,141 @@ static int _proc_read_ready(int output_fd, int error_fd, char *buf, int len,
    <step>", a line. Each kind has its own words and its own step. *)
 
 
+(* run-or-fail-keeping-output (process#133): the error of
+   run_or_fail_keeping_output: the command, how it ended, what it wrote to
+   stdout, and what it wrote to stderr. run_failure is unchanged (the overlap
+   rule) and this is the value beside it that holds the stdout too. *)
+
+
+
+(* run-or-fail-keeping-output: run_or_fail whose failure holds the stdout the
+   run wrote before it ended, whatever the end (an exit with a status, a
+   signal, a wait that failed, a reading that failed); a program that could not
+   start holds none. The same run as run_or_fail, which is this call with the
+   stdout dropped from a failure. Tested by the $UNITTEST.run block at the end
+   of this file, tests/dynamic/runorfailkeep (valgrind) and tests/static
+   accept/run-keeping-end-all, reject/run-keeping-output-not-freed. *)
+
+
+
+(* run-or-fail-keeping-output: the message of a failure, as run_failure_message's
+   with the stdout under its own heading before the stderr: "its standard
+   output:" and its lines, or a line that it wrote none. *)
+
+
+(* run-status (process#137): an exit of any status, status 0 included, with the
+   stdout and the stderr the run wrote: an answer, not a failure. *)
+
+
+
+(* run-status: run_or_fail with every exit an answer, as Python's subprocess.run
+   without check, Rust's Command::output and Go's ExitError are: the status
+   and what it wrote, for an exit of any status, and the failure only for a
+   run that did not exit (could not be started, ended by a signal, a wait or a
+   read that failed, a status that is neither), which run_failure_message says;
+   an exit is never a run_failure. The same run as run_or_fail and
+   run_or_fail_keeping_output, which are this call with an exit other than 0
+   made a failure. Calls spawn_inherit_env_unreaped and unreaped_wait and
+   leaves them and run_or_fail unchanged. Tested by the $UNITTEST.run block at
+   the end of this file, tests/dynamic/runstatus (valgrind) and tests/static
+   accept/run-exit-all, reject/run-exit-not-freed. *)
+
+
+
+(* run-status: frees a run_exit, its stdout and its stderr *)
+
+
+(* run-or-fail-directory (process#132): how a run in a directory did not
+   succeed. run_directory_not_entered: the child could not enter the directory,
+   chdir's errno (ENOENT for a missing one, ENOTDIR for a file); nothing ran.
+   run_directory_ended: the run started in it and ended as run_or_fail's does,
+   in the run_end of that kind. A type beside run_end, so run_end's constructors
+   are unchanged (the overlap rule). *)
+
+
+
+
+(* run-or-fail-directory: the error of run_or_fail_in_directory: the command
+   (as run_failure's), the directory, how it ended, and what it wrote to stderr. *)
+
+
+
+(* run-or-fail-directory: run_or_fail with the child started in directory (a
+   relative one is taken from this process's working directory; a relative
+   program path or PATH entry is then taken from it; this process's directory
+   is unchanged). The stdout of an exit with status 0, else the failure
+   (run_directory_failure_message says it). The strings' NULs are proved inside
+   (path_of_string_proved), so a caller passes the two strings and nothing
+   else. Calls spawn_in_directory_proved and child_wait_outcome and leaves them
+   and run_or_fail unchanged. Tested by the $UNITTEST.run block at the end of
+   this file, tests/dynamic/runorfaildir (valgrind) and tests/static
+   accept/run-directory-end-all, reject/run-directory-end-not-matched. *)
+
+
+
+
+(* run-or-fail-directory: the message of a failure, as run_failure_message's
+   with the directory named: "<command> failed in <directory>: <what>", then
+   the same stderr lines and "next step:" line. A directory that could not be
+   entered has its own words and its own step. *)
+
+
+(* run-or-fail-keeping-output: run_directory_failure with the stdout the run
+   wrote before it ended, beside it as run_failure_with_output is beside
+   run_failure: the command, the directory, how it ended, stdout and stderr. *)
+
+
+
+
+(* run-or-fail-keeping-output: run_or_fail_in_directory whose failure holds the
+   stdout, as run_or_fail_keeping_output's does; a directory that could not be
+   entered and a program that could not start hold none. *)
+
+
+
+
+(* run-or-fail-keeping-output: the message of such a failure, as
+   run_directory_failure_message's with the stdout under its own heading. *)
+
+
+(* run-directory-bytes (process#138): the directory as bytes, with its NUL
+   proved in their own cells (NUL_AT, made by path_of_string_proved or by
+   setting a zero in an array's cells) and a cborrow of those cells, as
+   spawn_in_directory_proved takes it; directory_size is the number of cells,
+   the one the proof and the borrow state. Beside the string forms, which are
+   unchanged (the overlap rule): a directory that is bytes of a program's
+   arguments, made at run time, is given as it is. The failure names the
+   directory by its bytes before the first zero. The NUL of another array than
+   the directory's is rejected (tests/static/reject/run-directory-nul-other-array). *)
+
+
+
+
+
+
+
+
+(* run-directory-bytes: run_or_fail_in_directory_proved whose failure holds the
+   stdout, as run_or_fail_in_directory_keeping_output's does *)
+
+
+
+
+
+
+
+
+(* run-directory-bytes: run_status in a directory given as bytes: an exit of
+   any status is the answer (run_exit), and only a run that did not exit, or
+   whose directory could not be entered, is the failure. *)
+
+
+
+
+
+
+
+
 (* run-or-fail: the bytes read from a child's stream at a time, and the most
    its stdout and stderr may hold together: the bytes read are an int, and the
    bound is _drain's termination metric *)
@@ -1551,43 +1686,86 @@ fn _outcome_free (outcome: child_outcome): void =
   | ~child_wait_failed(_) => ()
   | ~child_wait_unexpected(_) => ()
 
-(* run-or-fail: the answer of a run whose streams were read, from how the
-   reading ended and how the child ended: its stdout only for an exit of 0 *)
-fn _answer_of (command: $B.sized_rope, drained: _drained, outcome: child_outcome,
-  output: $B.sized_rope, errors: $B.sized_rope): $R.result($B.sized_rope, run_failure) =
+(* run-status: a run that exited, with any status, before it is told a success
+   or a failure: the command, the status, the stdout and the stderr *)
+datavtype _exited =
+  | _exited_mk of ($B.sized_rope, int, $B.sized_rope, $B.sized_rope)
+
+(* run-or-fail: how a run whose streams were read ended, from how the reading
+   ended and how the child ended: an exit of any status, or the failure of every
+   other end, with as much of its stdout as was read (process#133). The one
+   place that tells an exit from the rest, for run_status and run_or_fail. *)
+fn _ended_of (command: $B.sized_rope, drained: _drained, outcome: child_outcome,
+  output: $B.sized_rope, errors: $B.sized_rope): $R.result(_exited, run_failure_with_output) =
   case+ drained of
   | ~_drain_failed(errno) => let
       val () = _outcome_free(outcome)
-      val () = _rope_free(output)
-    in $R.err(run_failure_mk(command, run_output_failed(errno), errors)) end
+    in $R.err(run_failure_with_output_mk(command, run_output_failed(errno), output, errors)) end
   | ~_drain_too_long() => let
       val () = _outcome_free(outcome)
-      val () = _rope_free(output)
-    in $R.err(run_failure_mk(command, run_output_too_long(), errors)) end
+    in $R.err(run_failure_with_output_mk(command, run_output_too_long(), output, errors)) end
   | ~_drain_unexpected(kind) => let
       val () = _outcome_free(outcome)
-      val () = _rope_free(output)
-    in $R.err(run_failure_mk(command, run_output_unexpected(kind), errors)) end
+    in $R.err(run_failure_with_output_mk(command, run_output_unexpected(kind), output, errors)) end
   | ~_drained_all() => (case+ outcome of
-      | ~child_exited(status) =>
-        if status = 0 then let
-          val () = _rope_free(command)
-          val () = _rope_free(errors)
-        in $R.ok(output) end
-        else let
-          val () = _rope_free(output)
-        in $R.err(run_failure_mk(command, run_exited(status), errors)) end
-      | ~child_signaled(signal) => let
-          val () = _rope_free(output)
-        in $R.err(run_failure_mk(command, run_signaled(signal), errors)) end
-      | ~child_wait_failed(errno) => let
-          val () = _rope_free(output)
-        in $R.err(run_failure_mk(command, run_wait_failed(errno), errors)) end
-      | ~child_wait_unexpected(status) => let
-          val () = _rope_free(output)
-        in $R.err(run_failure_mk(command, run_wait_unexpected(status), errors)) end)
+      | ~child_exited(status) => $R.ok(_exited_mk(command, status, output, errors))
+      | ~child_signaled(signal) =>
+        $R.err(run_failure_with_output_mk(command, run_signaled(signal), output, errors))
+      | ~child_wait_failed(errno) =>
+        $R.err(run_failure_with_output_mk(command, run_wait_failed(errno), output, errors))
+      | ~child_wait_unexpected(status) =>
+        $R.err(run_failure_with_output_mk(command, run_wait_unexpected(status), output, errors)))
 
-implement run_or_fail {sn} (program, arguments) = let
+(* run-or-fail: the answer of a run that ended: its stdout for an exit of 0, and
+   kept in the failure of every other end, an exit with a status among them *)
+fn _answered (ended: $R.result(_exited, run_failure_with_output))
+  : $R.result($B.sized_rope, run_failure_with_output) =
+  case+ ended of
+  | ~$R.err(failure) => $R.err(failure)
+  | ~$R.ok(exited) => let
+      val+ ~_exited_mk(command, status, output, errors) = exited
+    in
+      if status = 0 then let
+        val () = _rope_free(command)
+        val () = _rope_free(errors)
+      in $R.ok(output) end
+      else $R.err(run_failure_with_output_mk(command, run_exited(status), output, errors))
+    end
+
+fn _answer_of (command: $B.sized_rope, drained: _drained, outcome: child_outcome,
+  output: $B.sized_rope, errors: $B.sized_rope): $R.result($B.sized_rope, run_failure_with_output) =
+  _answered(_ended_of(command, drained, outcome, output, errors))
+
+(* run-or-fail: a failure without the stdout it kept, the run_failure of
+   run_or_fail *)
+fn _failure_without_output (failure: run_failure_with_output): run_failure = let
+  val+ ~run_failure_with_output_mk(command, ending, output, errors) = failure
+  val () = _rope_free(output)
+in run_failure_mk(command, ending, errors) end
+
+fn _without_output (answer: $R.result($B.sized_rope, run_failure_with_output))
+  : $R.result($B.sized_rope, run_failure) =
+  case+ answer of
+  | ~$R.ok(output) => $R.ok(output)
+  | ~$R.err(failure) => $R.err(_failure_without_output(failure))
+
+(* run-or-fail: reads both pipes of a child to their ends and closes them *)
+fn _read_both (output_end: pipe_end(true), error_end: pipe_end(true))
+  : @($B.sized_rope, $B.sized_rope, _drained) = let
+  val output = $B.sized_rope_create()
+  val errors = $B.sized_rope_create()
+  val @(buffer, drained) = _drain($A.alloc<byte>(_READ_SIZE),
+    _pipe_raw(output_end), _pipe_raw(error_end), 2, 0, output, errors)
+  val () = $A.free<byte>(buffer)
+  (* closed before the wait, so a child still writing after a failed read ends *)
+  val () = pipe_end_close(output_end)
+  val () = pipe_end_close(error_end)
+in @(output, errors, drained) end
+
+(* run-or-fail: the run itself, for each call that answers it: spawned,
+   its streams read, waited for, and told an exit or not *)
+fn _run_ended {sn:nat | sn < $B.BUILDER_CAP}
+  (program: string sn, arguments: $L.listv(arg_entry)): $R.result(_exited, run_failure_with_output) = let
   val command = $B.sized_rope_create()
   val () = $B.sized_rope_bput(command, program)
   val arguments = _arguments_shown(command, arguments)
@@ -1602,20 +1780,40 @@ implement run_or_fail {sn} (program, arguments) = let
   val () = $A.barr_free($A.barr_thaw(frozen))
 in
   case+ spawned of
-  | ~$R.err(errno) => $R.err(run_failure_mk(command, run_not_started(errno), $B.sized_rope_create()))
+  | ~$R.err(errno) => $R.err(run_failure_with_output_mk(command, run_not_started(errno),
+      $B.sized_rope_create(), $B.sized_rope_create()))
   | ~$R.ok(started) => let
       val+ ~spawned_mk(child, input, output_end, error_end) = started
       val () = pipe_end_close(input)
-      val output = $B.sized_rope_create()
-      val errors = $B.sized_rope_create()
-      val @(buffer, drained) = _drain($A.alloc<byte>(_READ_SIZE),
-        _pipe_raw(output_end), _pipe_raw(error_end), 2, 0, output, errors)
-      val () = $A.free<byte>(buffer)
-      (* closed before the wait, so a child still writing after a failed read ends *)
-      val () = pipe_end_close(output_end)
-      val () = pipe_end_close(error_end)
-    in _answer_of(command, drained, unreaped_wait(child), output, errors) end
+      val @(output, errors, drained) = _read_both(output_end, error_end)
+    in _ended_of(command, drained, unreaped_wait(child), output, errors) end
 end
+
+implement run_or_fail_keeping_output {sn} (program, arguments) =
+  _answered(_run_ended(program, arguments))
+
+implement run_or_fail {sn} (program, arguments) =
+  _without_output(run_or_fail_keeping_output(program, arguments))
+
+(* run-status: the answer of a run that ended: the exit of any status, or the
+   failure of a run that did not exit, without the stdout (run_failure holds none) *)
+fn _status_answered (ended: $R.result(_exited, run_failure_with_output))
+  : $R.result(run_exit, run_failure) =
+  case+ ended of
+  | ~$R.err(failure) => $R.err(_failure_without_output(failure))
+  | ~$R.ok(exited) => let
+      val+ ~_exited_mk(command, status, output, errors) = exited
+      val () = _rope_free(command)
+    in $R.ok(run_exit_mk(status, output, errors)) end
+
+implement run_status {sn} (program, arguments) =
+  _status_answered(_run_ended(program, arguments))
+
+implement run_exit_free (e) = let
+  val+ ~run_exit_mk(_, output, errors) = e
+  val () = _rope_free(output)
+  val () = _rope_free(errors)
+in end
 
 (* run-or-fail: " errno <n> (<strerror>)" *)
 fn _put_errno (message: !$B.sized_rope, errno: int): void = let
@@ -1723,19 +1921,27 @@ fun _chunks_copy {k:nat} .<k>.
       val () = $A.free<byte>($A.thaw<byte>(frozen))
     in _chunks_copy(message, rest, now) end
 
-(* run-or-fail: the stderr, ending in a newline, under a line that names it;
-   or a line that it wrote none *)
-fn _put_errors (message: !$B.sized_rope, errors: $B.sized_rope): void = let
-  val chunks = $B.sized_rope_chunks(errors)
+(* run-or-fail: a stream, ending in a newline, under the line that names it;
+   or the line that it wrote none *)
+fn _put_stream {sh:nat | sh < $B.BUILDER_CAP}{sn:nat | sn < $B.BUILDER_CAP}
+  (message: !$B.sized_rope, stream: $B.sized_rope, heading: string sh, none: string sn): void = let
+  val chunks = $B.sized_rope_chunks(stream)
 in
   if _chunks_size(chunks) = 0 then let
     val () = $B.rope_sized_list_free(chunks)
-  in $B.sized_rope_bput(message, "it wrote nothing to standard error\n") end
+  in $B.sized_rope_bput(message, none) end
   else let
-    val () = $B.sized_rope_bput(message, "its standard error:\n")
+    val () = $B.sized_rope_bput(message, heading)
     val last = _chunks_copy(message, chunks, 10)
   in if last = 10 then () else $B.sized_rope_put(message, 10) end
 end
+
+fn _put_errors (message: !$B.sized_rope, errors: $B.sized_rope): void =
+  _put_stream(message, errors, "its standard error:\n", "it wrote nothing to standard error\n")
+
+(* run-or-fail-keeping-output: the stdout, as the stderr is *)
+fn _put_output (message: !$B.sized_rope, output: $B.sized_rope): void =
+  _put_stream(message, output, "its standard output:\n", "it wrote nothing to standard output\n")
 
 implement run_failure_message (f) = let
   val+ ~run_failure_mk(message, ending, errors) = f
@@ -1749,8 +1955,635 @@ implement run_failure_message (f) = let
   val () = _run_end_free(ending)
 in message end
 
+implement run_failure_with_output_message (f) = let
+  val+ ~run_failure_with_output_mk(message, ending, output, errors) = f
+  val () = $B.sized_rope_bput(message, " failed: ")
+  val () = _put_what(message, ending)
+  val () = $B.sized_rope_put(message, 10)
+  val () = _put_output(message, output)
+  val () = _put_errors(message, errors)
+  val () = $B.sized_rope_bput(message, "next step: ")
+  val () = _put_step(message, ending)
+  val () = $B.sized_rope_put(message, 10)
+  val () = _run_end_free(ending)
+in message end
+
+(* run-or-fail-directory: a rope of the string's bytes *)
+fn _rope_of_string {sn:nat | sn < $B.BUILDER_CAP} (text: string sn): $B.sized_rope = let
+  val r = $B.sized_rope_create()
+  val () = $B.sized_rope_bput(r, text)
+in r end
+
+(* run-directory-bytes: a run that exited, with any status, in a directory
+   named by its rope: the directory, the command, the status, stdout, stderr *)
+datavtype _exited_in_directory =
+  | _exited_in_directory_mk of ($B.sized_rope, $B.sized_rope, int, $B.sized_rope, $B.sized_rope)
+
+(* run-or-fail-directory: the end of a run that started in directory, as
+   run_or_fail's, with the directory said in its failure *)
+fn _directory_ended (directory: $B.sized_rope, ended: $R.result(_exited, run_failure_with_output))
+  : $R.result(_exited_in_directory, run_directory_failure_with_output) =
+  case+ ended of
+  | ~$R.ok(exited) => let
+      val+ ~_exited_mk(command, status, output, errors) = exited
+    in $R.ok(_exited_in_directory_mk(directory, command, status, output, errors)) end
+  | ~$R.err(failure) => let
+      val+ ~run_failure_with_output_mk(command, ending, output, errors) = failure
+    in $R.err(run_directory_failure_with_output_mk(command, directory, run_directory_ended(ending), output, errors)) end
+
+(* run-or-fail-directory: the answer of a run in a directory that ended: its
+   stdout for an exit of 0, and kept in the failure of every other end *)
+fn _directory_answered (ended: $R.result(_exited_in_directory, run_directory_failure_with_output))
+  : $R.result($B.sized_rope, run_directory_failure_with_output) =
+  case+ ended of
+  | ~$R.err(failure) => $R.err(failure)
+  | ~$R.ok(exited) => let
+      val+ ~_exited_in_directory_mk(directory, command, status, output, errors) = exited
+    in
+      if status = 0 then let
+        val () = _rope_free(directory)
+        val () = _rope_free(command)
+        val () = _rope_free(errors)
+      in $R.ok(output) end
+      else $R.err(run_directory_failure_with_output_mk(command, directory,
+        run_directory_ended(run_exited(status)), output, errors))
+    end
+
+(* run-or-fail-directory: a failure without the stdout it kept, the
+   run_directory_failure of run_or_fail_in_directory *)
+fn _directory_failure_without_output (failure: run_directory_failure_with_output): run_directory_failure = let
+  val+ ~run_directory_failure_with_output_mk(command, directory, ending, output, errors) = failure
+  val () = _rope_free(output)
+in run_directory_failure_mk(command, directory, ending, errors) end
+
+fn _directory_without_output (answer: $R.result($B.sized_rope, run_directory_failure_with_output))
+  : $R.result($B.sized_rope, run_directory_failure) =
+  case+ answer of
+  | ~$R.ok(output) => $R.ok(output)
+  | ~$R.err(failure) => $R.err(_directory_failure_without_output(failure))
+
+(* run-directory-bytes: the answer of a run in a directory that ended: the exit
+   of any status, or the failure, without the stdout *)
+fn _directory_status_answered (ended: $R.result(_exited_in_directory, run_directory_failure_with_output))
+  : $R.result(run_exit, run_directory_failure) =
+  case+ ended of
+  | ~$R.err(failure) => $R.err(_directory_failure_without_output(failure))
+  | ~$R.ok(exited) => let
+      val+ ~_exited_in_directory_mk(directory, command, status, output, errors) = exited
+      val () = _rope_free(directory)
+      val () = _rope_free(command)
+    in $R.ok(run_exit_mk(status, output, errors)) end
+
+(* run-directory-bytes: the directory's bytes before the first zero, as the C
+   reads them; each byte is read at an index the size bounds *)
+fun _directory_shown {ld:agz}{nd:nat}{ds:$A.cells}{i:nat | i <= nd} .<nd - i>.
+  (directory: !$A.cborrow(ld, nd, ds), size: int nd, at: int i, shown: !$B.sized_rope): void =
+  if at >= size then ()
+  else let
+    val (_ | value) = $A.cborrow_get(directory, at)
+  in
+    if value = 0 then ()
+    else let
+      val () = $B.sized_rope_put(shown, value)
+    in _directory_shown(directory, size, at + 1, shown) end
+  end
+
+(* run-or-fail-directory: the run itself in a directory, for each call that
+   answers it, as _run_ended is for the calls that name none: shown is the
+   directory as the failure says it *)
+fn _run_ended_in_directory {sn:nat | sn < $B.BUILDER_CAP}
+  {ld:agz}{nd:pos}{ds:$A.cells}{kd:nat | kd < nd}
+  (directory_nul: NUL_AT(ds, nd, kd) |
+   program: string sn, shown: $B.sized_rope, directory: !$A.cborrow(ld, nd, ds),
+   arguments: $L.listv(arg_entry))
+  : $R.result(_exited_in_directory, run_directory_failure_with_output) = let
+  val command = $B.sized_rope_create()
+  val () = $B.sized_rope_bput(command, program)
+  val arguments = _arguments_shown(command, arguments)
+  var name = $B.create()
+  val () = $B.bput(name, program)
+  val @(name_array, name_used) = $B.into_arr(name)
+  val (nul | path) = path_of_string_proved(program)
+  val @(frozen, view) = $A.barr_freeze(path)
+  val spawned = spawn_in_directory_proved(nul, directory_nul | view, directory,
+    $L.list_vt_cons(@(name_array, name_used), arguments), $L.list_vt_nil(),
+    dev_null(), pipe_new(), pipe_new())
+  val () = $A.cborrow_drop(frozen, view)
+  val () = $A.barr_free($A.barr_thaw(frozen))
+in
+  case+ spawned of
+  | ~spawn_failed(errno) =>
+    $R.err(run_directory_failure_with_output_mk(command, shown,
+      run_directory_ended(run_not_started(errno)), $B.sized_rope_create(), $B.sized_rope_create()))
+  | ~spawn_directory_failed(errno) =>
+    $R.err(run_directory_failure_with_output_mk(command, shown,
+      run_directory_not_entered(errno), $B.sized_rope_create(), $B.sized_rope_create()))
+  | ~spawn_started(started) => let
+      val+ ~spawn_pipes_mk(child, input, output_end, error_end) = started
+      val () = pipe_end_close(input)
+      val @(output, errors, drained) = _read_both(output_end, error_end)
+    in _directory_ended(shown, _ended_of(command, drained, child_wait_outcome(child), output, errors)) end
+end
+
+(* run-directory-bytes: the directory a string names, as a path with its NUL
+   proved, run through _run_ended_in_directory *)
+fn _run_ended_in_directory_of_string {sn:nat | sn < $B.BUILDER_CAP}{sd:nat | sd < $B.BUILDER_CAP}
+  (program: string sn, directory: string sd, arguments: $L.listv(arg_entry))
+  : $R.result(_exited_in_directory, run_directory_failure_with_output) = let
+  val (directory_nul | directory_path) = path_of_string_proved(directory)
+  val @(directory_frozen, directory_view) = $A.barr_freeze(directory_path)
+  val ended = _run_ended_in_directory(directory_nul | program, _rope_of_string(directory), directory_view, arguments)
+  val () = $A.cborrow_drop(directory_frozen, directory_view)
+  val () = $A.barr_free($A.barr_thaw(directory_frozen))
+in ended end
+
+(* run-directory-bytes: the same for a directory given as bytes *)
+fn _run_ended_in_directory_of_bytes {sn:nat | sn < $B.BUILDER_CAP}
+  {ld:agz}{nd:pos}{ds:$A.cells}{kd:nat | kd < nd}
+  (directory_nul: NUL_AT(ds, nd, kd) |
+   program: string sn, directory: !$A.cborrow(ld, nd, ds), directory_size: int nd,
+   arguments: $L.listv(arg_entry))
+  : $R.result(_exited_in_directory, run_directory_failure_with_output) = let
+  val shown = $B.sized_rope_create()
+  val () = _directory_shown(directory, directory_size, 0, shown)
+in _run_ended_in_directory(directory_nul | program, shown, directory, arguments) end
+
+implement run_or_fail_in_directory_keeping_output {sn}{sd} (program, directory, arguments) =
+  _directory_answered(_run_ended_in_directory_of_string(program, directory, arguments))
+
+implement run_or_fail_in_directory_keeping_output_proved {sn}{ld}{nd}{ds}{kd}
+  (directory_nul | program, directory, directory_size, arguments) =
+  _directory_answered(_run_ended_in_directory_of_bytes(directory_nul | program, directory, directory_size, arguments))
+
+implement run_or_fail_in_directory_proved {sn}{ld}{nd}{ds}{kd}
+  (directory_nul | program, directory, directory_size, arguments) =
+  _directory_without_output(run_or_fail_in_directory_keeping_output_proved(directory_nul |
+    program, directory, directory_size, arguments))
+
+implement run_status_in_directory_proved {sn}{ld}{nd}{ds}{kd}
+  (directory_nul | program, directory, directory_size, arguments) =
+  _directory_status_answered(_run_ended_in_directory_of_bytes(directory_nul | program, directory, directory_size, arguments))
+
+implement run_or_fail_in_directory {sn}{sd} (program, directory, arguments) =
+  _directory_without_output(run_or_fail_in_directory_keeping_output(program, directory, arguments))
+
+(* run-or-fail-directory: what failed, for each kind; a run that started says
+   it as run_or_fail does *)
+fn _put_directory_what (message: !$B.sized_rope, ending: !run_directory_end): void =
+  case+ ending of
+  | run_directory_not_entered(errno) => let
+      val () = $B.sized_rope_bput(message, "the directory could not be entered,")
+    in _put_errno(message, errno) end
+  | run_directory_ended(inner) => _put_what(message, inner)
+
+fn _put_directory_step (message: !$B.sized_rope, ending: !run_directory_end): void =
+  case+ ending of
+  | run_directory_not_entered(_) =>
+    $B.sized_rope_bput(message, "check that the directory exists, is a directory and may be entered")
+  | run_directory_ended(inner) => _put_step(message, inner)
+
+fn _directory_end_free (ending: run_directory_end): void =
+  case+ ending of
+  | ~run_directory_not_entered(_) => ()
+  | ~run_directory_ended(inner) => _run_end_free(inner)
+
+implement run_directory_failure_with_output_message (f) = let
+  val+ ~run_directory_failure_with_output_mk(message, directory, ending, output, errors) = f
+  val () = $B.sized_rope_bput(message, " failed in ")
+  val _ = _chunks_copy(message, $B.sized_rope_chunks(directory), 10)
+  val () = $B.sized_rope_bput(message, ": ")
+  val () = _put_directory_what(message, ending)
+  val () = $B.sized_rope_put(message, 10)
+  val () = _put_output(message, output)
+  val () = _put_errors(message, errors)
+  val () = $B.sized_rope_bput(message, "next step: ")
+  val () = _put_directory_step(message, ending)
+  val () = $B.sized_rope_put(message, 10)
+  val () = _directory_end_free(ending)
+in message end
+
+implement run_directory_failure_message (f) = let
+  val+ ~run_directory_failure_mk(message, directory, ending, errors) = f
+  val () = $B.sized_rope_bput(message, " failed in ")
+  val _ = _chunks_copy(message, $B.sized_rope_chunks(directory), 10)
+  val () = $B.sized_rope_bput(message, ": ")
+  val () = _put_directory_what(message, ending)
+  val () = $B.sized_rope_put(message, 10)
+  val () = _put_errors(message, errors)
+  val () = $B.sized_rope_bput(message, "next step: ")
+  val () = _put_directory_step(message, ending)
+  val () = $B.sized_rope_put(message, 10)
+  val () = _directory_end_free(ending)
+in message end
+
 (* run-or-fail: the tests of every outcome; each failure's message is
    compared whole (bats test) *)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

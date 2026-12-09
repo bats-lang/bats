@@ -350,7 +350,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Every job passed
-        uses: bats-lang/repository-prototype/.github/actions/check-aggregate@67627cf51189f3032dff49d1431892733e523f23 # repository-prototype main 67627cf
+        uses: bats-lang/repository-prototype/.github/actions/check-aggregate@5d2a5e52b0e01476ecfb8041a8c4ca6c01a1fcb4 # repository-prototype main 5d2a5e5
         with:
           jobs: affected plan build fixtures
           results: ${{ toJSON(needs) }}
