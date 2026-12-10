@@ -389,7 +389,7 @@ in $A.free<byte>(na) end
    BATS_CACHE_DIR empty, BATS_SLOTS and BATS_LOCK_DIR unset; env is NAME=VALUE lines, then the bats words *)
 fn bats_cmd {se,sw:nat} (t: !tool, env: string se, words: string sw): $B.builder_v = let
   var c : $B.builder_v = $B.create()
-  val () = put(c, "env\nBATS_CACHE_DIR=\n-u\nBATS_SLOTS\n-u\nBATS_LOCK_DIR\nPATH=../../dist/debug:")
+  val () = put(c, "env\n-u\nBATS_SLOTS\n-u\nBATS_LOCK_DIR\nBATS_CACHE_DIR=\nPATH=../../dist/debug:")
   val () = put_env(c, "PATH")
   val () = put(c, "\nSTANDIN_DIR=../../dist/debug\n")
   val () = put(c, env)
