@@ -1485,6 +1485,28 @@ in
   | ~NameHere(root) => let val whole2 = project_add_package(whole, root) in @(true, whole2) end
 end
 
+(* dependency tests: a dependency's module is emitted in a test build as in the build of its target, its
+   $UNITTEST blocks blanked, so a fact of it is live in a test build where it is live in that target's build *)
+fn dependency_live (live: variants_live): variants_live =
+  @{native= live.native, native_test= live.native, wasm= live.wasm, wasm_test= live.wasm}
+
+fn dependency_fact (fact: file_fact): file_fact =
+  case+ fact of
+  | ~DeclaresName(live, name) => DeclaresName(dependency_live(live), name)
+  | ~DeclaresTemplate(live, name) => DeclaresTemplate(dependency_live(live), name)
+  | ~DeclaresType(live, name) => DeclaresType(dependency_live(live), name)
+  | ~ImplementsName(live, q, name, inst) => ImplementsName(dependency_live(live), q, name, inst)
+  | ~UsesPackage(live, root, alias) => UsesPackage(dependency_live(live), root, alias)
+  | ~AliasesFile(live, alias, path) => AliasesFile(dependency_live(live), alias, path)
+  | ~StaloadsFile(live, path) => StaloadsFile(dependency_live(live), path)
+  | ~OversizedName(live) => OversizedName(dependency_live(live))
+
+(* dependency tests: the facts of a dependency's file, each live in the builds its emission keeps it in *)
+fun dependency_facts {k:nat} .<k>. (facts: file_facts(k)): file_facts(k) =
+  case+ facts of
+  | ~file_facts_nil() => file_facts_nil()
+  | ~file_facts_cons(fact, rest) => file_facts_cons(dependency_fact(fact), dependency_facts(rest))
+
 implement project_add_dependency_file (whole, owner, file_offset, path, facts) = let
   val idx = marker_in(path)
   val m = path_length(path)
@@ -1493,7 +1515,7 @@ implement project_add_dependency_file (whole, owner, file_offset, path, facts) =
 in
   case+ rel of
   | ~NameAbsent() => let val () = file_facts_free(facts) in whole end
-  | ~NameHere(r) => project_add_file(whole, owner, DependencyListing(), file_offset, r, facts)
+  | ~NameHere(r) => project_add_file(whole, owner, DependencyListing(), file_offset, r, dependency_facts(facts))
 end
 
 fun has_oversized {k:nat} .<k>. (facts: !file_facts(k)): bool =
@@ -1959,3 +1981,70 @@ implement foreign_hits_of {np} (whole, deny) = let
   val () = queries_free(qs)
   prval () = fold@(whole)
 in hits end
+
+$UNITTEST.run(native) begin
+
+(* dependency tests: whether a fact is live in a test build, native or wasm *)
+fn live_in_tests (live: variants_live): bool = live.native_test || live.wasm_test
+
+(* dependency tests: whether an implement fact among the facts is live in a test build; the facts are freed *)
+fun implement_live_in_tests {k:nat} .<k>. (facts: file_facts(k)): bool =
+  case+ facts of
+  | ~file_facts_nil() => false
+  | ~file_facts_cons(fact, rest) => let
+      val here = (case+ fact of
+        | ImplementsName(live, _, _, _) => live_in_tests(live)
+        | DeclaresName(_, _) => false
+        | DeclaresTemplate(_, _) => false
+        | DeclaresType(_, _) => false
+        | UsesPackage(_, _, _) => false
+        | AliasesFile(_, _, _) => false
+        | StaloadsFile(_, _) => false
+        | OversizedName(_) => false): bool
+      val () = file_facts_free(file_facts_cons(fact, file_facts_nil()))
+      val later = implement_live_in_tests(rest)
+    in here || later end
+
+(* dependency tests: the facts of a module whose one implement is in its $UNITTEST block, as listing's: a
+   dependency's are added to a project as bats_modules/utdep/src/lib.bats and read back *)
+fn block_facts_as (listing: listing): [k:nat] file_facts(k) = let
+  val source = $A.alloc<byte>(75)
+  val () = $A.write_text(source, 0, $A.text_lit("#pub fun one (): int\n\n$UNITTEST.run(native) begin\nimplement one () = 1\nend\n"), 75)
+  val @(frozen, borrowed) = $A.freeze<byte>(source)
+  val facts = facts_of_source(borrowed, 75, 75)
+  val () = $A.drop<byte>(frozen, borrowed)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+in
+  case+ listing of
+  | OwnListing() => facts
+  | DependencyListing() => let
+      val path = $A.alloc<byte>(31)
+      val () = $A.write_text(path, 0, $A.text_lit("bats_modules/utdep/src/lib.bats"), 31)
+      val @(frozen_path, borrowed_path) = $A.freeze<byte>(path)
+      val named = name_of_range(borrowed_path, 31, 0, 31, false)
+      val () = $A.drop<byte>(frozen_path, borrowed_path)
+      val () = $A.free<byte>($A.thaw<byte>(frozen_path))
+    in
+      case+ named of
+      | ~NameAbsent() => facts
+      | ~NameHere(name) => let
+          val whole = project_add_dependency_file(project_new(), 0, 0, name, facts)
+          val+ ~Project(roots, files) = whole
+          val () = roots_free(roots)
+        in
+          case+ files of
+          | ~project_files_nil() => file_facts_nil()
+          | ~project_files_cons(~ProjectFile(_, _, _, kept, read_back), rest) => let
+              val () = name_bytes_free(kept)
+              val () = files_free(rest)
+            in read_back end
+        end
+    end
+end
+
+fn test_dependency_test_block_implement_is_live_in_no_test_build (): bool =
+  ~implement_live_in_tests(block_facts_as(DependencyListing()))
+
+fn test_own_test_block_implement_is_live_in_test_builds (): bool =
+  implement_live_in_tests(block_facts_as(OwnListing()))
+end

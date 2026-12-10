@@ -14,7 +14,8 @@ BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 REPO=$2
 . "$(dirname "$0")/../keep-on-fail.sh"
 fail() { echo "FAIL: $1"; exit 1; }
-unset BATS_REPOSITORY BATS_SLOTS BATS_LOCK_DIR BATS_SLOT_HELD BATS_CACHE_DIR BATS_COMMIT
+unset BATS_REPOSITORY BATS_SLOTS BATS_LOCK_DIR BATS_SLOT_HELD BATS_COMMIT
+export BATS_CACHE_DIR=
 
 # project <name> <seed line, or empty> <source line>: a binary project in $TMP/<name>
 project() {
