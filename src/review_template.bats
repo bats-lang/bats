@@ -1,4 +1,25 @@
-(* review_template -- a review in the gate's form (keyword: review-template) *)
+(* review_template -- a review in the gate's form (bats#428, keyword: review-template).
+   Reviews were posted again only for their form (pwa#140, capacitor-plugins#11, bridge#175,
+   repository-prototype#346, pwa#111): the gate of bridge, pwa and capacitor-plugins
+   (review-gate.yml, its why_not) leaves a review pending for a header, a Verdict or Reviewed
+   line, a fence or a tag that is not exactly its form.
+   `bats review-template <owner/repo> <pr>` asks one `gh api repos/<owner/repo>/pulls/<pr>
+   --jq .head.sha` (bats has no HTTP client; gh is the third-party tool used as it is) and prints
+   the header, a Reviewer and a Kind line, `Reviewed: <the head>`, a findings line and
+   `Verdict: approved`, in ASCII; an answer that is not 40 lower-case hex digits and a newline
+   exits 2 with nothing on stdout.
+   `bats review-template --check <file>` exits 1 and prints `refused: <the rule>` for each rule of
+   bridge's CLAUDE.md "The review comment" the file breaks, else `ok: ...`; a file it cannot read
+   exits 2. The rules are counted the gate's way: a line is a Verdict (Reviewed) line when the
+   word follows nothing but non-word bytes or is followed by blanks and a colon, any case (its
+   re.match(r"\W*verdict") and re.search(r"verdict\s*:")). Two are stricter than the gate, so a
+   review --check passes is one the gate passes: any angle bracket (the gate refuses one before a
+   letter or a slash, and an HTML comment), and a CR (the gate drops it, so its lines are not the
+   lines written). --check does not know the head: that the Reviewed line names the current one
+   is what the template gives. Limit: the gate also reads GitHub's rendering (body_text), which
+   --check does not have; with no angle bracket, fence or link definition the rendering of the
+   Verdict and Reviewed lines is the lines as written.
+   Tested by tests/review-template/check.sh, with a stand-in gh on PATH. *)
 
 #include "share/atspre_staload.hats"
 
