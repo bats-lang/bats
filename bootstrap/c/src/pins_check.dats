@@ -761,6 +761,30 @@ fun workflow_lines {lc,lb:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{p:nat | p 
     end
   end
 
+(* How many changed lines of the hunks bv[p, m) start with sign (43 added, 45 removed) and are `tools-ref: <40 hex>` and nothing else *)
+fun count_tools_ref {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m} .<m - p>.
+  (bv: !$A.borrow(byte, l, n), p: int p, m: int m, sign: int): int =
+  if p >= m then 0
+  else let
+    val e = line_end(bv, p, m)
+    val here = (if peek(bv, p, m) <> sign then 0
+      else if e < p + 1 then 0
+      else if tools_ref_pin(bv, p + 1, e) >= 0 then 1
+      else 0): int
+  in here + count_tools_ref(bv, next_line(bv, p, m), m, sign) end
+
+(* The changed lines of one workflow file: its tools-ref lines added are as many as the ones removed (the copy of a pin moves, it is neither dropped nor
+   repeated: the count text-lint.yml's rule makes with exactly one), then each changed line (keyword: pins-check tools-ref) *)
+fn workflow_changes {lc,lb:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{sn:nat | sn < $B.BUILDER_CAP}
+  (cmd: !$A.borrow(byte, lc, 4096), path: string sn, strict: bool, tpl: bool, bv: !$A.borrow(byte, lb, n), hunks: int h, m: int m): int = let
+  val added = count_tools_ref(bv, hunks, m, 43)
+  val removed = count_tools_ref(bv, hunks, m, 45)
+  val () = (if tpl || added = removed then ()
+    else let
+      val () = not_ok_head(path)
+    in println! ("a tools-ref line is added or removed without its pair: ", added, " added, ", removed, " removed") end)
+in workflow_lines(cmd, path, strict, tpl, bv, hunks, hunks, m, 0, ~1) end
+
 fn workflow_file {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc, 4096), path: string sn, strict: bool): int = let
   val buf = $A.alloc<byte>(65536)
   val @(status, kept, longer) = diff_of(cmd, path, buf)
@@ -775,7 +799,7 @@ fn workflow_file {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc
     in 0 end
     else let
       val hunks = body_start(bv, 0, kept)
-    in workflow_lines(cmd, path, strict, equal = 0, bv, hunks, hunks, kept, 0, ~1) end): int
+    in workflow_changes(cmd, path, strict, equal = 0, bv, hunks, kept) end): int
   val () = (if !g_failures > before then audit_note(cmd, path, equal) else ())
   val () = (if !g_failures = before && get_exit_code() = 0 then println! ("ok   ", path) else ())
   val () = $A.drop<byte>(fz, bv)
@@ -1174,7 +1198,7 @@ in
       val hunks = body_start(bv, after, seg_end)
       val equal = (if skipped || kind <> 0 then 1 else template_equal_span(cmd, bv, na, nt, m)): int
       val resolved = (if skipped then 0
-        else if kind = 0 then workflow_lines(cmd, ".github/workflows/*.yml", true, equal = 0, bv, hunks, hunks, seg_end, 0, ~1)
+        else if kind = 0 then workflow_changes(cmd, ".github/workflows/*.yml", true, equal = 0, bv, hunks, seg_end)
         else let
           val pins_txt = span_is(bv, na, nt, "tools/android-sdk-pins/pins.txt")
           val balanced = (count_prefix(bv, hunks, seg_end, 43, 0) = count_prefix(bv, hunks, seg_end, 45, 0)): bool
