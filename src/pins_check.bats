@@ -632,8 +632,8 @@ end
 
 (* Each changed line of the hunks bv[p, m), a comment line (the first byte that is no space is #) being no code: the sum of the answers of pin_commit for the new lines of the compiler's or the package repository's
    workflows, in the form 1 when the required commit was looked for *)
-fun workflow_lines {lc,lb:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{p:nat | p <= m}{sn:nat | sn < $B.BUILDER_CAP} .<m - p>.
-  (cmd: !$A.borrow(byte, lc, 4096), path: string sn, strict: bool, tpl: bool, bv: !$A.borrow(byte, lb, n), hunk_at: int h, p: int p, m: int m, resolved: int, use_pin: int): int =
+fun workflow_lines {lc,lb:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{p:nat | p <= m}{sn:nat | sn < $B.BUILDER_CAP}{u:int} .<m - p>.
+  (cmd: !$A.borrow(byte, lc, 4096), path: string sn, strict: bool, tpl: bool, bv: !$A.borrow(byte, lb, n), hunk_at: int h, p: int p, m: int m, resolved: int, use_pin: int u): int =
   if p >= m then resolved
   else let
     val e = line_end(bv, p, m)
@@ -683,7 +683,7 @@ fun workflow_lines {lc,lb:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{p:nat | p 
         else let
           val here = (if which >= 0 then pin_commit(cmd, path, which, bv, t, m) else 0): int
           val counted = (if here = 2 then 1 else 0): int
-          val use_pin_here = (if uses_pin_line(bv, p + 1, e, t) then t else use_pin): int
+          val use_pin_here = (if uses_pin_line(bv, p + 1, e, t) then t else use_pin): [r:int] int r
         in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved + counted, use_pin_here) end
       end
     end
