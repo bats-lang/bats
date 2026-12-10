@@ -561,24 +561,25 @@ fn template_equal_span {lc,lb:agz}{n:pos}{m:nat | m <= n}{a:nat}
   val () = copy_to_builder_v(bv, a, e, m, b)
 in template_equal_builder(cmd, b) end
 
-(* Whether the templates of the checkout --repository names (tools/pin-audit/templates, the working tree the audit reads) are those of the commit
-   the head's .github/repository-version names; true when that cannot be told (no such file at the head, or the commit is not in the checkout:
-   the pin check says so on its own). The relock writes a workflow file from the template of the commit it pins, so an audit of another
+(* Whether the templates of the checkout --repository names (tools/pin-audit/templates, the working tree the audit reads) are shown to be those of the
+   commit the head's .github/repository-version names: true only when `git diff --quiet <commit> -- tools/pin-audit/templates` there says they are
+   the same; false when they differ and when that could not be had (no such file at the head, the commit is not in the checkout), since the audit's
+   templates are then not shown to be the pin's. The relock writes a workflow file from the template of the commit it pins, so an audit of another
    commit judges another text (bats#743) *)
 fn checkout_has_pin_templates {lc:agz}(cmd: !$A.borrow(byte, lc, 4096)): bool = let
   val pin = $A.alloc<byte>(4096)
   val @(shown, kept) = tool_output("git", word("show", $L.list_vt_cons(head_file_arg(cmd, ".github/repository-version"), $L.list_vt_nil())), pin)
   val @(pin_fz, pin_bv) = $A.freeze<byte>(pin)
-  val verdict = (if shown <> 0 then true
-    else if kept < 40 then true
-    else if kept > 4096 then true
-    else if ~hex_run(pin_bv, 0, 4096, 0, 40) then true
+  val verdict = (if shown <> 0 then false
+    else if kept < 40 then false
+    else if kept > 4096 then false
+    else if ~hex_run(pin_bv, 0, 4096, 0, 40) then false
     else let
       val diff = $A.alloc<byte>(4096)
       val @(same, _) = tool_output("git", $L.list_vt_cons(literal_arg("-C"), $L.list_vt_cons(repository_text_arg(cmd, ""),
         word("diff", word("--quiet", $L.list_vt_cons(commit_arg(pin_bv, 0, 4096, ""), word("--", word("tools/pin-audit/templates", $L.list_vt_nil()))))))), diff)
       val () = $A.free<byte>(diff)
-    in (if same = 1 then false else true) end): bool
+    in (if same = 0 then true else false) end): bool
   val () = $A.drop<byte>(pin_fz, pin_bv)
   val () = $A.free<byte>($A.thaw<byte>(pin_fz))
 in verdict end
@@ -595,7 +596,7 @@ fn audit_trouble {lc:agz}(cmd: !$A.borrow(byte, lc, 4096), equal: int): int =
 fn audit_reason (trouble: int): void = let
   val () = (if trouble = 3
     then print! ("the audit is not built in the package repository (tools/pin-audit/dist/debug/pin_audit), so a file equal to a template is not recognised")
-    else print! ("the templates of the package repository checkout (tools/pin-audit/templates) are not those of the commit of .github/repository-version, so a file the relock wrote from that commit's template is not recognised: check out that commit there and build tools/pin-audit"))
+    else print! ("the templates of the package repository checkout (tools/pin-audit/templates) are not those of the commit of .github/repository-version (or that could not be told), so a file the relock wrote from that commit's template is not recognised: check out that commit there and build tools/pin-audit"))
 in print_newline() end
 
 (* Said when a file the line rule refused might be a template, and the audit that would say so is not built or is of another commit *)
