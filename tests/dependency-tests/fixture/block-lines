@@ -1,0 +1,5 @@
+staload F = "file/src/lib.sats"
+fn test_current_directory_exists (): bool = let
+  val found = $F.file_exists(borrowed, 2)
+in found end
+__bats_test
