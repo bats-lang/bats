@@ -20,7 +20,7 @@ staload "str/src/lib.dats"
    --remap-path-prefix make them: the same sources give the same C at
    any path.
 
-   With BATS_CACHE_DIR set, that C is kept there under a key made of
+   That C is kept in BATS_CACHE_DIR (by default the user's cache directory, below) under a key made of
    what patsopt reads: the digest of the running bats's own inputs (the
    stamp's `bats` line), the toolchain (patsopt and the files of its
    prelude and libraries, by content), patsopt's arguments, and the
@@ -352,7 +352,11 @@ in placed end
    The key: what patsopt reads, by content
    ============================================================ *)
 
-(* BATS_CACHE_DIR appended to dir; false when it is not set or empty *)
+(* The cache's directory appended to dir: BATS_CACHE_DIR, else
+   $XDG_CACHE_HOME/bats/patsopt, else $HOME/.cache/bats/patsopt (the shape of
+   BATS_MEMO_DIR's default, fixtures.bats); false when BATS_CACHE_DIR is set
+   to nothing (no cache: unset now means the default) or when none can be
+   named *)
 fn cache_dir (dir: !$B.builder_v >> $B.builder_v): bool = let
   var name_c = @[char][14]('B', 'A', 'T', 'S', '_', 'C', 'A', 'C', 'H', 'E', '_', 'D', 'I', 'R')
   val name = $S.from_char_array(name_c, 14)
@@ -361,12 +365,23 @@ fn cache_dir (dir: !$B.builder_v >> $B.builder_v): bool = let
   val got = $E.get(bv_n, 14, buf, 4096)
   val () = $A.drop<byte>(fz_n, bv_n)
   val () = $A.free<byte>($A.thaw<byte>(fz_n))
-  val k = (case+ got of | ~$R.some(n) => n | ~$R.none() => 0): int
+  (* -1: not set, 0: set to nothing *)
+  val k = (case+ got of | ~$R.some(n) => n | ~$R.none() => ~1): int
   val @(fz_b, bv_b) = $A.freeze<byte>(buf)
   val () = (if k > 0 then copy_to_builder_v(bv_b, 0, k, 4096, dir) else bput_v(dir, ""))
   val () = $A.drop<byte>(fz_b, bv_b)
   val () = $A.free<byte>($A.thaw<byte>(fz_b))
-in k > 0 end
+in
+  if k > 0 then true
+  else if k = 0 then false
+  else if env_value("XDG_CACHE_HOME", dir) then let
+    val () = bput_v(dir, "/bats/patsopt")
+  in true end
+  else if env_value("HOME", dir) then let
+    val () = bput_v(dir, "/.cache/bats/patsopt")
+  in true end
+  else false
+end
 
 (* The sha256 of the file at the NUL-terminated b's path, appended to
    out; b is consumed. false when the file cannot be read. *)
