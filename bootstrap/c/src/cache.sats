@@ -407,8 +407,27 @@ fn pattern_at {lc,lp:agz}{m,nq:pos}{q:nat | q <= nq}{pl:nat | pl <= q}
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 fn toolchain_digest {lph:agz}
   (ph: !$A.borrow(byte, lph, 12288), phlen: int, out: !$B.builder_v >> $B.builder_v): bool
+
+
 
 
 
@@ -932,18 +951,6 @@ fn closure_key_write {ll,lo:agz}{nl,no:pos}{lm:nat | lm <= nl; lm <= 524288}{om:
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 fn set_seed_check (on: bool): void
 
 
@@ -1010,6 +1017,184 @@ fn run_patsopt {lph:agz}{lo:agz}{li:agz}{no,ni:pos}{om:nat | om <= no; om <= 524
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn patsopt_pool_drain (): void
 
 
 

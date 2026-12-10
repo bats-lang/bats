@@ -38,13 +38,18 @@ fn name_ends {le:agz}{sn:nat} (e: !$A.borrow(byte, le, 1024), el: pos_t, s: stri
   val sl = g1u2i(string1_length(s))
 in el >= sl && name_from(e, el - sl, s, sl, 0) end
 
+(* Whether the name e[0, el) starts with s *)
+fn name_starts {le:agz}{sn:nat} (e: !$A.borrow(byte, le, 1024), el: pos_t, s: string sn): bool = let
+  val sl = g1u2i(string1_length(s))
+in el >= sl && name_from(e, 0, s, sl, 0) end
+
 (* What a build leaves at the top of its C that is a record of this machine or this
    checkout, not of the sources: the shared cache's working files, each module key's
-   files, patsopt's stdout, the stamp and its listings, and what validation judged *)
+   files, patsopt's stdout (one file for each of its jobs' slots, bats#563), the stamp and its listings, and what validation judged *)
 fn machine_record {le:agz} (e: !$A.borrow(byte, le, 1024), el: pos_t): bool =
   name_is(e, el, ".sats_changed") || name_is(e, el, ".bats_toolchain") || name_is(e, el, ".bats_depgen")
   || name_is(e, el, ".bats_names") || name_is(e, el, ".bats_graph") || name_is(e, el, ".bats_dg")
-  || name_is(e, el, ".patsopt_stdout") || name_is(e, el, ".bats_stamp") || name_is(e, el, ".bats_stamp.new")
+  || name_starts(e, el, ".patsopt_stdout") || name_is(e, el, ".bats_stamp") || name_is(e, el, ".bats_stamp.new")
   || name_is(e, el, ".bats_cc") || name_is(e, el, ".bats_libs") || name_is(e, el, ".bats_link")
   || name_is(e, el, ".bats_valid")
 

@@ -1,12 +1,14 @@
 #!/bin/sh
-# With BATS_CACHE_DIR, patsopt's C is shared between checkouts of a
+# With BATS_CACHE_DIR (by default the user's cache directory, bats#742), patsopt's C is shared between checkouts of a
 # project (bats-lang/bats#250). The C names the project's files relative
 # to it, so a copy of the project at another path builds every module
 # from the cache, into the same C. A module's entry is keyed by what
 # patsopt reads (its .dats and each file its staloads reach, by content,
 # and the toolchain), so a changed .sats misses for the modules that
 # staload it and no other, another toolchain misses, and a module that
-# fails is never kept: a hit never passes what a cold build fails.
+# fails is never kept: a hit never passes what a cold build fails. A hit
+# rewrites the C with the bytes it had, and an object is keyed on its C's
+# content, so the object of a module that hit is not compiled again.
 # usage: tests/shared-cache/check.sh <bats-binary> <repository-dir>
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -47,12 +49,19 @@ for c in $(cd "$A/build" && find . -name '*_dats.c'); do
   cmp "$A/build/$c" "$B/build/$c" || { echo "FAIL: $c differs between the two paths"; exit 1; }
 done
 
-# m.sats changes: m and what staloads it miss, n hits
+# m.sats changes: m and what staloads it miss, n hits. n's key beside its C
+# names no file of m (bats#716), so n is not made again at all: its key is
+# removed, as a restored build/ without it would be, so that n is looked up and
+# the cache gives its C back
 sleep 1
 m "$B" 2
+rm -f "$B/build/src/n_dats.c.key"
 build "$B" "$TMP/b2.log"
 grep -a -- '+ patsopt' "$TMP/b2.log" | grep -a 'src/n_dats.c' | grep -aq '(cached)' || { echo "FAIL: n missed for a change to m.sats"; cat "$TMP/b2.log"; exit 1; }
 grep -a -- '+ patsopt' "$TMP/b2.log" | grep -a 'src/bin/sh_dats.c' | grep -avq '(cached)' || { echo "FAIL: the binary hit with m.sats changed"; cat "$TMP/b2.log"; exit 1; }
+# a hit rewrites n's C with the same bytes: its object is kept, m's is compiled (bats#253)
+grep -a -- '+ cc ' "$TMP/b2.log" | grep -aq 'src/m_dats.o' || { echo "FAIL: m's object was not compiled with m changed"; cat "$TMP/b2.log"; exit 1; }
+if grep -a -- '+ cc ' "$TMP/b2.log" | grep -aq 'src/n_dats.o'; then echo "FAIL: n's object was compiled again for a C the cache gave unchanged"; cat "$TMP/b2.log"; exit 1; fi
 [ "$("$B/dist/debug/sh")" = 9 ] || { echo "FAIL: b's binary after m.sats changed printed $("$B/dist/debug/sh")"; exit 1; }
 
 # Another toolchain (a prelude file changed): every module misses
@@ -143,4 +152,23 @@ cp -R "$G/bats.toml" "$G/src" "$J/"
 printf '#include "share/atspre_staload.hats"\n\n#pub fn g (): int\n\nimplement g () = 12\n' > "$J/src/n.bats"
 (export BATS_CACHE_DIR="$SC" BATS_CACHE_MAX_MB=banana; build "$J" "$TMP/j.log")
 grep -aq "BATS_CACHE_MAX_MB='banana' is not a whole number" "$TMP/j.log" || { echo "FAIL: a limit that is no number was not said"; cat "$TMP/j.log"; exit 1; }
+# No BATS_CACHE_DIR (bats#742): the cache is in $XDG_CACHE_HOME/bats/patsopt, so a second
+# checkout of a project at another path runs no patsopt, with nothing set
+K=$TMP/k
+L=$TMP/elsewhere/l
+mkdir -p "$K" "$L"
+cp -R "$G/bats.toml" "$G/src" "$K/"
+cp -R "$G/bats.toml" "$G/src" "$L/"
+(unset BATS_CACHE_DIR; export XDG_CACHE_HOME="$TMP/xdg"; build "$K" "$TMP/k.log"; build "$L" "$TMP/l.log")
+[ "$(ran "$TMP/k.log")" -ge 4 ] || { echo "FAIL: the first checkout ran patsopt $(ran "$TMP/k.log") times with no BATS_CACHE_DIR"; cat "$TMP/k.log"; exit 1; }
+[ "$(find "$TMP/xdg/bats/patsopt" -name '*.c' | wc -l)" -ge 4 ] || { echo "FAIL: nothing was kept in XDG_CACHE_HOME/bats/patsopt"; exit 1; }
+[ "$(ran "$TMP/l.log")" = 0 ] || { echo "FAIL: the second checkout ran patsopt with no BATS_CACHE_DIR"; cat "$TMP/l.log"; exit 1; }
+[ "$(hits "$TMP/l.log")" = "$(ran "$TMP/k.log")" ] || { echo "FAIL: the second checkout hit $(hits "$TMP/l.log") of $(ran "$TMP/k.log")"; cat "$TMP/l.log"; exit 1; }
+# set to nothing, it is no cache at all, even where the default holds every entry. The reason: unset now names the default, so an empty value is the one way left to say no cache (a CI job whose home is new each job, or a test that needs a build/ of its own, sets it so; ccache's CCACHE_DISABLE is the same kind of switch)
+M=$TMP/m
+mkdir -p "$M"
+cp -R "$G/bats.toml" "$G/src" "$M/"
+(export BATS_CACHE_DIR= XDG_CACHE_HOME="$TMP/xdg"; build "$M" "$TMP/m.log")
+[ "$(hits "$TMP/m.log")" = 0 ] || { echo "FAIL: an empty BATS_CACHE_DIR hit the default cache"; cat "$TMP/m.log"; exit 1; }
+"$BATS" --help | grep -a "BATS_CACHE_DIR" | grep -aq 'default $XDG_CACHE_HOME/bats/patsopt, else ~/.cache/bats/patsopt' || { echo "FAIL: --help does not name the default of BATS_CACHE_DIR"; exit 1; }
 echo "shared-cache: ok"

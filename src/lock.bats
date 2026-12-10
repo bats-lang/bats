@@ -1358,20 +1358,6 @@ fn archive_path {lr,la:agz}
   val @(pa, plen) = $B.into_arr(p)
 in @(pa, plen) end
 
-(* Whether bats_modules/<name>/src/lib.bats exists *)
-fn is_fetched {la:agz} (a: !$A.arr(byte, la, 256), k: nlen): bool = let
-  var p : $B.builder_v = $B.create()
-  val () = bput_v(p, "bats_modules/")
-  val () = put_name(a, k, p)
-  val () = bput_v(p, "/src/lib.bats")
-  val () = put_char_v(p, 0)
-  val @(pa, pal) = $B.into_arr(p)
-  val @(fz, bv) = $A.freeze<byte>(pa)
-  val r = file_exists_m(bv, pal)
-  val () = $A.drop<byte>(fz, bv)
-  val () = $A.free<byte>($A.thaw<byte>(fz))
-in r end
-
 (* rm -rf the path in b; consumes b (Rust: remove_dir_all) *)
 fn remove_tree (b: $B.builder_v): void = let
   val (nul_x | exec) = $P.path_of_string_proved("rm")
@@ -1471,11 +1457,13 @@ fn say (m: $B.builder_v): void =
 (* The step of fetch that failed *)
 datatype fetch_step = StepMake | StepUnpack | StepStamp
 
-(* Writes the stamp s to path when go, else drops it; 0 when written *)
+(* Writes the stamp s to path when go, else drops it; whether it was written *)
 fn write_stamp {lp:agz}{n:pos}{m:nat | m <= n; m <= 524288}
-  (go: bool, path: !$A.borrow(byte, lp, n), m: int m, s: $B.builder_v): int =
-  if go then write_settle(path, m, write_file_from_builder_m(path, m, s))
-  else let val () = $B.builder_free(s) in ~1 end
+  (go: bool, path: !$A.borrow(byte, lp, n), m: int m, s: $B.builder_v): bool =
+  if go then (case+ write_settled(path, m, write_file_from_builder_m(path, m, s)) of
+    | ~Settled() => true
+    | ~Failed() => false)
+  else let val () = $B.builder_free(s) in false end
 
 (* Says that fetch failed at step, for the package a[0, k) *)
 fn fetch_failed {la:agz} (a: !$A.arr(byte, la, 256), k: nlen, step: fetch_step): void = let
@@ -1548,7 +1536,7 @@ fn fetch {lc,la:agz}{nc:pos}{ac:nat | ac <= nc; ac <= 524288}
   val () = $A.drop<byte>(fz_s, bv_s)
   val () = $A.free<byte>($A.thaw<byte>(fz_s))
 in
-  if written = 0 then let
+  if written then let
     var msg : $B.builder_v = $B.create()
     val () = bput_v(msg, "fetched ")
     val () = put_name(a, k, msg)
@@ -2038,11 +2026,13 @@ fn finish_lock (st: int, n: int, lock: $B.builder_v, dry: bool): void =
     val @(lp, lp_len) = str_into_arr("bats.lock")
     val @(fz_lp, bv_lp) = $A.freeze<byte>(lp)
     (* said, and the build failed, if bats.lock cannot be written *)
-    val written = write_settle(bv_lp, lp_len, write_file_from_builder_m(bv_lp, lp_len, lock))
+    val written = (case+ write_settled(bv_lp, lp_len, write_file_from_builder_m(bv_lp, lp_len, lock)) of
+      | ~Settled() => true
+      | ~Failed() => false): bool
     val () = $A.drop<byte>(fz_lp, bv_lp)
     val () = $A.free<byte>($A.thaw<byte>(fz_lp))
   in
-    if written <> 0 then ()
+    if ~written then ()
     else if is_quiet() then ()
     else if n = 0 then prerr! ("wrote bats.lock (no dependencies)\n")
     else prerr! ("wrote bats.lock (", n, " dependencies)\n")
@@ -2236,30 +2226,10 @@ fun add_pdeps {n,s,m,c:nat} .<n>.
    Missing dependencies (Rust: build::resolve_deps, lock::ensure_deps)
    ============================================================ *)
 
-(* xs reversed onto acc *)
-fun names_rev {n,m:nat} .<n>. (xs: names(n), acc: names(m)): names(n + m) =
-  case+ xs of
-  | ~names_nil() => acc
-  | ~names_cons(a, k, rest) => names_rev(rest, names_cons(a, k, acc))
-
 fn names_empty {n:nat} (xs: !names(n)): bool =
   case+ xs of
   | names_nil() => true
   | names_cons(_, _, _) => false
-
-(* The names of xs, in order, that are neither path dependencies (pn)
-   nor already in bats_modules *)
-fun names_missing {n,np:nat} .<n>. (xs: names(n), pn: !names(np)): [m:nat] names(m) =
-  case+ xs of
-  | ~names_nil() => names_nil()
-  | ~names_cons(a, k, rest) =>
-    if names_has(pn, a, k) then let
-      val () = $A.free<byte>(a)
-    in names_missing(rest, pn) end
-    else if is_fetched(a, k) then let
-      val () = $A.free<byte>(a)
-    in names_missing(rest, pn) end
-    else names_cons(a, k, names_missing(rest, pn))
 
 (* ", " when sep *)
 fn put_sep (sep: bool, out: !$B.builder_v >> $B.builder_v): void =
@@ -2277,50 +2247,6 @@ fun put_names_list {n:nat} .<n>.
       prval () = fold@(xs)
     in end
 
-(* Fetches the newest version of each package of xs that meets cs
-   (Rust: ensure_deps); false after reporting one not found *)
-fun fetch_missing {n,nc:nat}{lr:agz} .<n>.
-  (xs: names(n), cs: !cons(nc), repo: !$A.borrow(byte, lr, 4096), rl: int): bool =
-  case+ xs of
-  | ~names_nil() => true
-  | ~names_cons(a, k, rest) =>
-    (case+ find_latest(repo, rl, a, k, false, cs) of
-     | ~$R.none() => let
-         val () = not_found(repo, rl, a, k)
-         val () = $A.free<byte>(a)
-         val () = names_free(rest)
-       in false end
-     | ~$R.some(v) => let
-         val @(arc, alen) = archive_path(repo, rl, a, k, v)
-         val @(fz_c, bv_c) = $A.freeze<byte>(arc)
-         val fetched = fetch(bv_c, alen, a, k, v, $B.create())
-         val () = $A.drop<byte>(fz_c, bv_c)
-         val () = $A.free<byte>($A.thaw<byte>(fz_c))
-         val () = cand_free(v)
-         val () = $A.free<byte>(a)
-       in
-         if fetched then fetch_missing(rest, cs, repo, rl)
-         else let val () = names_free(rest) in false end
-       end)
-
-(* Fetches missing under the project's constraints, when cst says they
-   were read; otherwise reports err; consumes err *)
-fn fetch_with {nm,nc:nat}{lr:agz}
-  (cst: int, cs: cons(nc), err: $B.builder_v, missing: names(nm),
-   repo: !$A.borrow(byte, lr, 4096), rl: int): bool =
-  if cst < 0 then let
-    val () = cons_free(cs)
-    val () = names_free(missing)
-    var e : $B.builder_v = err
-    val () = put_char_v(e, 10)
-    val () = prerr_builder(e)
-  in false end
-  else let
-    val () = $B.builder_free(err)
-    val ok = fetch_missing(missing, cs, repo, rl)
-    val () = cons_free(cs)
-  in ok end
-
 (* Rust's "missing dependencies: <a, b>. Use --repository <dir> to fetch
    them."; consumes missing *)
 fn report_missing {nm:nat} (missing: names(nm)): void = let
@@ -2330,6 +2256,119 @@ fn report_missing {nm:nat} (missing: names(nm)): void = let
   val () = bput_v(m, ". Use --repository <dir> to fetch them.\n")
   val () = names_free(missing)
 in prerr_builder(m) end
+
+(* acc, with the package of the path lst[s, e) added when the path is
+   bats_modules/<name>/src/lib.bats: "bats_modules/" and "/src/lib.bats"
+   are 13 bytes each *)
+fn held_add {l:agz}{n:pos}{fm:nat | fm <= n}{m:nat}
+  (lst: !$A.borrow(byte, l, n), fm: int fm, s: pos_t, e: pos_t, acc: names(m)): [m2:nat] names(m2) = let
+  var lib_c = @[char][13]('/', 's', 'r', 'c', '/', 'l', 'i', 'b', '.', 'b', 'a', 't', 's')
+  val ns = s + 13
+  val ne = e - 13
+in
+  if ne <= ns then acc
+  else if ~lit_at(lst, ne, fm, lib_c, 13) then acc
+  else let
+    val a = $A.alloc<byte>(256)
+    val k = copy_name(lst, ns, ne, fm, a, 0)
+  in
+    if k <= 0 then let
+      val () = $A.free<byte>(a)
+    in acc end
+    else names_cons(a, k, acc)
+  end
+end
+
+fun held_names {l:agz}{n:pos}{fm:nat | fm <= n; fm <= VMAX}{off:nat | off <= fm}{m:nat} .<fm - off>.
+  (lst: !$A.borrow(byte, l, n), fm: int fm, off: int off, len: int, acc: names(m)): [m2:nat] names(m2) =
+  if off >= len then acc
+  else let
+    val e = nul_in(lst, off, fm)
+    val acc2 = held_add(lst, fm, off, e, acc)
+  in if e >= fm then acc2 else held_names(lst, fm, e + 1, len, acc2) end
+
+(* The packages bats_modules holds: each bats_modules/<name>/src/lib.bats *)
+fn held_packages (): [u:nat] names(u) = let
+  var d : $B.builder_v = $B.create()
+  val () = bput_v(d, "bats_modules")
+  val @(fa, flen) = sorted_bats_files_m(d)
+  val @(fz, bv) = $A.freeze<byte>(fa)
+  val xs = held_names(bv, flen, 0, flen, names_nil())
+  val () = $A.drop<byte>(fz, bv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in xs end
+
+(* missing, with each package of stack, and each one the held copies
+   #use in turn, that bats_modules does not hold, the last reached first.
+   held is the packages bats_modules holds not yet walked (held_packages):
+   each one walked is taken out of it, so the walk ends, as resolve_all's
+   does over the repository's. The path dependencies pn are left out
+   (keyword: unlocked closure, bats#728) *)
+fun unheld_walk {s,m,np,u,w:nat} .<u, s>.
+  (stack: names(s), all: names(m), pn: !names(np), held: names(u), missing: names(w))
+  : [w2:nat] names(w2) =
+  case+ stack of
+  | ~names_nil() => let
+      val () = names_free(all)
+      val () = names_free(held)
+    in missing end
+  | ~names_cons(a, k, rest) =>
+    if names_has(pn, a, k) then let
+      val () = $A.free<byte>(a)
+    in unheld_walk(rest, all, pn, held, missing) end
+    else (case+ names_take(held, a, k) of
+      | ~NMissed(held2) => unheld_walk(rest, all, pn, held2, names_cons(a, k, missing))
+      | ~NTaken(held2) => let
+          val ts = dep_uses(a, k)
+          val @(stack2, all2) = push_new(ts, rest, all)
+          val () = $A.free<byte>(a)
+        in unheld_walk(stack2, all2, pn, held2, missing) end)
+
+(* The packages to resolve first: the #use packages of src/ and of each
+   path dependency's src, the last one first, the path dependencies left
+   out, and cs with the constraints of their bats.toml (Rust:
+   resolve_all, before resolving) *)
+fn project_queue {n,nc:nat} (ds: !pdeps(n), cs: cons(nc))
+  : [s,m,c:nat] @(names(s), names(m), cons(c)) = let
+  var src : $B.builder_v = $B.create()
+  val () = bput_v(src, "src")
+  val pkgs = collect_uses(src)
+  val all = names_copy(pkgs)
+in add_pdeps(ds, pkgs, all, cs) end
+
+(* What bats lock resolves under the project's constraints cs, from the
+   repository repo[0, rplen): the packages of project_queue and theirs,
+   into lock lines on lock (resolve_all). bats build, check and test with
+   no bats.lock resolve the same (keyword: unlocked closure, bats#728) *)
+fn resolve_project {lr:agz}{nc:nat}
+  (cs: cons(nc), repo: !$A.borrow(byte, lr, 4096), rplen: int, dev: bool,
+   lock: !$B.builder_v >> $B.builder_v): @(int, int) = let
+  val ds = project_pdeps()
+  val @(stack, all, cs2) = project_queue(ds, cs)
+  val pn = pdeps_names(ds)
+  val () = pdeps_free(ds)
+  val r = resolve_all(stack, all, cs2, pn, repo_packages(repo, rplen), repo, rplen, dev, lock, 0)
+  val () = names_free(pn)
+in r end
+
+(* resolve_project under the project's constraints, when cst says they
+   were read, writing no lock; otherwise reports err; consumes err.
+   Whether every package was resolved *)
+fn resolve_unlocked {nc:nat}{lr:agz}
+  (cst: int, cs: cons(nc), err: $B.builder_v,
+   repo: !$A.borrow(byte, lr, 4096), rplen: int): bool =
+  if cst < 0 then let
+    val () = cons_free(cs)
+    var e : $B.builder_v = err
+    val () = put_char_v(e, 10)
+    val () = prerr_builder(e)
+  in false end
+  else let
+    val () = $B.builder_free(err)
+    var lock : $B.builder_v = $B.create()
+    val @(st, _) = resolve_project(cs, repo, rplen, false, lock)
+    val () = $B.builder_free(lock)
+  in st >= 0 end
 
 (* Prints err and fails when the kind is not known; consumes err *)
 fn report_config (known: bool, err: $B.builder_v): void =
@@ -3021,6 +3060,7 @@ fn add_lex_error {pn:pos}{pm:nat | pm <= pn; pm <= 524288} {lp,ls:agz}{ns:pos}
         | UnterminatedString() => bput_v(m, "unterminated string literal")
         | UnterminatedExtcode() => bput_v(m, "unterminated extcode block")
         | UnterminatedUnsafe() => bput_v(m, "unterminated $UNSAFE begin...end block")
+        | MalformedDeprecated() => bput_v(m, "#deprecated must come right before a '#pub fun' or '#pub fn' declaration")
         | UnterminatedUnittest() =>
           if run then bput_v(m, "unterminated $UNITTEST.run begin...end block")
           else bput_v(m, "unterminated $UNITTEST begin...end block")): void
@@ -3698,6 +3738,246 @@ fn check_foreign {lf,ld:agz}{nf,nd:pos}{fm:nat | fm <= nf; fm <= VMAX}{dm:nat | 
   val () = project_free(whole2)
 in c end
 
+(* ============================================================
+   Deprecated functions (keyword: deprecated, bats#558)
+   ============================================================ *)
+
+(* names, with the name each #deprecated of xs marks appended, then a NUL *)
+fun deprecated_names_of {ls:agz}{ns:pos}{k:nat} .<k>.
+  (src: !$A.borrow(byte, ls, ns), sm: int ns, xs: !spans(ns, k),
+   names: !$B.builder_v >> $B.builder_v): void =
+  case+ xs of
+  | spans_nil() => ()
+  | spans_cons(sp, tl) => let
+      val () = (case+ sp of
+        | SDeprecated(_, _, s, e) => let
+            val () = copy_to_builder_v(src, s, e, sm, names)
+          in put_char_v(names, 0) end
+        | _ => ()): void
+    in deprecated_names_of(src, sm, tl, names) end
+
+(* names, with the names the #deprecated of the file at the NUL-terminated
+   path p[0, pm) mark *)
+fn deprecated_names_file {lp:agz}{pn:pos}{pm:nat | pm <= pn; pm <= 524288}
+  (p: !$A.borrow(byte, lp, pn), pm: int pm, names: !$B.builder_v >> $B.builder_v): void =
+  case+ read_whole_m(p, pm) of
+  | ~whole_err(_) => ()
+  | ~whole_ok(ar, piece, sm, n) => let
+      val @(fz_s, bv_s) = $A.freeze<byte>(piece)
+      val xs = lex_spans(bv_s, n, sm)
+      val () = deprecated_names_of(bv_s, sm, xs, names)
+      val () = spans_free(xs)
+      val () = $A.drop<byte>(fz_s, bv_s)
+    in whole_free(ar, $A.thaw<byte>(fz_s)) end
+
+(* names, with the names the #deprecated of each file of the NUL-separated
+   list files[off, len) mark *)
+fun deprecated_names_list {lf:agz}{nf:pos}{fm:nat | fm <= nf; fm <= VMAX}{off:nat | off <= fm} .<fm - off>.
+  (files: !$A.borrow(byte, lf, nf), fm: int fm, off: int off, len: int,
+   names: !$B.builder_v >> $B.builder_v): void =
+  if off >= len then ()
+  else let
+    val e = nul_in(files, off, fm)
+    var pb : $B.builder_v = $B.create()
+    val () = copy_to_builder_v(files, off, e + 1, fm, pb)
+    val @(pa, pal) = $B.into_arr(pb)
+    val @(fz_p, bv_p) = $A.freeze<byte>(pa)
+    val () = deprecated_names_file(bv_p, pal, names)
+    val () = $A.drop<byte>(fz_p, bv_p)
+    val () = $A.free<byte>($A.thaw<byte>(fz_p))
+  in if e >= fm then () else deprecated_names_list(files, fm, e + 1, len, names) end
+
+(* Whether the k bytes of nb from i are those of src from a *)
+fun deprecated_same {ln,ls:agz}{nn,ns:pos}{nm:nat | nm <= nn}{i,a:int}{k:nat} .<k>.
+  (nb: !$A.borrow(byte, ln, nn), nm: int nm, i: int i, src: !$A.borrow(byte, ls, ns), sm: int ns,
+   a: int a, k: int k): bool =
+  if k <= 0 then true
+  else if peek(nb, i, nm) = peek(src, a, sm) then deprecated_same(nb, nm, i + 1, src, sm, a + 1, k - 1)
+  else false
+
+(* Whether src[a, b) is one of the NUL-separated names nb[i, len) *)
+fun deprecated_listed {ln,ls:agz}{nn,ns:pos}{nm:nat | nm <= nn}{i:nat | i <= nm}{a,b:nat | a <= b} .<nm - i>.
+  (nb: !$A.borrow(byte, ln, nn), nm: int nm, i: int i, len: int,
+   src: !$A.borrow(byte, ls, ns), sm: int ns, a: int a, b: int b): bool =
+  if i >= len then false
+  else let
+    val e = nul_in(nb, i, nm)
+  in
+    if e - i = b - a && deprecated_same(nb, nm, i, src, sm, a, b - a) then true
+    else if e >= nm then false
+    else deprecated_listed(nb, nm, e + 1, len, src, sm, a, b)
+  end
+
+(* Past the end of the identifier that starts at i *)
+fun deprecated_ident_end {ls:agz}{ns:pos}{i:nat | i < ns} .<ns - i>.
+  (src: !$A.borrow(byte, ls, ns), sm: int ns, i: int i): [j:int | i < j; j <= ns] int j =
+  if i + 1 >= sm then sm
+  else if is_ident_byte(peek(src, i + 1, sm)) then deprecated_ident_end(src, sm, i + 1)
+  else i + 1
+
+(* The start of the spaces, tabs and newlines that end right before p *)
+fun deprecated_back_blank {ls:agz}{ns:pos}{p:nat} .<p>.
+  (src: !$A.borrow(byte, ls, ns), sm: int ns, p: int p): [q:nat | q <= p] int q =
+  if p <= 0 then 0
+  else let val b = peek(src, p - 1, sm) in
+    if b = 32 || b = 9 || b = 10 || b = 13 then deprecated_back_blank(src, sm, p - 1) else p
+  end
+
+(* The "{" of the group whose "}" is at p, or 0 *)
+fun deprecated_open_brace {ls:agz}{ns:pos}{p:nat} .<p>.
+  (src: !$A.borrow(byte, ls, ns), sm: int ns, p: int p): [r:nat | r <= p] int r =
+  if p <= 0 then 0
+  else if peek(src, p - 1, sm) = 123 then p - 1
+  else deprecated_open_brace(src, sm, p - 1)
+
+(* Whether the word "implement" ends at q *)
+fn deprecated_implement_at {ls:agz}{ns:pos}{q:nat}
+  (src: !$A.borrow(byte, ls, ns), sm: int ns, q: int q): bool = let
+  var c = @[char][9]('i', 'm', 'p', 'l', 'e', 'm', 'e', 'n', 't')
+in
+  if q < 9 then false
+  else if ~lit_at(src, q - 9, sm, c, 9) then false
+  else ~is_ident_byte(peek(src, q - 10, sm))
+end
+
+(* Whether the name at p is what an implement implements, after its
+   {...} groups: the function's body, not a use of it *)
+fun deprecated_after_implement {ls:agz}{ns:pos}{p:nat} .<p>.
+  (src: !$A.borrow(byte, ls, ns), sm: int ns, p: int p): bool = let
+  val q = deprecated_back_blank(src, sm, p)
+in
+  if q <= 0 then false
+  else if peek(src, q - 1, sm) = 125 then deprecated_after_implement(src, sm, deprecated_open_brace(src, sm, q - 1))
+  else deprecated_implement_at(src, sm, q)
+end
+
+(* cnt, with the error for the use src[i, j) of the deprecated function
+   it names, which the package pkg[0, km) declares, in the file at the
+   NUL-terminated path p[0, pl) *)
+fn deprecated_error {lp,ls,lk:agz}{pn,ns,nk:pos}{pm:nat | pm <= pn; pm <= 524288}{km:nat | km <= nk}
+  (p: !$A.borrow(byte, lp, pn), pm: int pm, pl: pos_t,
+   src: !$A.borrow(byte, ls, ns), sm: int ns, n: pos_t, i: pos_t, j: pos_t,
+   pkg: !$A.borrow(byte, lk, nk), km: int km, cnt: int, errs: !$B.builder_v >> $B.builder_v): int = let
+  var m : $B.builder_v = $B.create()
+  val () = bput_v(m, "a use of '")
+  val () = copy_to_builder_v(src, i, j, sm, m)
+  val () = bput_v(m, "', which package '")
+  val () = copy_to_builder_v(pkg, 0, km, km, m)
+  val () = bput_v(m, "' marks #deprecated (--deny-deprecated)")
+  var fy : $B.builder_v = $B.create()
+  val () = put_fancy(false, p, pm, base_start(p, pm, pl), pl, src, sm, n, i, m, fy)
+in add_error(cnt, fy, errs) end
+
+(* cnt, with an error for each use in the code src[i, e) of a name of
+   nb[0, len): a word that is not a field or member (after "." or "$")
+   and not the name an implement implements *)
+fun deprecated_scan {lp,ls,ln,lk:agz}{pn,ns,nn,nk:pos}{pm:nat | pm <= pn; pm <= 524288}{nm:nat | nm <= nn}{km:nat | km <= nk}{i:nat} .<max(ns - i, 0)>.
+  (p: !$A.borrow(byte, lp, pn), pm: int pm, pl: pos_t,
+   src: !$A.borrow(byte, ls, ns), sm: int ns, n: pos_t, i: int i, e: int,
+   nb: !$A.borrow(byte, ln, nn), nm: int nm, len: int,
+   pkg: !$A.borrow(byte, lk, nk), km: int km, cnt: int, errs: !$B.builder_v >> $B.builder_v): int =
+  if i >= e then cnt
+  else if i >= sm then cnt
+  else if ~is_ident_byte(peek(src, i, sm)) then
+    deprecated_scan(p, pm, pl, src, sm, n, i + 1, e, nb, nm, len, pkg, km, cnt, errs)
+  else let
+    val j = deprecated_ident_end(src, sm, i)
+    val prev = peek(src, i - 1, sm)
+    val hit = (if prev = 46 || prev = 36 || is_ident_byte(prev) then false
+               else if ~deprecated_listed(nb, nm, 0, len, src, sm, i, j) then false
+               else ~deprecated_after_implement(src, sm, i)): bool
+    val c = (if hit then deprecated_error(p, pm, pl, src, sm, n, i, j, pkg, km, cnt, errs) else cnt): int
+  in deprecated_scan(p, pm, pl, src, sm, n, j, e, nb, nm, len, pkg, km, c, errs) end
+
+(* cnt, with the errors for the uses in the code spans of xs *)
+fun deprecated_uses_in {lp,ls,ln,lk:agz}{pn,ns,nn,nk:pos}{pm:nat | pm <= pn; pm <= 524288}{nm:nat | nm <= nn}{km:nat | km <= nk}{k:nat} .<k>.
+  (p: !$A.borrow(byte, lp, pn), pm: int pm, pl: pos_t,
+   src: !$A.borrow(byte, ls, ns), sm: int ns, n: pos_t, xs: !spans(ns, k),
+   nb: !$A.borrow(byte, ln, nn), nm: int nm, len: int,
+   pkg: !$A.borrow(byte, lk, nk), km: int km, cnt: int, errs: !$B.builder_v >> $B.builder_v): int =
+  case+ xs of
+  | spans_nil() => cnt
+  | spans_cons(sp, tl) => let
+      val c = (case+ sp of
+        | SPass(s, e, verbatim) =>
+          if verbatim then cnt
+          else deprecated_scan(p, pm, pl, src, sm, n, s, e, nb, nm, len, pkg, km, cnt, errs)
+        | _ => cnt): int
+    in deprecated_uses_in(p, pm, pl, src, sm, n, tl, nb, nm, len, pkg, km, c, errs) end
+
+(* cnt, with the errors for the uses in the file at the NUL-terminated
+   path p[0, pl) *)
+fn deprecated_uses_file {lp,ln,lk:agz}{pn,nn,nk:pos}{pm:nat | pm <= pn; pm <= 524288}{nm:nat | nm <= nn}{km:nat | km <= nk}
+  (p: !$A.borrow(byte, lp, pn), pm: int pm, pl: pos_t,
+   nb: !$A.borrow(byte, ln, nn), nm: int nm, nlen: int,
+   pkg: !$A.borrow(byte, lk, nk), km: int km, cnt: int, errs: !$B.builder_v >> $B.builder_v): int =
+  case+ read_whole_m(p, pm) of
+  | ~whole_err(_) => cnt
+  | ~whole_ok(ar, piece, sm, n) => let
+      val @(fz_s, bv_s) = $A.freeze<byte>(piece)
+      val xs = lex_spans(bv_s, n, sm)
+      val c = deprecated_uses_in(p, pm, pl, bv_s, sm, n, xs, nb, nm, nlen, pkg, km, cnt, errs)
+      val () = spans_free(xs)
+      val () = $A.drop<byte>(fz_s, bv_s)
+      val () = whole_free(ar, $A.thaw<byte>(fz_s))
+    in c end
+
+(* cnt, with the errors for the uses in each file of the NUL-separated
+   list files[off, len) *)
+fun deprecated_uses_list {lf,ln,lk:agz}{nf,nn,nk:pos}{fm:nat | fm <= nf; fm <= VMAX}{off:nat | off <= fm}{nm:nat | nm <= nn}{km:nat | km <= nk} .<fm - off>.
+  (files: !$A.borrow(byte, lf, nf), fm: int fm, off: int off, len: int,
+   nb: !$A.borrow(byte, ln, nn), nm: int nm, nlen: int,
+   pkg: !$A.borrow(byte, lk, nk), km: int km, cnt: int, errs: !$B.builder_v >> $B.builder_v): int =
+  if off >= len then cnt
+  else let
+    val e = nul_in(files, off, fm)
+    var pb : $B.builder_v = $B.create()
+    val () = copy_to_builder_v(files, off, e + 1, fm, pb)
+    val pl = e - off
+    val @(pa, pal) = $B.into_arr(pb)
+    val @(fz_p, bv_p) = $A.freeze<byte>(pa)
+    val c = deprecated_uses_file(bv_p, pal, pl, nb, nm, nlen, pkg, km, cnt, errs)
+    val () = $A.drop<byte>(fz_p, bv_p)
+    val () = $A.free<byte>($A.thaw<byte>(fz_p))
+  in if e >= fm then c else deprecated_uses_list(files, fm, e + 1, len, nb, nm, nlen, pkg, km, c, errs) end
+
+(* The [package] name of ./bats.toml in nb, and its length; 0 when it
+   cannot be read *)
+fn own_package_name {l:agz} (nb: !$A.arr(byte, l, 256)): nlen =
+  case+ read_manifest() of
+  | ~$R.err(e) => let val () = toml_failure_free(e) in 0 end
+  | ~$R.ok(doc) => let
+      var sec_c = @[char][7]('p', 'a', 'c', 'k', 'a', 'g', 'e')
+      val @(fz_s, bv_s) = $A.freeze<byte>($S.from_char_array(sec_c, 7))
+      var key_c = @[char][4]('n', 'a', 'm', 'e')
+      val @(fz_k, bv_k) = $A.freeze<byte>($S.from_char_array(key_c, 4))
+      val nk = (case+ $T.get(doc, bv_s, 7, bv_k, 4, nb, 256) of
+        | ~$R.some(x) => x | ~$R.none() => 0): nlen
+      val () = $A.drop<byte>(fz_k, bv_k)
+      val () = $A.free<byte>($A.thaw<byte>(fz_k))
+      val () = $A.drop<byte>(fz_s, bv_s)
+      val () = $A.free<byte>($A.thaw<byte>(fz_s))
+      val () = $T.toml_free(doc)
+    in nk end
+
+(* cnt, with an error for each use, in the package's files files[0, fm),
+   of a function one of them marks #deprecated (keyword: deprecated) *)
+fn check_deprecated {lf:agz}{nf:pos}{fm:nat | fm <= nf; fm <= VMAX}
+  (files: !$A.borrow(byte, lf, nf), fm: int fm, cnt: int, errs: !$B.builder_v >> $B.builder_v): int = let
+  var names : $B.builder_v = $B.create()
+  val () = deprecated_names_list(files, fm, 0, fm, names)
+  val @(na, nl) = $B.into_arr(names)
+  val @(fz_n, bv_n) = $A.freeze<byte>(na)
+  val pkg = $A.alloc<byte>(256)
+  val pk = own_package_name(pkg)
+  val @(fz_k, bv_k) = $A.freeze<byte>(pkg)
+  val c = (if nl <= 0 then cnt else deprecated_uses_list(files, fm, 0, fm, bv_n, nl, nl, bv_k, pk, cnt, errs)): int
+  val () = $A.drop<byte>(fz_k, bv_k)
+  val () = $A.free<byte>($A.thaw<byte>(fz_k))
+  val () = $A.drop<byte>(fz_n, bv_n)
+  val () = $A.free<byte>($A.thaw<byte>(fz_n))
+in c end
+
 (* Prints cnt errors as Rust does; whether there were none *)
 fn report_errors (cnt: int, errs: $B.builder_v): bool =
   if cnt <= 0 then let val () = $B.builder_free(errs) in true end
@@ -3746,6 +4026,8 @@ fn validate_collect (errs: !$B.builder_v >> $B.builder_v, warns: !$B.builder_v >
   val c5 = check_dep_cycles(bv_x, reuse, bv_d, dlen, 0, dlen, c4, errs, pend)
   val c6 = check_cycles(bv_x, reuse, cycles_name_src(), bv_s, slen, 0, slen, c5, errs, pend)
   val c7 = check_foreign(reuse, bv_s, slen, bv_d, dlen, c6, errs, warns)
+  (* deprecated: not recorded as passed or failed, since the flag is not in the records' key *)
+  val c8 = (if is_deny_deprecated() then check_deprecated(bv_s, slen, c7, errs) else c7): int
   val () = $A.drop<byte>(fz_d, bv_d)
   val () = $A.free<byte>($A.thaw<byte>(fz_d))
   val () = $A.drop<byte>(fz_s, bv_s)
@@ -3753,7 +4035,7 @@ fn validate_collect (errs: !$B.builder_v >> $B.builder_v, warns: !$B.builder_v >
   val () = $A.drop<byte>(fz_x, bv_x)
   val () = $A.free<byte>($A.thaw<byte>(fz_x))
   val () = record_passed(c7 = 0, pend)
-in c7 end
+in c8 end
 
 (* Before check, build or test: the errors Rust's preprocess_all finds in
    the package's modules, its dependencies, src/lib.bats and its binaries,
@@ -4077,11 +4359,7 @@ fn locked_with {n,nc:nat}{lr:agz}
         val () = cons_free(cs)
       in false end
       else let
-        var src : $B.builder_v = $B.create()
-        val () = bput_v(src, "src")
-        val pkgs = collect_uses(src)
-        val all = names_copy(pkgs)
-        val @(stack, all2, cs2) = add_pdeps(ds, pkgs, all, cs)
+        val @(stack, all2, cs2) = project_queue(ds, cs)
         val pn = pdeps_names(ds)
         val avail = lock_names(bv_o, lock_len, 0, names_nil())
         val r = walk_locked(stack, all2, cs2, pn, avail, bv_o, lock_len, repo, rl, true)
@@ -4105,10 +4383,14 @@ fn locked_deps {n:nat}{lr:agz}
 in locked_with(cst, cs, err, ds, repo, rl) end
 
 (* Before build, check or test: with a bats.lock, bats_modules holds
-   exactly the versions it locks (locked_deps); without one, every #use
-   package of src/ that is not a path dependency must be in bats_modules,
-   and the missing ones are fetched from the repository repo[0, rplen),
-   or reported when there is none (Rust: build::resolve_deps). false
+   exactly the versions it locks (locked_deps); without one, every
+   package the project reaches, through the #use lines of src/, of the
+   path dependencies and of each held package, must be in bats_modules.
+   When one is not, the packages are resolved from the repository
+   repo[0, rplen) as bats lock resolves them, its own dependencies too,
+   and no lock is written; with no repository the missing ones are
+   reported (keyword: unlocked closure, bats#728; the Rust bats's
+   build::resolve_deps fetched only the #use packages of src/). false
    after an error. *)
 #pub fn resolve_deps {lr:agz} (repo: !$A.borrow(byte, lr, 4096), rplen: int): bool
 
@@ -4127,12 +4409,11 @@ in
     val () = (if ok then () else set_build_err())
   in ok end
   else let
-    var src : $B.builder_v = $B.create()
-    val () = bput_v(src, "src")
-    val pkgs = names_rev(collect_uses(src), names_nil())
+    val @(stack, all, cs) = project_queue(ds, cons_nil())
+    val () = cons_free(cs)
     val pn = pdeps_names(ds)
     val () = pdeps_free(ds)
-    val missing = names_missing(pkgs, pn)
+    val missing = unheld_walk(stack, all, pn, held_packages(), names_nil())
     val () = names_free(pn)
   in
     if names_empty(missing) then let
@@ -4143,10 +4424,11 @@ in
       val () = set_build_err()
     in false end
     else let
+      val () = names_free(missing)
       var err : $B.builder_v = $B.create()
       val () = bput_v(err, "error: ")
       val @(cst, cs) = project_cons(err)
-      val ok = fetch_with(cst, cs, err, missing, repo, rplen)
+      val ok = resolve_unlocked(cst, cs, err, repo, rplen)
       val () = (if ok then () else set_build_err())
     in ok end
   end
@@ -4166,17 +4448,8 @@ fn lock_with {lr:agz}{nc:nat}
   in set_build_err() end
   else let
     val () = $B.builder_free(err)
-    var src : $B.builder_v = $B.create()
-    val () = bput_v(src, "src")
-    val pkgs = collect_uses(src)
-    val all = names_copy(pkgs)
-    val ds = project_pdeps()
-    val @(stack, all2, cs2) = add_pdeps(ds, pkgs, all, cs)
-    val pn = pdeps_names(ds)
-    val () = pdeps_free(ds)
     var lock : $B.builder_v = $B.create()
-    val @(st, n) = resolve_all(stack, all2, cs2, pn, repo_packages(repo, rplen), repo, rplen, dev, lock, 0)
-    val () = names_free(pn)
+    val @(st, n) = resolve_project(cs, repo, rplen, dev, lock)
   in finish_lock(st, n, lock, dry) end
 
 (* bats lock --repository <repo[0, rplen)> [--dev] [--dry-run]: resolves
