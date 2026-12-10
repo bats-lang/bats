@@ -324,7 +324,6 @@ datavtype arena_made(a:t@ype, max:int) =
 
 
 
-
 dataprop ARENA_CLASS(int) =
   | Arena64KiB(65536)
   | Arena256KiB(262144)
@@ -337,6 +336,23 @@ stadef ARENA_MOST = 16777216
 
 
 
+
+
+
+dataprop ARENA_CLASS_LARGE(int) =
+  | ArenaLarge64KiB(65536)
+  | ArenaLarge256KiB(262144)
+  | ArenaLarge1MiB(1048576)
+  | ArenaLarge4MiB(4194304)
+  | ArenaLarge16MiB(16777216)
+  | ArenaLarge64MiB(67108864)
+  | ArenaLarge256MiB(268435456)
+
+
+stadef ARENA_MOST_LARGE = 268435456
+
+
+
 datavtype arena_fit(n:int) =
   | {max:int | n <= max} arena_fits(n) of (ARENA_CLASS(max) | int max)
   | arena_too_large(n) of ()
@@ -344,10 +360,25 @@ datavtype arena_fit(n:int) =
 fn arena_class_of {n:pos} (n: int n): arena_fit(n)
 
 
+
+datavtype arena_fit_large(n:int) =
+  | {max:int | n <= max} arena_fits_large(n) of (ARENA_CLASS_LARGE(max) | int max)
+  | arena_too_large_large(n) of ()
+
+fn arena_class_of_large {n:pos} (n: int n): arena_fit_large(n)
+
+
 fun{a:t@ype}
 arena_create_class
   {max:int}
   (class: ARENA_CLASS(max) | max: int max)
+  : arena_made(a, max)
+
+
+fun{a:t@ype}
+arena_create_class_large
+  {max:int}
+  (class: ARENA_CLASS_LARGE(max) | max: int max)
   : arena_made(a, max)
 
 
@@ -734,6 +765,40 @@ fun iarr_get_in {l:agz}{n,i:nat | i < n}{cs:cells}{lo,hi:int | ~2147483648 <= lo
 fun iarr_set_in {l:agz}{n,i:nat | i < n}{cs:cells}{lo,hi:int | ~2147483648 <= lo; hi <= 2147483647}{v:int | lo <= v; v <= hi}
   (pf: ALLIN(cs, lo, hi) | a: iarr(l, n, cs), i: int i, v: int v)
   : [cs2:cells] (ALLIN(cs2, lo, hi) | iarr(l, n, cs2))
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

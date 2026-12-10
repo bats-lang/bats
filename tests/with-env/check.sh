@@ -26,7 +26,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 with_env() { "$BATS" with-env "$@"; }
 . "$(dirname "$0")/../keep-on-fail.sh"
 # other tests assume these are unset, and the caller's must not leak in
-unset BATS_REPOSITORY BATS_CACHE_DIR BATS_SLOTS BATS_LOCK_DIR BATS_SLOT_HELD
+unset BATS_REPOSITORY BATS_SLOTS BATS_LOCK_DIR BATS_SLOT_HELD
+export BATS_CACHE_DIR=
 fail() { echo "FAIL: $*" >&2; exit 1; }
 printf 'plain=one\nexport exported=two\n' > "$TMP/env"
 
@@ -230,10 +231,9 @@ got=$(printf 'from stdin' | with_env "$TMP/env" cat)
 got=$(with_env "$TMP/env" sh -c 'echo "$#"' sh '' '' x)
 [ "$got" = '3' ] || fail "empty arguments: $got"
 
-# a command a signal ended has status 1 (the process package's child_wait
-# does not say which signal), and a signal to bats does not reach it (bats
-# does not replace itself with the command): both are limits of the process
-# package, to change with bats-lang/process (with-env)
+# a command a signal ended has status 1 (with_env matches child_signaled and keeps
+# status 1), and a signal to bats does not reach it (bats does not replace
+# itself with the command), to change with bats-lang/process (with-env)
 with_env "$TMP/env" sh -c 'kill -KILL $$'; [ $? -eq 1 ] || fail "a command killed by a signal has a status other than 1"
 rm -f "$TMP/child.pid"
 "$BATS" with-env "$TMP/env" sh -c 'echo $$ > "$1"; exec sleep 60' sh "$TMP/child.pid" &

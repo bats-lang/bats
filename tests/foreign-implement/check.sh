@@ -53,7 +53,8 @@ set -u
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$(dirname "$0")/../keep-on-fail.sh"
-unset BATS_CACHE_DIR BATS_COLD
+unset BATS_COLD
+export BATS_CACHE_DIR=
 NO_COLOR=1
 export NO_COLOR
 

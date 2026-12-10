@@ -38,6 +38,21 @@ staload "sha256/src/lib.dats"
    S2EVar(N), $N( and of S2Evar(name(N)) and S2Eexi(name(N). An expect that is not "function <name>",
    "line <n>", then the error is an error of the fixture, never a pass.
 
+   A fixture may instead be a package (bats-lang/bats#543, keyword: package
+   fixture), as the library packages' tests/static/run.sh have them:
+
+     <dir>/accept/<name>/  bats.toml, src/bin/<bin>.bats
+     <dir>/reject/<name>/  bats.toml, src/bin/<bin>.bats, expect
+
+   with no snippet.bats. The project's bats.toml and src/ are recorded in a
+   git of their own and uploaded (bats upload) to a copy of --repository
+   (else BATS_REPOSITORY), in place of the package's archives, once a run;
+   the fixture is copied, locked against it (bats lock --dev) and built
+   (bats build --only debug --only native). Its expect says the same as a
+   snippet's, the line being the bin's, but the variable numbers are written
+   as the packages' expect.py writes them: "$_" for every $N, $N$M and
+   $N(M), and S2Evar(name(_)), S2Eexi(name(_), S2EVar(_-> and S2EVar(_).
+
    The project is copied to <work>/app (everything but build, dist, .git,
    node_modules and test-results; bats_modules is copied), checked whole
    first (the fixtures mean nothing if it does not check), and its build/
@@ -110,7 +125,7 @@ fn text_has {bv_cap:pos} {l:agz}{sl:nat}{len:nat | len <= bv_cap} (bv: !$A.borro
    the text is within bv[0, len), which is checked, so what is answered
    is a position of it *)
 fn step_text {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{sl:nat}{p:int}
-  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p, s: string sl): [r:int | r < 0 || (p <= r && r <= len)] int r =
+  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p, s: string sl): [r:int | r < 0 || (0 <= p && p <= r && r <= len)] int r =
   if p < 0 then ~1
   else if p + g1u2i(string1_length(s)) <= len then
     (if text_has_from(bv, len, p, s, g1u2i(string1_length(s)), 0) then p + g1u2i(string1_length(s)) else ~1)
@@ -128,7 +143,7 @@ fun digits_end {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len} .
 
 (* p after the digits at p (at least one), else ~1 *)
 fn step_digits {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:int}
-  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p): [r:int | r < 0 || (p < r && r <= len)] int r =
+  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p): [r:int | r < 0 || (0 <= p && p < r && r <= len)] int r =
   if p < 0 then ~1
   else if p >= len then ~1
   else let
@@ -515,6 +530,105 @@ fun put_unnumbered {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= le
     in put_unnumbered(bv, len, p + 1, b, out) end
   end
 
+(* The variable numbers of a package fixture's log (package fixture numbers): the
+   rules of the packages' tests/static/expect.py, which their expects are
+   written with, applied in one pass (no rule's text is in another's):
+
+     S2EVar(<n>->  S2EVar(<n>)          S2EVar(_->  S2EVar(_)
+     $<n>($<n>)* and an optional (<-n>)   $_   (l3$9992$9994(16461), x$4738(-1))
+     S2Evar(<name>(<n>))                  S2Evar(<name>(_))
+     S2Eexi(<name>(<n>)                   S2Eexi(<name>(_)
+
+   where a name is a letter or '_' and then letters, digits and '_' *)
+
+(* The end of a name's letters, digits and '_' from p, with no '$' *)
+fun plain_name_end {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len} .<len - p>.
+  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p): [r:nat | p <= r; r <= len] int r =
+  if p >= len then p
+  else let
+    val c = peek(bv, p, len)
+  in
+    if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c = 95
+    then plain_name_end(bv, len, p + 1) else p
+  end
+
+(* The end of the run "$<n>", then any number of "$<n>", at p; p when p holds none *)
+fun dollar_run {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len} .<len - p>.
+  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p): [r:nat | p <= r; r <= len] int r =
+  if p + 1 < len then
+    (if peek(bv, p, len) = 36 && is_digit_byte(peek(bv, p + 1, len)) then dollar_run(bv, len, digits_end(bv, len, p + 1)) else p)
+  else p
+
+(* Where a variable number of the package form at p ends, ~1 when there is none *)
+fn package_number_end {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len}
+  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p): [q:int | q < 0 || (p < q && q <= len)] int q =
+  if p >= len then ~1
+  else if text_has(bv, len, p, "S2EVar(") then let
+    val d = step_digits(bv, len, p + 7)
+    val arrow = step_text(bv, len, d, "->")
+  in if arrow >= 0 then arrow else step_text(bv, len, d, ")") end
+  else if peek(bv, p, len) = 36 then let
+    val [run_end:int] q = dollar_run(bv, len, p)
+  in
+    if q > p then let
+      val o = step_text(bv, len, q, "(")
+      val m = (if o >= 0 then (if byte_at(bv, len, o) = 45 then o + 1 else o) else ~1): [m:int | m < 0 || run_end <= m] int m
+      val c = step_text(bv, len, step_digits(bv, len, m), ")")
+    in if c >= 0 then c else q end
+    else ~1
+  end
+  else if text_has(bv, len, p, "S2Evar(") || text_has(bv, len, p, "S2Eexi(") then
+    (if p + 7 <= len then
+      (if name_start(byte_at(bv, len, p + 7)) then let
+        val d = step_digits(bv, len, step_text(bv, len, plain_name_end(bv, len, p + 7), "("))
+      in if text_has(bv, len, p, "S2Evar(") then step_text(bv, len, d, "))") else step_text(bv, len, d, ")") end
+      else ~1)
+    else ~1)
+  else ~1
+
+(* What stands for the variable number of the package form at p *)
+fn put_package_number {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len}
+  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p, out: !$B.builder_v >> $B.builder_v): void =
+  if text_has(bv, len, p, "S2EVar(") then
+    (if step_text(bv, len, step_digits(bv, len, p + 7), "->") >= 0 then bput_v(out, "S2EVar(_->") else bput_v(out, "S2EVar(_)"))
+  else if byte_at(bv, len, p) = 36 then bput_v(out, "$_")
+  else if p + 7 <= len then
+    (if text_has(bv, len, p, "S2Evar(") then let
+      val () = bput_v(out, "S2Evar(")
+      val () = put_range(bv, len, p + 7, plain_name_end(bv, len, p + 7), out)
+    in bput_v(out, "(_))") end
+    else let
+      val () = bput_v(out, "S2Eexi(")
+      val () = put_range(bv, len, p + 7, plain_name_end(bv, len, p + 7), out)
+    in bput_v(out, "(_)") end)
+  else ()
+
+(* bv[a, b) appended to out with its variable numbers as the package form has them *)
+fun put_unnumbered_package {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len} .<len - p>.
+  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p, b: xi, out: !$B.builder_v >> $B.builder_v): void =
+  if p >= len then ()
+  else if p >= b then ()
+  else let
+    val q = package_number_end(bv, len, p)
+  in
+    if q > p then
+      (if q <= b then let
+        val () = put_package_number(bv, len, p, out)
+      in put_unnumbered_package(bv, len, q, b, out) end
+      else let
+        val () = put_char_v(out, peek(bv, p, len))
+      in put_unnumbered_package(bv, len, p + 1, b, out) end)
+    else let
+      val () = put_char_v(out, peek(bv, p, len))
+    in put_unnumbered_package(bv, len, p + 1, b, out) end
+  end
+
+(* bv[a, b) with its variable numbers as "_", in the form of a package
+   fixture's expect (package) or of a snippet's *)
+fn put_unnumbered_as {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len}
+  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p, b: xi, out: !$B.builder_v >> $B.builder_v, package: bool): void =
+  if package then put_unnumbered_package(bv, len, p, b, out) else put_unnumbered(bv, len, p, b, out)
+
 (* ============================================================
    The snippet's declarations
    ============================================================ *)
@@ -631,7 +745,7 @@ fun walk_log {bv_cap:pos}{mv_cap:pos} {l:agz}{ls:agz}{len:nat | len <= bv_cap}{p
   (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p, in_error: bool, count: int,
    mv: !$A.borrow(byte, ls, mv_cap), mlen: int mlen, first: int, want: int,
    raw: !$B.builder_v >> $B.builder_v, norm: !$B.builder_v >> $B.builder_v,
-   problem: !$B.builder_v >> $B.builder_v): int = let
+   problem: !$B.builder_v >> $B.builder_v, package: bool): int = let
   val e = line_end(bv, len, p, true)
   val @(is_header, path_end, lineno, msg) = header_parse(bv, len, p, e)
   (* the path must end with "/" and the module *)
@@ -649,19 +763,19 @@ fun walk_log {bv_cap:pos}{mv_cap:pos} {l:agz}{ls:agz}{len:nat | len <= bv_cap}{p
       else if snippet_line <> want then let
           val () = bput_v(problem, "an error is at line ")
           val () = put_int_v(problem, snippet_line)
-          val () = bput_v(problem, " of its snippet, not ")
+          val () = (if package then bput_v(problem, " of its bin, not ") else bput_v(problem, " of its snippet, not "))
           val () = put_int_v(problem, want)
           val () = bput_v(problem, ": ")
         in put_range(bv, len, msg, e, problem) end
       else let
           val () = put_range(bv, len, msg, e, raw)
           val () = put_char_v(raw, 10)
-          val () = put_unnumbered(bv, len, msg, e, norm)
+          val () = put_unnumbered_as(bv, len, msg, e, norm, package)
         in put_char_v(norm, 10) end)
     else if continues then let
       val () = put_range(bv, len, p, e, raw)
       val () = put_char_v(raw, 10)
-      val () = put_unnumbered(bv, len, p, e, norm)
+      val () = put_unnumbered_as(bv, len, p, e, norm, package)
     in put_char_v(norm, 10) end
     else ()): void
   val count2 = (if is_header then count + 1 else count): int
@@ -669,7 +783,7 @@ fun walk_log {bv_cap:pos}{mv_cap:pos} {l:agz}{ls:agz}{len:nat | len <= bv_cap}{p
 in
   if bytes_in(problem) > 0 then count2
   else if e >= len then count2
-  else walk_log(bv, len, next_line(bv, len, e, true), still, count2, mv, mlen, first, want, raw, norm, problem)
+  else walk_log(bv, len, next_line(bv, len, e, true), still, count2, mv, mlen, first, want, raw, norm, problem, package)
 end
 
 (* What the unmatched constructors of a log say about one named (fixtures among) *)
@@ -727,7 +841,7 @@ fn judge_in {lv_cap:pos}{ev_cap:pos}{sv_cap:pos}{mv_cap:pos} {l1,l2,l3,l4:agz}{e
    ev: !$A.borrow(byte, l2, ev_cap), elen: int elen,
    sv: !$A.borrow(byte, l3, sv_cap), slen: int slen,
    mv: !$A.borrow(byte, l4, mv_cap), mlen: int mlen, first: int,
-   problem: !$B.builder_v >> $B.builder_v): void = let
+   problem: !$B.builder_v >> $B.builder_v, package: bool): void = let
   (* the expect: line 1 "function <name>", line 2 "line <n>", the rest *)
   val e1 = line_end(ev, elen, 0, false)
   val s1 = e1 + 1
@@ -750,18 +864,18 @@ fn judge_in {lv_cap:pos}{ev_cap:pos}{sv_cap:pos}{mv_cap:pos} {l1,l2,l3,l4:agz}{e
   val () = (if bytes_in(problem) = 0 && ~same then let
       val () = bput_v(problem, "line ")
       val () = put_int_v(problem, wanted)
-      val () = bput_v(problem, " of its snippet is not in ")
+      val () = (if package then bput_v(problem, " of its bin is not in ") else bput_v(problem, " of its snippet is not in "))
     in put_range(ev, elen, ns, ne, problem) end
     else ())
   (* patsopt's errors: each checked, its text kept *)
   var raw : $B.builder_v = $B.create()
   var norm : $B.builder_v = $B.create()
-  val count = (if bytes_in(problem) = 0 then walk_log(lv, llen, 0, false, 0, mv, mlen, first, wanted, raw, norm, problem) else 0): int
+  val count = (if bytes_in(problem) = 0 then walk_log(lv, llen, 0, false, 0, mv, mlen, first, wanted, raw, norm, problem, package) else 0): int
   val () = (if bytes_in(problem) = 0 && count = 0 then bput_v(problem, "no error of patsopt's") else ())
   (* the expected text from the expect's third line, a line feed after each *)
   var want : $B.builder_v = $B.create()
   val s3 = e2 + 1
-  val () = (if s3 <= elen then put_unnumbered(ev, elen, s3, elen, want) else ())
+  val () = (if s3 <= elen then put_unnumbered_as(ev, elen, s3, elen, want, package) else ())
   val () = put_char_v(want, 10)
   val @(na, nl) = $B.into_arr(norm)
   val @(wa, wl) = $B.into_arr(want)
@@ -807,9 +921,9 @@ fn judge {lv_cap:pos}{ev_cap:pos}{sv_cap:pos}{mv_cap:pos} {l1,l2,l3,l4:agz}{llen
    ev: !$A.borrow(byte, l2, ev_cap), elen0: int elen0,
    sv: !$A.borrow(byte, l3, sv_cap), slen: int slen,
    mv: !$A.borrow(byte, l4, mv_cap), mlen: int mlen, first: int,
-   problem: !$B.builder_v >> $B.builder_v): void = let
+   problem: !$B.builder_v >> $B.builder_v, package: bool): void = let
   val elen = trim_feeds(ev, elen0)
-in judge_in(lv, llen, ev, elen, sv, slen, mv, mlen, first, problem) end
+in judge_in(lv, llen, ev, elen, sv, slen, mv, mlen, first, problem, package) end
 
 (* ============================================================
    --bless: the expect a reject fixture's observed error gives (fixtures bless)
@@ -838,12 +952,12 @@ fn bless_in {lv_cap:pos}{sv_cap:pos}{mv_cap:pos} {l1,l3,l4:agz}{llen:nat | llen 
   (lv: !$A.borrow(byte, l1, lv_cap), llen: int llen,
    sv: !$A.borrow(byte, l3, sv_cap), slen: int slen,
    mv: !$A.borrow(byte, l4, mv_cap), mlen: int mlen, first: int,
-   problem: !$B.builder_v >> $B.builder_v, out: !$B.builder_v >> $B.builder_v): void = let
+   problem: !$B.builder_v >> $B.builder_v, out: !$B.builder_v >> $B.builder_v, package: bool): void = let
   val header_line = first_error_line(lv, llen, 0)
   val want = header_line - first + 1
   var raw : $B.builder_v = $B.create()
   var norm : $B.builder_v = $B.create()
-  val count = walk_log(lv, llen, 0, false, 0, mv, mlen, first, want, raw, norm, problem)
+  val count = walk_log(lv, llen, 0, false, 0, mv, mlen, first, want, raw, norm, problem, package)
   val () = (if bytes_in(problem) = 0 && count = 0 then bput_v(problem, "no error of patsopt's") else ())
   val @(ds, de) = enclosing(sv, slen, 0, 1, want, ~1, ~1)
   val ds1 = g1ofg0(ds)
@@ -852,7 +966,7 @@ fn bless_in {lv_cap:pos}{sv_cap:pos}{mv_cap:pos} {l1,l3,l4:agz}{llen:nat | llen 
   val () = (if bytes_in(problem) = 0 && ~named then let
       val () = bput_v(problem, "line ")
       val () = put_int_v(problem, want)
-    in bput_v(problem, " of its snippet is in no declaration") end
+    in (if package then bput_v(problem, " of its bin is in no declaration") else bput_v(problem, " of its snippet is in no declaration")) end
     else ())
   val @(na, nl) = $B.into_arr(norm)
   val @(ra, rl) = $B.into_arr(raw)
@@ -898,10 +1012,10 @@ in rc end
    ============================================================ *)
 
 (* Whether a run judges the rejects' expects, writes them (--bless: fixtures bless) or lists the
-   fixtures a change reaches (--list-affected or --changed-since: fixtures list-affected) *)
+   fixtures a change reaches (--list-affected: fixtures list-affected) *)
 datatype fixtures_mode = FixturesVerify | FixturesBless | FixturesList
 
-typedef settings = @{program= xi, directory= xi, work= xi, repository= xi, memo= xi, cold= int, prune= int, mode= fixtures_mode, since= xi}
+typedef settings = @{program= xi, directory= xi, work= xi, repository= xi, memo= xi, cold= int, prune= int, mode= fixtures_mode}
 
 (* The string at s of cfg (up to its NUL) appended to out *)
 fun put_cfg_from {cfg_cap:pos} {l:agz}{cfg_len:nat | cfg_len <= cfg_cap}{s:nat | s <= cfg_len} .<cfg_len - s>.
@@ -1104,10 +1218,12 @@ in r end
 fn path_write (b: $B.builder_v, content: $B.builder_v): bool = let
   val @(a, n) = nul_path(b)
   val @(fz, bv) = $A.freeze<byte>(a)
-  val r = write_settle(bv, n, write_file_from_builder_m(bv, n, content))
+  val r = (case+ write_settled(bv, n, write_file_from_builder_m(bv, n, content)) of
+    | ~Settled() => true
+    | ~Failed() => false): bool
   val () = $A.drop<byte>(fz, bv)
   val () = $A.free<byte>($A.thaw<byte>(fz))
-in r = 0 end
+in r end
 
 (* rm -f of the file (the process package has no unlink) *)
 fn path_remove (b: $B.builder_v): void = let
@@ -1516,9 +1632,12 @@ fn res_check {rv_cap:pos}{key_cap:pos} {l:agz}{lk:agz}{n:nat | n <= rv_cap}{key_
    then the log it printed, check.seconds 0 and check.memo says hit); 100 for
    a miss. In a cold run (cold) an entry that would have been served is
    not: its result (pass or log, and the log) is kept in <work>/memo.prior
-   for the audit of the run's own result, and the answer is a miss. *)
+   for the audit of the run's own result, and the answer is a miss. A
+   package fixture's .key (package) is the key's text itself, every input by
+   its sha256, so it is as it says when its own sha256 is the key; a
+   snippet's is a closure of files, judged by closure_key_equal. *)
 fn lookup {cfg_cap:pos}{memo_cap:pos}{key_cap:pos} {l:agz}{lm:agz}{lk:agz}{cfg_len:nat | cfg_len <= cfg_cap}{mlen:nat | mlen <= memo_cap}{key_len:nat | key_len <= key_cap} (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings,
-  is_accept: bool, cold: bool, memo: !$A.borrow(byte, lm, memo_cap), mlen: int mlen,
+  is_accept: bool, cold: bool, package: bool, memo: !$A.borrow(byte, lm, memo_cap), mlen: int mlen,
   key: !$A.borrow(byte, lk, key_cap), key_len: int key_len): int = let
   val marked = path_exists(memo_plus(memo, mlen, "/.bats-fixtures-memo"))
   val rpath = entry_path(memo, mlen, key, key_len, ".res")
@@ -1532,7 +1651,13 @@ fn lookup {cfg_cap:pos}{memo_cap:pos}{key_cap:pos} {l:agz}{lm:agz}{lk:agz}{cfg_l
   val kh2 = kh
   val same_key = (if kdone then hex_is(kh2, bv_r, rn, cl) else let val () = $B.builder_free(kh2) in false end): bool
   val kpath2 = entry_path(memo, mlen, key, key_len, ".key")
-  val fresh = (if same_key then let
+  val fresh = (if same_key then
+    (if package then let
+      var kh3 : $B.builder_v = $B.create()
+      val hashed = path_sha(kpath2, kh3)
+      val kh4 = kh3
+    in (if hashed then hex_is(kh4, key, key_len, 0) else let val () = $B.builder_free(kh4) in false end) end
+    else let
       val @(a, a_len) = nul_path(kpath2)
       val @(fz_a, bv_a) = $A.freeze<byte>(a)
       (* a check ran in a process of its own since any digest kept here *)
@@ -1540,7 +1665,7 @@ fn lookup {cfg_cap:pos}{memo_cap:pos}{key_cap:pos} {l:agz}{lm:agz}{lk:agz}{cfg_l
       val r = closure_key_equal(bv_a, a_len)
       val () = $A.drop<byte>(fz_a, bv_a)
       val () = $A.free<byte>($A.thaw<byte>(fz_a))
-    in r end else let val () = $B.builder_free(kpath2) in false end): bool
+    in r end) else let val () = $B.builder_free(kpath2) in false end): bool
   val status = (if fresh then let
       var lb : $B.builder_v = $B.create()
       val () = (if is_accept then () else copy_to_builder_v(bv_r, cl + 65, rn - 65, rn, lb))
@@ -1602,7 +1727,7 @@ in
       val () = used_add(cfg, cfg_len, w, ku)
       val @(ma, mn) = $B.into_arr(md)
       val @(fz_m, bv_m) = $A.freeze<byte>(ma)
-      val st = lookup(cfg, cfg_len, w, is_accept, cold, bv_m, mn, bv_k, kn)
+      val st = lookup(cfg, cfg_len, w, is_accept, cold, false, bv_m, mn, bv_k, kn)
       (* a miss: the closure the check will read, as the base has it *)
       val st2 = (if st = 100 then let
           val kept = closure_state(cfg, cfg_len, w, bv_f, mlen)
@@ -1759,11 +1884,13 @@ fn audit {cfg_cap:pos}{nv_cap:pos}{memo_cap:pos}{key_cap:pos} {l:agz}{lm:agz}{lk
   val () = $A.drop<byte>(fz, pv)
 in ($A.free<byte>($A.thaw<byte>(fz)); stale) end
 
-(* The store, in the app (the current directory): what the check just run
-   said is audited (a cold run) and kept *)
-fn store_in {cfg_cap:pos}{mv_cap:pos}{bv_f_cap:pos} {l:agz}{lm:agz}{lx:agz}{mv_len:nat | mv_len <= mv_cap}{a,e:nat | a <= e; e <= mv_len}{cfg_len:nat | cfg_len <= cfg_cap}{mlen:nat | mlen <= bv_f_cap}
-  (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings, mv: !$A.borrow(byte, lm, mv_cap), mv_len: int mv_len, a: int a, e: int e,
-   bv_f: !$A.borrow(byte, lx, bv_f_cap), mlen: int mlen, is_accept: bool, status: int): void = let
+(* What the check just run said, audited (a cold run) and kept under the key
+   of <work>/memo.key, the .key's bytes from <work>/memo.closure: the log is
+   kept with the directory the check ran in (pb, with its final slash) written
+   /app/, and only when the caller's own conditions (usable_too) hold *)
+fn store_core {cfg_cap:pos} {l:agz}{cfg_len:nat | cfg_len <= cfg_cap}
+  (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings, is_accept: bool, status: int,
+   pb: $B.builder_v, usable_too: bool): void = let
   val @(ka, kn, _) = path_read(work_text(cfg, cfg_len, w, "memo.key"))
   val @(fz_k, bv_k) = $A.freeze<byte>(ka)
   var md : $B.builder_v = $B.create()
@@ -1775,9 +1902,6 @@ fn store_in {cfg_cap:pos}{mv_cap:pos}{bv_f_cap:pos} {l:agz}{lm:agz}{lx:agz}{mv_l
   val @(fz_l, bv_l) = $A.freeze<byte>(la)
   val want_pass = (is_accept && status = 0): bool
   val want_log0 = (~is_accept && status = 1 && log_read && ln > 0 && has_error_from(bv_l, ln, 0)): bool
-  var pb : $B.builder_v = $B.create()
-  val () = cwd_into(pb)
-  val () = put_char_v(pb, 47)
   val @(pa, pn) = $B.into_arr(pb)
   val @(fz_p, bv_p) = $A.freeze<byte>(pa)
   var nb : $B.builder_v = $B.create()
@@ -1789,10 +1913,7 @@ fn store_in {cfg_cap:pos}{mv_cap:pos}{bv_f_cap:pos} {l:agz}{lm:agz}{lx:agz}{mv_l
   val usable = (kn >= 64 && have_dir): bool
   val stale = (if usable then audit(cfg, cfg_len, w, want_pass, want_log, bv_n, nn, status, bv_m, mn, bv_k, kn) else false): bool
   val keep = (usable && (want_pass || want_log)): bool
-  val clean = (if keep then
-      (~path_exists(work_text(cfg, cfg_len, w, "memo.nostore")) && ~snippet_loads(cfg, cfg_len, w, mv, mv_len, a, e)
-        && iface_same(cfg, cfg_len, w, bv_f, mlen) && memo_ready(bv_m, mn) && memo_subdir(bv_m, mn, bv_k, kn))
-    else false): bool
+  val clean = (if keep then (usable_too && memo_ready(bv_m, mn) && memo_subdir(bv_m, mn, bv_k, kn)) else false): bool
   val () = (if clean then let
       (* the closure's key, then the result that names it *)
       val @(ca, cn, _) = path_read(work_text(cfg, cfg_len, w, "memo.closure"))
@@ -1822,6 +1943,19 @@ fn store_in {cfg_cap:pos}{mv_cap:pos}{bv_f_cap:pos} {l:agz}{lm:agz}{lx:agz}{mv_l
   val () = $A.drop<byte>(fz_m, bv_m)
   val () = $A.free<byte>($A.thaw<byte>(fz_m))
 in ($A.drop<byte>(fz_k, bv_k); $A.free<byte>($A.thaw<byte>(fz_k))) end
+
+(* The store, in the app (the current directory): what the check just run
+   said is audited (a cold run) and kept, unless the probe kept no closure,
+   the snippet loads a file or it changed the module's interface *)
+fn store_in {cfg_cap:pos}{mv_cap:pos}{bv_f_cap:pos} {l:agz}{lm:agz}{lx:agz}{mv_len:nat | mv_len <= mv_cap}{a,e:nat | a <= e; e <= mv_len}{cfg_len:nat | cfg_len <= cfg_cap}{mlen:nat | mlen <= bv_f_cap}
+  (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings, mv: !$A.borrow(byte, lm, mv_cap), mv_len: int mv_len, a: int a, e: int e,
+   bv_f: !$A.borrow(byte, lx, bv_f_cap), mlen: int mlen, is_accept: bool, status: int): void = let
+  var pb : $B.builder_v = $B.create()
+  val () = cwd_into(pb)
+  val () = put_char_v(pb, 47)
+  val usable_too = (~path_exists(work_text(cfg, cfg_len, w, "memo.nostore")) && ~snippet_loads(cfg, cfg_len, w, mv, mv_len, a, e)
+    && iface_same(cfg, cfg_len, w, bv_f, mlen)): bool
+in store_core(cfg, cfg_len, w, is_accept, status, pb, usable_too) end
 
 (* The store: the app is the current directory while it runs *)
 fn memo_store {cfg_cap:pos}{mv_cap:pos}{bv_f_cap:pos} {l:agz}{lm:agz}{lx:agz}{mv_len:nat | mv_len <= mv_cap}{a,e:nat | a <= e; e <= mv_len}{cfg_len:nat | cfg_len <= cfg_cap}{mlen:nat | mlen <= bv_f_cap}
@@ -2142,20 +2276,20 @@ fn bless_member {cfg_cap:pos}{mv_cap:pos}{lv_cap:pos}{xv_cap:pos}{sv_cap:pos}{fv
    xv: !$A.borrow(byte, l2, xv_cap), xlen: int xlen,
    sv: !$A.borrow(byte, l3, sv_cap), slen: int slen,
    fv: !$A.borrow(byte, l4, fv_cap), mlen: int mlen,
-   at: int, rc: int, hit: bool, elapsed: int): void = let
+   at: int, rc: int, hit: bool, elapsed: int, package: bool): void = let
   var problem : $B.builder_v = $B.create()
   var out : $B.builder_v = $B.create()
   val () = (if rc = 0 then bput_v(problem, "it type-checks, so there is no error to write")
-    else bless_in(lv, llen, sv, slen, fv, mlen, at, problem, out))
+    else bless_in(lv, llen, sv, slen, fv, mlen, at, problem, out, package))
   val @(pa, pn) = $B.into_arr(problem)
   val @(oa, on) = $B.into_arr(out)
   val @(fz_p, bv_p) = $A.freeze<byte>(pa)
   val @(fz_o, bv_o) = $A.freeze<byte>(oa)
   (* the new expect against the log, and the old one *)
   var fresh : $B.builder_v = $B.create()
-  val () = (if pn = 0 then judge(lv, llen, bv_o, on, sv, slen, fv, mlen, at, fresh) else ())
+  val () = (if pn = 0 then judge(lv, llen, bv_o, on, sv, slen, fv, mlen, at, fresh, package) else ())
   var old : $B.builder_v = $B.create()
-  val () = (if pn = 0 then judge(lv, llen, xv, xlen, sv, slen, fv, mlen, at, old) else ())
+  val () = (if pn = 0 then judge(lv, llen, xv, xlen, sv, slen, fv, mlen, at, old, package) else ())
   val @(ga, gn) = $B.into_arr(fresh)
   val @(da, dn) = $B.into_arr(old)
   val @(fz_g, bv_g) = $A.freeze<byte>(ga)
@@ -2390,9 +2524,74 @@ fn list_member {cfg_cap:pos}{mv_cap:pos}{bv_f_cap:pos}{chg_cap:pos}{cc:pos} {l:a
     val () = restore_copy(cfg, cfg_len, w, bv_f, mlen, true)
   in r end
 
-(* Runs the fixture whose name is mv[a, e) (accept/<name> or reject/<name>)
-   in the checked copy, and says how it went *)
-fn run_member {cfg_cap:pos}{mv_cap:pos} {l:agz}{lm:agz}{cfg_len:nat | cfg_len <= cfg_cap}{mv_len:nat | mv_len <= mv_cap}{a,e:nat | a <= e; e <= mv_len}
+(* What the check of a fixture said, judged and printed: the check's status
+   rc (from the memo when hit) and its log in <work>/check.log; xv is the
+   fixture's expect, sv the source its lines are counted in (from line at of
+   the module fv[0, mlen)) *)
+fn say_verdict {cfg_cap:pos}{mv_cap:pos}{xv_cap:pos}{sv_cap:pos}{fv_cap:pos}
+  {l:agz}{lm:agz}{l2,l3,l4:agz}{cfg_len:nat | cfg_len <= cfg_cap}{mv_len:nat | mv_len <= mv_cap}{a,e:nat | a <= e; e <= mv_len}
+  {xlen:nat | xlen <= xv_cap}{slen:nat | slen <= sv_cap}{mlen:nat | mlen <= fv_cap}
+  (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings,
+   mv: !$A.borrow(byte, lm, mv_cap), mv_len: int mv_len, a: int a, e: int e,
+   bv_x: !$A.borrow(byte, l2, xv_cap), xlen: int xlen,
+   bv_s: !$A.borrow(byte, l3, sv_cap), slen: int slen,
+   bv_f: !$A.borrow(byte, l4, fv_cap), mlen: int mlen,
+   at: int, is_accept: bool, is_bless: bool, rc: int, hit: bool, package: bool): void = let
+      val elapsed = read_elapsed(cfg, cfg_len, w)
+      val stale = (read_text_there(cfg, cfg_len, w, "check.stale") > 0): bool
+      val marker = (if hit then " [memo]" else ""): string
+      val @(la, llen, log_read) = read_file_text(log_path(cfg, cfg_len, w))
+      val @(fz_l, bv_l) = $A.freeze<byte>(la)
+      val () = (if stale then let
+          val () = fail_member(mv, mv_len, a, e)
+          val () = print! (": ")
+        in print_text_there(cfg, cfg_len, w, "check.stale") end
+        else if ~log_read then let
+          val () = fail_member(mv, mv_len, a, e)
+        in println! (": the check's log cannot be read") end
+        else if is_accept then
+          (if rc = 0 then let
+              val () = !g_passed := !g_passed + 1
+              val () = (if hit then !g_memo := !g_memo + 1 else ())
+              val () = print! ("ok   ")
+              val () = say_member(mv, mv_len, a, e)
+            in println! (" (", elapsed, " s)", marker) end
+          else let
+              val () = fail_member(mv, mv_len, a, e)
+              val () = println! (": should type-check")
+            in say_failed_lines(bv_l, llen) end)
+        else if is_bless then
+          bless_member(cfg, cfg_len, w, mv, mv_len, a, e, bv_l, llen, bv_x, xlen, bv_s, slen, bv_f, mlen, at, rc, hit, elapsed, package)
+        else
+          (if rc = 0 then let
+              val () = fail_member(mv, mv_len, a, e)
+            in println! (": should be rejected") end
+          else let
+              var problem : $B.builder_v = $B.create()
+              val () = judge(bv_l, llen, bv_x, xlen, bv_s, slen, bv_f, mlen, at, problem, package)
+              val @(pa2, pl2) = $B.into_arr(problem)
+              val @(fz_q, bv_q) = $A.freeze<byte>(pa2)
+              val () = (if pl2 > 0 then let
+                  val () = fail_member(mv, mv_len, a, e)
+                  val () = print! (": rejected, but not as its expect says: ")
+                  val () = print_borrow(bv_q, 0, pl2, pl2)
+                  val () = println! ()
+                in say_failed_lines(bv_l, llen) end
+                else let
+                  val () = !g_passed := !g_passed + 1
+                  val () = (if hit then !g_memo := !g_memo + 1 else ())
+                  val () = print! ("ok   ")
+                  val () = say_member(mv, mv_len, a, e)
+                in println! (" (", elapsed, " s)", marker) end)
+              val () = $A.drop<byte>(fz_q, bv_q)
+              val () = $A.free<byte>($A.thaw<byte>(fz_q))
+            in () end))
+      val () = $A.drop<byte>(fz_l, bv_l)
+in $A.free<byte>($A.thaw<byte>(fz_l)) end
+
+(* Runs the fixture whose name is mv[a, e) (accept/<name> or reject/<name>),
+   a snippet, in the checked copy, and says how it went *)
+fn run_snippet_member {cfg_cap:pos}{mv_cap:pos} {l:agz}{lm:agz}{cfg_len:nat | cfg_len <= cfg_cap}{mv_len:nat | mv_len <= mv_cap}{a,e:nat | a <= e; e <= mv_len}
   (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings, mv: !$A.borrow(byte, lm, mv_cap), mv_len: int mv_len, a: int a, e: int e): void = let
   val is_accept = text_has(mv, e, a, "accept/")
   val is_bless = (case+ w.mode of
@@ -2519,57 +2718,7 @@ in
           val () = memo_store(cfg, cfg_len, w, mv, mv_len, a, e, bv_f, mlen, is_accept, ran)
         in ran end
         else probed): int
-      val elapsed = read_elapsed(cfg, cfg_len, w)
-      val stale = (read_text_there(cfg, cfg_len, w, "check.stale") > 0): bool
-      val marker = (if hit then " [memo]" else ""): string
-      val @(la, llen, log_read) = read_file_text(log_path(cfg, cfg_len, w))
-      val @(fz_l, bv_l) = $A.freeze<byte>(la)
-      val () = (if stale then let
-          val () = fail_member(mv, mv_len, a, e)
-          val () = print! (": ")
-        in print_text_there(cfg, cfg_len, w, "check.stale") end
-        else if ~log_read then let
-          val () = fail_member(mv, mv_len, a, e)
-        in println! (": the check's log cannot be read") end
-        else if is_accept then
-          (if rc = 0 then let
-              val () = !g_passed := !g_passed + 1
-              val () = (if hit then !g_memo := !g_memo + 1 else ())
-              val () = print! ("ok   ")
-              val () = say_member(mv, mv_len, a, e)
-            in println! (" (", elapsed, " s)", marker) end
-          else let
-              val () = fail_member(mv, mv_len, a, e)
-              val () = println! (": should type-check")
-            in say_failed_lines(bv_l, llen) end)
-        else if is_bless then
-          bless_member(cfg, cfg_len, w, mv, mv_len, a, e, bv_l, llen, bv_x, xlen, bv_s, slen, bv_f, mlen, at, rc, hit, elapsed)
-        else
-          (if rc = 0 then let
-              val () = fail_member(mv, mv_len, a, e)
-            in println! (": should be rejected") end
-          else let
-              var problem : $B.builder_v = $B.create()
-              val () = judge(bv_l, llen, bv_x, xlen, bv_s, slen, bv_f, mlen, at, problem)
-              val @(pa2, pl2) = $B.into_arr(problem)
-              val @(fz_q, bv_q) = $A.freeze<byte>(pa2)
-              val () = (if pl2 > 0 then let
-                  val () = fail_member(mv, mv_len, a, e)
-                  val () = print! (": rejected, but not as its expect says: ")
-                  val () = print_borrow(bv_q, 0, pl2, pl2)
-                  val () = println! ()
-                in say_failed_lines(bv_l, llen) end
-                else let
-                  val () = !g_passed := !g_passed + 1
-                  val () = (if hit then !g_memo := !g_memo + 1 else ())
-                  val () = print! ("ok   ")
-                  val () = say_member(mv, mv_len, a, e)
-                in println! (" (", elapsed, " s)", marker) end)
-              val () = $A.drop<byte>(fz_q, bv_q)
-              val () = $A.free<byte>($A.thaw<byte>(fz_q))
-            in () end))
-      val () = $A.drop<byte>(fz_l, bv_l)
-      val () = $A.free<byte>($A.thaw<byte>(fz_l))
+      val () = say_verdict(cfg, cfg_len, w, mv, mv_len, a, e, bv_x, xlen, bv_s, slen, bv_f, mlen, at, is_accept, is_bless, rc, hit, false)
       val () = restore_copy(cfg, cfg_len, w, bv_f, mlen, hit)
       val () = $A.drop<byte>(fz_f, bv_f)
       val () = $A.free<byte>($A.thaw<byte>(fz_f))
@@ -2583,6 +2732,297 @@ in
   end
 end
 
+(* ============================================================
+   A fixture that is a package (bats-lang/bats#543, keyword: package fixture)
+
+     <dir>/accept/<name>/  bats.toml, src/bin/<bin>.bats
+     <dir>/reject/<name>/  bats.toml, src/bin/<bin>.bats, expect
+
+   A bin of its own that depends on the package under test and calls its
+   public API from outside, as arith's, sha256's and array's tests/static
+   are. The project (its copy in <work>/app) is uploaded once a run to a
+   scratch copy of the repository (<work>/repo), with no other archive of
+   the package left in it, as their tests/static/run.sh does; each fixture
+   is copied to <work>/pkg, locked (bats lock --dev) and built (bats build
+   --only debug --only native). The expect is judged as a snippet's, its
+   lines those of src/bin/<bin>.bats. The memo's key is every file of the
+   fixture but its expect, the lock's other packages, every source of the
+   upload (bats.toml and src/) and the toolchain's stamp, each by sha256.
+   ============================================================ *)
+
+(* Whether the run uploaded the project: 0 not yet, 1 it did, 2 it could not *)
+val g_package = ref<int>(0)
+
+(* Whether the fixture mv[a, e) is a package: a bats.toml and no snippet.bats *)
+fn is_package_fixture {cfg_cap:pos}{mv_cap:pos} {l:agz}{lm:agz}{cfg_len:nat | cfg_len <= cfg_cap}{mv_len:nat | mv_len <= mv_cap}{a,e:nat | a <= e; e <= mv_len}
+  (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings, mv: !$A.borrow(byte, lm, mv_cap), mv_len: int mv_len, a: int a, e: int e): bool =
+  path_exists(fixture_text(cfg, cfg_len, w, mv, mv_len, a, e, "bats.toml"))
+  && ~path_exists(fixture_text(cfg, cfg_len, w, mv, mv_len, a, e, "snippet.bats"))
+
+(* The scratch repository: --repository (else BATS_REPOSITORY) copied to
+   <work>/repo, the app's bats.toml and src/ recorded in a git of their own
+   (<work>/upsrc: bats upload refuses a dirty tree, and a fixture run edits
+   none of the project's files) and uploaded to <work>/up, and put in the
+   scratch repository in place of every archive of the package; the
+   package's name to <work>/pkg.name, the upload's sources (bats.toml and
+   src/, a path a line) to <work>/pkg.sources, what failed to
+   <work>/upload.log. The system copies trees (the file package has no copy:
+   fixtures-memo.md) and bats upload makes the archive. 0 when it is ready *)
+fn package_upload {cfg_cap:pos} {l:agz}{cfg_len:nat | cfg_len <= cfg_cap} (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings): int = let
+  var work : $B.builder_v = $B.create()
+  val () = put_cfg(cfg, cfg_len, w.work, work)
+  var repository : $B.builder_v = $B.create()
+  val () = (if w.repository >= 0 then put_cfg(cfg, cfg_len, w.repository, repository) else ())
+in
+  run_sh("w=$1; prog=$2; repo=$3; log=$w/upload.log; : > \"$log\" || exit 98; case $prog in */*) prog=$(cd \"$(dirname \"$prog\")\" && pwd)/$(basename \"$prog\") ;; esac; [ -n \"$repo\" ] || repo=${BATS_REPOSITORY:-}; if [ -z \"$repo\" ]; then echo 'a fixture that is a package needs the package repository: --repository <dir> or BATS_REPOSITORY' > \"$log\"; exit 1; fi; case $repo in /*) ;; *) repo=$PWD/$repo ;; esac; rm -rf \"$w/repo\" \"$w/up\" \"$w/upsrc\" && mkdir -p \"$w/repo\" \"$w/up\" \"$w/upsrc\" || exit 98; (cd \"$repo\" && tar cf - --exclude=./.git .) | (cd \"$w/repo\" && tar xf -) || { echo \"the repository $repo cannot be copied\" > \"$log\"; exit 1; }; cp -R \"$w/app/bats.toml\" \"$w/app/src\" \"$w/upsrc/\" && printf 'build/\\ndocs/\\n' > \"$w/upsrc/.gitignore\" || exit 98; unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR; cd \"$w/upsrc\" && { git init -q . && git -c core.hooksPath=/dev/null add -A && git -c user.name=bats -c user.email=bats@localhost -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m 'bats fixtures'; } > \"$log\" 2>&1 || { echo 'git cannot record the sources to upload' >> \"$log\"; exit 1; }; \"$prog\" upload --repository \"$w/up\" > \"$log\" 2>&1 || exit 1; a=$(cd \"$w/up\" && find . -type f -name '*.bats'); n=$(dirname \"$a\"); n=${n#./}; if [ -z \"$a\" ] || [ ! -f \"$w/up/$a\" ] || [ \"$n\" = . ]; then echo 'bats upload left no one archive' >> \"$log\"; exit 1; fi; printf '%s\\n' \"$n\" > \"$w/pkg.name\" && rm -rf \"$w/repo/$n\" && mkdir -p \"$w/repo/$n\" && cp \"$w/up/$n\"/* \"$w/repo/$n/\" && cd \"$w/upsrc\" && find bats.toml src -type f | LC_ALL=C sort > \"$w/pkg.sources\"",
+    $L.list_vt_cons(mk_arg(work), $L.list_vt_cons(cfg_arg(cfg, cfg_len, w.program), $L.list_vt_cons(mk_arg(repository),
+    $L.list_vt_nil()))))
+end
+
+(* The fixture mv[a, e) copied to <work>/pkg and locked against the scratch
+   repository: its bin to <work>/pkg.bin (src/bin/<bin>.bats), its files but
+   the expect to <work>/pkg.files (a path a line, from ./), the lock's lines
+   of the other packages to <work>/pkg.deps, the lock's output to
+   <work>/check.log. 0 when it is locked, 1 when the lock failed (the log
+   says why), 96 when it has not exactly one src/bin/*.bats, 98 when it
+   cannot be copied *)
+fn package_stage {cfg_cap:pos}{mv_cap:pos} {l:agz}{lm:agz}{cfg_len:nat | cfg_len <= cfg_cap}{mv_len:nat | mv_len <= mv_cap}{a,e:nat | a <= e; e <= mv_len}
+  (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings, mv: !$A.borrow(byte, lm, mv_cap), mv_len: int mv_len, a: int a, e: int e): int = let
+  var work : $B.builder_v = $B.create()
+  val () = put_cfg(cfg, cfg_len, w.work, work)
+in
+  run_sh("w=$1; prog=$2; fix=${3%/}; case $prog in */*) prog=$(cd \"$(dirname \"$prog\")\" && pwd)/$(basename \"$prog\") ;; esac; rm -rf \"$w/pkg\" \"$w/pkg.bin\" \"$w/pkg.files\" \"$w/pkg.deps\" && cp -R \"$fix\" \"$w/pkg\" && cd \"$w/pkg\" || exit 98; set -- src/bin/*.bats; if [ $# != 1 ] || [ ! -f \"$1\" ]; then exit 96; fi; printf '%s' \"$1\" > \"$w/pkg.bin\" && find . -type f ! -path ./expect | LC_ALL=C sort > \"$w/pkg.files\" || exit 98; s=$(date +%s); \"$prog\" lock --dev --repository \"$w/repo\" > \"$w/pkg.lock.log\" 2>&1; rc=$?; echo $(( $(date +%s) - s )) > \"$w/check.seconds\"; if [ $rc != 0 ]; then cp \"$w/pkg.lock.log\" \"$w/check.log\"; exit 1; fi; awk -v n=\"$(cat \"$w/pkg.name\")\" '$1 != n' bats.lock > \"$w/pkg.deps\" || exit 98",
+    $L.list_vt_cons(mk_arg(work), $L.list_vt_cons(cfg_arg(cfg, cfg_len, w.program),
+    $L.list_vt_cons(mk_arg(fixture_text(cfg, cfg_len, w, mv, mv_len, a, e, "")), $L.list_vt_nil()))))
+end
+
+(* bats build --only debug --only native of <work>/pkg, its output after the
+   lock's in <work>/check.log and its seconds in <work>/check.seconds: its
+   exit status *)
+fn package_build {cfg_cap:pos} {l:agz}{cfg_len:nat | cfg_len <= cfg_cap} (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings): int = let
+  var work : $B.builder_v = $B.create()
+  val () = put_cfg(cfg, cfg_len, w.work, work)
+in
+  run_sh("w=$1; prog=$2; case $prog in */*) prog=$(cd \"$(dirname \"$prog\")\" && pwd)/$(basename \"$prog\") ;; esac; s=$(date +%s); cd \"$w/pkg\" || exit 98; \"$prog\" build --only debug --only native --repository \"$w/repo\" > \"$w/check.log\" 2>&1; rc=$?; echo $(( $(date +%s) - s )) > \"$w/check.seconds\"; exit $rc",
+    $L.list_vt_cons(mk_arg(work), $L.list_vt_cons(cfg_arg(cfg, cfg_len, w.program), $L.list_vt_nil())))
+end
+
+(* For each line of lv[p, len) that is not empty, "<tag> <line> <the sha256
+   of the file base[0, bn) followed by the line>" and a line feed appended to
+   t; whether every file could be read (package fixture) *)
+fun hash_lines {lv_cap:pos}{bv_cap:pos} {l:agz}{lb:agz}{sl:nat}{len:nat | len <= lv_cap}{p:nat | p <= len}{bn:nat | bn <= bv_cap} .<len - p>.
+  (lv: !$A.borrow(byte, l, lv_cap), len: int len, p: int p, base: !$A.borrow(byte, lb, bv_cap), bn: int bn,
+   tag: string sl, t: !$B.builder_v >> $B.builder_v, ok: bool): bool = let
+  val e = line_end(lv, len, p, false)
+  val ok2 = (if e > p then let
+      val () = bput_v(t, tag)
+      val () = put_char_v(t, 32)
+      val () = put_range(lv, len, p, e, t)
+      val () = put_char_v(t, 32)
+      var path : $B.builder_v = $B.create()
+      val () = copy_to_builder_v(base, 0, bn, bn, path)
+      val () = put_range(lv, len, p, e, path)
+      val hashed = path_sha(path, t)
+      val () = put_char_v(t, 10)
+    in ok && hashed end
+    else ok): bool
+in
+  if e >= len then ok2 else hash_lines(lv, len, next_line(lv, len, e, false), base, bn, tag, t, ok2)
+end
+
+(* The text of a package fixture's key, appended to t (package fixture): its
+   bin, each of its files but the expect (pkg.files, as the fixture holds
+   them), the lock's other packages (pkg.deps: name, version and sha256 of
+   each archive), each source of the upload (pkg.sources, as the app holds
+   them) and the app's build/.bats_stamp (bats, patsopt, the C compiler, the
+   libraries and the linker), each by sha256. The archive itself is not
+   digested: bats upload writes the docs and zip their times, so its bytes
+   change at each run with the same sources. false when a file cannot be
+   read *)
+fn package_key_text {cfg_cap:pos}{mv_cap:pos} {l:agz}{lm:agz}{cfg_len:nat | cfg_len <= cfg_cap}{mv_len:nat | mv_len <= mv_cap}{a,e:nat | a <= e; e <= mv_len}
+  (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings, mv: !$A.borrow(byte, lm, mv_cap), mv_len: int mv_len, a: int a, e: int e,
+   t: !$B.builder_v >> $B.builder_v): bool = let
+  val () = bput_v(t, "bats-fixture-key 3 package\nbin ")
+  val @(ba, bn, b_read) = path_read(work_text(cfg, cfg_len, w, "pkg.bin"))
+  val @(fz_b, bv_b) = $A.freeze<byte>(ba)
+  val () = put_range(bv_b, bn, 0, bn, t)
+  val () = put_char_v(t, 10)
+  val @(fa, fl, f_read) = path_read(work_text(cfg, cfg_len, w, "pkg.files"))
+  val @(fz_f, bv_f) = $A.freeze<byte>(fa)
+  val @(da, dn) = $B.into_arr(fixture_text(cfg, cfg_len, w, mv, mv_len, a, e, ""))
+  val @(fz_d, bv_d) = $A.freeze<byte>(da)
+  val files_ok = (if f_read && fl > 0 then hash_lines(bv_f, fl, 0, bv_d, dn, "fixture", t, true) else false): bool
+  val () = bput_v(t, "deps ")
+  val deps_ok = path_sha(work_text(cfg, cfg_len, w, "pkg.deps"), t)
+  val () = put_char_v(t, 10)
+  val @(sa, sl, s_read) = path_read(work_text(cfg, cfg_len, w, "pkg.sources"))
+  val @(fz_s, bv_s) = $A.freeze<byte>(sa)
+  val @(pa, pn) = $B.into_arr(work_text(cfg, cfg_len, w, "app/"))
+  val @(fz_p, bv_p) = $A.freeze<byte>(pa)
+  val sources_ok = (if s_read && sl > 0 then hash_lines(bv_s, sl, 0, bv_p, pn, "source", t, true) else false): bool
+  val () = bput_v(t, "stamp ")
+  val stamp_ok = path_sha(work_text(cfg, cfg_len, w, "app/build/.bats_stamp"), t)
+  val () = put_char_v(t, 10)
+  val () = $A.drop<byte>(fz_p, bv_p)
+  val () = $A.free<byte>($A.thaw<byte>(fz_p))
+  val () = $A.drop<byte>(fz_s, bv_s)
+  val () = $A.free<byte>($A.thaw<byte>(fz_s))
+  val () = $A.drop<byte>(fz_d, bv_d)
+  val () = $A.free<byte>($A.thaw<byte>(fz_d))
+  val () = $A.drop<byte>(fz_f, bv_f)
+  val () = $A.free<byte>($A.thaw<byte>(fz_f))
+  val () = $A.drop<byte>(fz_b, bv_b)
+  val () = $A.free<byte>($A.thaw<byte>(fz_b))
+in b_read && bn > 0 && files_ok && deps_ok && sources_ok && stamp_ok end
+
+(* Looks the staged package fixture up in the memo: 100 when it must be
+   built, else the status the build had, served (lookup); the key to
+   <work>/memo.key and its text to <work>/memo.closure for the store *)
+fn package_probe {cfg_cap:pos}{mv_cap:pos} {l:agz}{lm:agz}{cfg_len:nat | cfg_len <= cfg_cap}{mv_len:nat | mv_len <= mv_cap}{a,e:nat | a <= e; e <= mv_len}
+  (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings, mv: !$A.borrow(byte, lm, mv_cap), mv_len: int mv_len, a: int a, e: int e,
+   is_accept: bool): int = let
+  var md0 : $B.builder_v = $B.create()
+  val have_dir = memo_dir_into(cfg, cfg_len, w, md0)
+  val md = md0
+in
+  if ~have_dir then let val () = $B.builder_free(md) in 100 end
+  else let
+    var t0 : $B.builder_v = $B.create()
+    val ok = package_key_text(cfg, cfg_len, w, mv, mv_len, a, e, t0)
+    val t = t0
+  in
+    if ~ok then let
+      val () = $B.builder_free(t)
+      val () = $B.builder_free(md)
+    in 100 end
+    else let
+      val @(ta, tn) = $B.into_arr(t)
+      val @(fz_t, bv_t) = $A.freeze<byte>(ta)
+      var kh : $B.builder_v = $B.create()
+      val () = put_sha_range(bv_t, tn, 0, tn, kh)
+      val @(ka, kn) = $B.into_arr(kh)
+      val @(fz_k, bv_k) = $A.freeze<byte>(ka)
+      var kc : $B.builder_v = $B.create()
+      val () = copy_to_builder_v(bv_k, 0, 64, kn, kc)
+      val () = put_char_v(kc, 10)
+      val _ = path_write(work_text(cfg, cfg_len, w, "memo.key"), kc)
+      var kt : $B.builder_v = $B.create()
+      val () = copy_to_builder_v(bv_t, 0, tn, tn, kt)
+      val _ = path_write(work_text(cfg, cfg_len, w, "memo.closure"), kt)
+      var ku : $B.builder_v = $B.create()
+      val () = copy_to_builder_v(bv_k, 0, 64, kn, ku)
+      val () = used_add(cfg, cfg_len, w, ku)
+      val @(ma, mn) = $B.into_arr(md)
+      val @(fz_m, bv_m) = $A.freeze<byte>(ma)
+      val cold = (w.cold <> 0 || is_cold()): bool
+      val st = lookup(cfg, cfg_len, w, is_accept, cold, true, bv_m, mn, bv_k, kn)
+      val () = $A.drop<byte>(fz_m, bv_m)
+      val () = $A.free<byte>($A.thaw<byte>(fz_m))
+      val () = $A.drop<byte>(fz_k, bv_k)
+      val () = $A.free<byte>($A.thaw<byte>(fz_k))
+      val () = $A.drop<byte>(fz_t, bv_t)
+      val () = $A.free<byte>($A.thaw<byte>(fz_t))
+    in st end
+  end
+end
+
+(* What the build of a package fixture said, audited and kept: the log with
+   <work>/pkg's physical path written /app/, as the build printed it, so a
+   run in another work directory reads the same log (package fixture) *)
+fn package_store {cfg_cap:pos} {l:agz}{cfg_len:nat | cfg_len <= cfg_cap} (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings,
+  is_accept: bool, status: int): void = let
+  var back0 : $B.builder_v = $B.create()
+  val () = cwd_into(back0)
+  val back = back0
+  val known = ($B.length(back) > 0): bool
+  val inside = (if known then chdir_path(work_text(cfg, cfg_len, w, "pkg")) else false): bool
+  var pb : $B.builder_v = $B.create()
+  val () = (if inside then cwd_into(pb) else let
+      val () = put_cfg(cfg, cfg_len, w.work, pb)
+    in bput_v(pb, "/pkg") end)
+  val () = put_char_v(pb, 47)
+  val _ = (if inside then chdir_path(back) else let val () = $B.builder_free(back) in false end)
+in store_core(cfg, cfg_len, w, is_accept, status, pb, path_exists(work_text(cfg, cfg_len, w, "memo.closure"))) end
+
+(* Runs the package fixture mv[a, e) and says how it went (package fixture).
+   A listing (--list-affected) lists it: its key holds the upload of the
+   whole project, which only a run makes, so what it reads cannot be known
+   (fail closed) *)
+fn run_package_member {cfg_cap:pos}{mv_cap:pos} {l:agz}{lm:agz}{cfg_len:nat | cfg_len <= cfg_cap}{mv_len:nat | mv_len <= mv_cap}{a,e:nat | a <= e; e <= mv_len}
+  (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings, mv: !$A.borrow(byte, lm, mv_cap), mv_len: int mv_len, a: int a, e: int e): void = let
+  val is_accept = text_has(mv, e, a, "accept/")
+  val is_bless = (case+ w.mode of
+    | FixturesBless() => true
+    | FixturesVerify() => false
+    | FixturesList() => false): bool
+  val is_list = (case+ w.mode of
+    | FixturesList() => true
+    | FixturesBless() => false
+    | FixturesVerify() => false): bool
+in
+  if is_list then let
+    val () = say_member(mv, mv_len, a, e)
+  in println! () end
+  else if ~is_accept && ~is_bless && ~path_exists(fixture_text(cfg, cfg_len, w, mv, mv_len, a, e, "expect")) then let
+    val () = fail_member(mv, mv_len, a, e)
+  in println! (": a file of the fixture (bats.toml, src/bin/<bin>.bats, expect) cannot be read") end
+  else let
+    val () = memo_clear(cfg, cfg_len, w)
+    (* the upload, once a run, at its first package fixture *)
+    val () = (if !g_package = 0 then !g_package := (if package_upload(cfg, cfg_len, w) = 0 then 1 else 2) else ())
+  in
+    if !g_package <> 1 then let
+      val () = fail_member(mv, mv_len, a, e)
+      val () = println! (": the project cannot be uploaded to a scratch repository:")
+    in print_text_there(cfg, cfg_len, w, "upload.log") end
+    else let
+      val staged = package_stage(cfg, cfg_len, w, mv, mv_len, a, e)
+    in
+      if staged = 96 then let
+        val () = fail_member(mv, mv_len, a, e)
+      in println! (": it does not have exactly one src/bin/<bin>.bats") end
+      else if staged <> 0 && staged <> 1 then let
+        val () = fail_member(mv, mv_len, a, e)
+      in println! (": it cannot be copied into the work directory") end
+      else let
+        (* a lock that failed is the check's failure, its log the lock's; it is not kept *)
+        val probed = (if staged = 0 then package_probe(cfg, cfg_len, w, mv, mv_len, a, e, is_accept) else 100): int
+        val hit = (probed = 0 || probed = 1): bool
+        val rc = (if hit then probed
+          else if staged = 1 then 1
+          else let
+            val ran = package_build(cfg, cfg_len, w)
+            val () = package_store(cfg, cfg_len, w, is_accept, ran)
+          in ran end): int
+        (* the bin's path and source, as the copy holds them, and the expect *)
+        val @(fa, flen, f_read) = path_read(work_text(cfg, cfg_len, w, "pkg.bin"))
+        val @(fz_f, bv_f) = $A.freeze<byte>(fa)
+        var sp : $B.builder_v = work_text(cfg, cfg_len, w, "pkg/")
+        val () = put_range(bv_f, flen, 0, flen, sp)
+        val @(sa, slen, s_read) = path_read(sp)
+        val @(fz_s, bv_s) = $A.freeze<byte>(sa)
+        val @(xa, xlen, _) = read_file_text(fixture_path(cfg, cfg_len, w, mv, mv_len, a, e, "expect"))
+        val @(fz_x, bv_x) = $A.freeze<byte>(xa)
+        val () = (if f_read && flen > 0 && s_read then
+            say_verdict(cfg, cfg_len, w, mv, mv_len, a, e, bv_x, xlen, bv_s, slen, bv_f, flen, 1, is_accept, is_bless, rc, hit, true)
+          else let
+            val () = fail_member(mv, mv_len, a, e)
+          in println! (": a file of the fixture (bats.toml, src/bin/<bin>.bats, expect) cannot be read") end)
+        val () = $A.drop<byte>(fz_x, bv_x)
+        val () = $A.free<byte>($A.thaw<byte>(fz_x))
+        val () = $A.drop<byte>(fz_s, bv_s)
+        val () = $A.free<byte>($A.thaw<byte>(fz_s))
+        val () = $A.drop<byte>(fz_f, bv_f)
+      in $A.free<byte>($A.thaw<byte>(fz_f)) end
+    end
+  end
+end
+
+(* Runs the fixture mv[a, e): a package (package fixture) or a snippet *)
+fn run_member {cfg_cap:pos}{mv_cap:pos} {l:agz}{lm:agz}{cfg_len:nat | cfg_len <= cfg_cap}{mv_len:nat | mv_len <= mv_cap}{a,e:nat | a <= e; e <= mv_len}
+  (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings, mv: !$A.borrow(byte, lm, mv_cap), mv_len: int mv_len, a: int a, e: int e): void =
+  if is_package_fixture(cfg, cfg_len, w, mv, mv_len, a, e) then run_package_member(cfg, cfg_len, w, mv, mv_len, a, e)
+  else run_snippet_member(cfg, cfg_len, w, mv, mv_len, a, e)
 
 (* ============================================================
    The command line: bats fixtures <dir> [--only <member>]... [--cold]
@@ -2608,49 +3048,42 @@ fn arg_is {l:agz}{sl:nat} (bv: !$A.borrow(byte, l, 65536), a: xi, e: xi, s: stri
 
 (* What the options said: the spans of the directory, --work, --repository
    and --memo (~1 when not given), whether --cold, --prune and --only were
-   given (1 or 0), the first thing wrong with the line (kind 1: an
+   given (1 or 0), and the first thing wrong with the line (kind 1: an
    option that is not one of ours, 2: an option with no value, 3: a second
-   directory, 4: --bless with --list-affected, 5: --bless with --changed-since,
-   6: --changed-since with --list-affected, 7: a revision that is empty or
-   starts with -), as a span, and the revision of --changed-since *)
+   directory), as a span *)
 typedef options = @{dir_s= xi, dir_e= xi, work_s= xi, work_e= xi, repo_s= xi, repo_e= xi,
   memo_s= xi, memo_e= xi, cold= int, prune= int, only= int, mode= fixtures_mode,
-  bad_kind= int, bad_s= xi, bad_e= xi, since_s= xi, since_e= xi}
+  bad_kind= int, bad_s= xi, bad_e= xi}
 
 fn opt_dir (o: options, s: xi, e: xi): options =
   @{dir_s= s, dir_e= e, work_s= o.work_s, work_e= o.work_e, repo_s= o.repo_s, repo_e= o.repo_e,
     memo_s= o.memo_s, memo_e= o.memo_e, cold= o.cold, prune= o.prune, only= o.only, mode= o.mode,
-    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e, since_s= o.since_s, since_e= o.since_e}
+    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e}
 
 fn opt_work (o: options, s: xi, e: xi): options =
   @{dir_s= o.dir_s, dir_e= o.dir_e, work_s= s, work_e= e, repo_s= o.repo_s, repo_e= o.repo_e,
     memo_s= o.memo_s, memo_e= o.memo_e, cold= o.cold, prune= o.prune, only= o.only, mode= o.mode,
-    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e, since_s= o.since_s, since_e= o.since_e}
+    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e}
 
 fn opt_repo (o: options, s: xi, e: xi): options =
   @{dir_s= o.dir_s, dir_e= o.dir_e, work_s= o.work_s, work_e= o.work_e, repo_s= s, repo_e= e,
     memo_s= o.memo_s, memo_e= o.memo_e, cold= o.cold, prune= o.prune, only= o.only, mode= o.mode,
-    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e, since_s= o.since_s, since_e= o.since_e}
+    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e}
 
 fn opt_memo (o: options, s: xi, e: xi): options =
   @{dir_s= o.dir_s, dir_e= o.dir_e, work_s= o.work_s, work_e= o.work_e, repo_s= o.repo_s, repo_e= o.repo_e,
     memo_s= s, memo_e= e, cold= o.cold, prune= o.prune, only= o.only, mode= o.mode,
-    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e, since_s= o.since_s, since_e= o.since_e}
+    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e}
 
 fn opt_flags (o: options, cold: int, prune: int, only: int, mode: fixtures_mode): options =
   @{dir_s= o.dir_s, dir_e= o.dir_e, work_s= o.work_s, work_e= o.work_e, repo_s= o.repo_s, repo_e= o.repo_e,
     memo_s= o.memo_s, memo_e= o.memo_e, cold= cold, prune= prune, only= only, mode= mode,
-    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e, since_s= o.since_s, since_e= o.since_e}
+    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e}
 
 fn opt_bad (o: options, kind: int, s: xi, e: xi): options =
   @{dir_s= o.dir_s, dir_e= o.dir_e, work_s= o.work_s, work_e= o.work_e, repo_s= o.repo_s, repo_e= o.repo_e,
     memo_s= o.memo_s, memo_e= o.memo_e, cold= o.cold, prune= o.prune, only= o.only, mode= o.mode,
-    bad_kind= kind, bad_s= s, bad_e= e, since_s= o.since_s, since_e= o.since_e}
-
-fn opt_since (o: options, s: xi, e: xi): options =
-  @{dir_s= o.dir_s, dir_e= o.dir_e, work_s= o.work_s, work_e= o.work_e, repo_s= o.repo_s, repo_e= o.repo_e,
-    memo_s= o.memo_s, memo_e= o.memo_e, cold= o.cold, prune= o.prune, only= o.only, mode= FixturesList(),
-    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e, since_s= s, since_e= e}
+    bad_kind= kind, bad_s= s, bad_e= e}
 
 fn is_listing (o: options): bool = (case+ o.mode of
   | FixturesList() => true
@@ -2679,32 +3112,15 @@ fun parse_options {l:agz}{t:nat | t <= 65536}{p:nat | p <= t} .<t - p>.
       val o2 = opt_flags(o, o.cold, 1, o.only, o.mode)
     in (if nxt <= t then parse_options(bv, t, nxt, o2) else o2) end
     else if arg_is(bv, p, e, "--bless") then
-      (if o.since_s >= 0 then opt_bad(o, 5, p, e)
-      else if is_listing(o) then opt_bad(o, 4, p, e)
+      (if is_listing(o) then opt_bad(o, 4, p, e)
       else let
         val o2 = opt_flags(o, o.cold, o.prune, o.only, FixturesBless())
       in (if nxt <= t then parse_options(bv, t, nxt, o2) else o2) end)
     else if arg_is(bv, p, e, "--list-affected") then
       (if is_blessing(o) then opt_bad(o, 4, p, e)
-      else if o.since_s >= 0 then opt_bad(o, 6, p, e)
       else let
         val o2 = opt_flags(o, o.cold, o.prune, o.only, FixturesList())
       in (if nxt <= t then parse_options(bv, t, nxt, o2) else o2) end)
-    (* changed-since keyword: the revision is the next word; git would take one that starts with - for an option *)
-    else if arg_is(bv, p, e, "--changed-since") then
-      (if nxt >= t then opt_bad(o, 2, p, e)
-      else let
-        val ve = word_stop(bv, t, nxt)
-      in
-        if is_blessing(o) then opt_bad(o, 5, p, e)
-        else if o.since_s >= 0 then opt_bad(o, 6, p, e)
-        else if is_listing(o) then opt_bad(o, 6, p, e)
-        else if ve = nxt then opt_bad(o, 7, nxt, ve)
-        else if peek(bv, nxt, 65536) = 45 then opt_bad(o, 7, nxt, ve)
-        else let
-          val o2 = opt_since(o, nxt, ve)
-        in (if ve + 1 <= t then parse_options(bv, t, ve + 1, o2) else o2) end
-      end)
     else if valued then
       (if nxt >= t then opt_bad(o, 2, p, e)
       else let
@@ -2719,8 +3135,8 @@ fun parse_options {l:agz}{t:nat | t <= 65536}{p:nat | p <= t} .<t - p>.
       end)
     else if e - p >= 2 && peek(bv, p, 65536) = 45 && peek(bv, p + 1, 65536) = 45 then opt_bad(o, 1, p, e)
     else if o.dir_s >= 0 then
-      (* after --list-affected the words are the changed paths (collect_changed); --changed-since takes none *)
-      (if is_listing(o) && o.since_s < 0 then (if nxt <= t then parse_options(bv, t, nxt, o) else o) else opt_bad(o, 3, p, e))
+      (* after --list-affected the words are the changed paths (collect_changed) *)
+      (if is_listing(o) then (if nxt <= t then parse_options(bv, t, nxt, o) else o) else opt_bad(o, 3, p, e))
     else let
       val o2 = opt_dir(o, p, e)
     in
@@ -2833,103 +3249,6 @@ fun collect_changed {l:agz}{lc:agz}{cc:pos}{t:nat | t <= 65536}{p:nat | p <= t}{
     if skip <= t then collect_changed(bv, t, skip, on2, cwd, cn, out) else ()
   end
 
-(* ============================================================
-   --changed-since (bats-lang/bats#582, keyword: changed-since)
-   ============================================================ *)
-
-(* bv[i, n) appended to out with each NUL a line feed: git's -z list as the lines of the changed
-   paths (a path with a line feed in it is two lines, each listed) *)
-fun put_nul_lines {l:agz}{cap:pos}{n:nat | n <= cap}{i:nat | i <= n} .<n - i>.
-  (bv: !$A.borrow(byte, l, cap), n: int n, i: int i, out: !$B.builder_v >> $B.builder_v): void =
-  if i >= n then ()
-  else let
-    val c = byte2int0($A.read<byte>(bv, i))
-    val () = put_char_v(out, (if c = 0 then 10 else c))
-  in put_nul_lines(bv, n, i + 1, out) end
-
-(* Says on stderr that the git command what did not list the changed paths, and why *)
-fn changed_unknown {sn,rn:nat} (what: string sn, why: string rn): void = let
-  val () = prerr! ("error: bats fixtures: --changed-since: `git ")
-  val () = prerr! (what)
-  val () = prerr! ("` ")
-  val () = prerr! (why)
-in prerr! (", so the changed paths are not known and nothing is listed\n") end
-
-(* Runs git with the arguments rest in the current directory (the project's), its stderr this
-   process's (git says its own reason), and appends its -z list to out as lines: the number of
-   bytes it listed, or ~1 when it failed, said on stderr (changed-since keyword) *)
-fn git_paths_into {sn:nat} (what: string sn, rest: $L.listv($P.arg_entry), out: !$B.builder_v >> $B.builder_v): int = let
-  val (nul_git | git_exec) = $P.path_of_string_proved("git")
-  val @(fz_git, bv_git) = $A.barr_freeze(git_exec)
-  val argv = $L.list_vt_cons(mk_arg(str_builder("git")), rest)
-  val buf = $A.alloc<byte>(524288)
-  val outcome = run_cmd_capture_shown(nul_git | bv_git, argv, buf, 524288)
-  val () = $A.cborrow_drop(fz_git, bv_git)
-  val () = $A.barr_free($A.barr_thaw(fz_git))
-  val @(fz_b, bv_b) = $A.freeze<byte>(buf)
-  val listed = (case+ outcome of
-    | ~ShownFits(n) => let val () = put_nul_lines(bv_b, n, 0, out) in n end
-    | ~ShownFailed(status) => let
-        val () = prerr! ("error: bats fixtures: --changed-since: `git ")
-        val () = prerr! (what)
-        val () = prerr! ("` failed with status ")
-        val () = prerr! (status)
-        val () = prerr! (" (git said why above), so the changed paths are not known and nothing is listed\n")
-      in ~1 end
-    | ~ShownLonger(_) => let
-        val () = changed_unknown(what, "listed more than 524288 bytes, the most a listing reads (name a nearer revision)")
-      in ~1 end
-    | ~ShownReadFailed(_) => let val () = changed_unknown(what, "could not be read to its end") in ~1 end
-    | ~ShownWaitFailed() => let val () = changed_unknown(what, "ended with no exit status") in ~1 end
-    | ~ShownNotRun(_) => let val () = changed_unknown(what, "could not be run") in ~1 end): int
-  val () = $A.drop<byte>(fz_b, bv_b)
-  val () = $A.free<byte>($A.thaw<byte>(fz_b))
-in listed end
-
-(* The changed paths since the revision of --changed-since, written to the work directory's
-   `changed` as the lines --list-affected writes there: the paths git diff lists (a deleted one
-   included) and the untracked ones, each as the project names it. Answers whether they are
-   known; when not, it has said why on stderr (changed-since keyword) *)
-fn changed_since_write {cfg_cap:pos} {l:agz}{cfg_len:nat | cfg_len <= cfg_cap} (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings): bool = let
-  var changed : $B.builder_v = $B.create()
-  (* the revision is asked for first: outside a repository git diff would fall back to comparing
-     two paths and print its usage, so rev-parse says git's reason in one line (changed-since keyword) *)
-  var commit : $B.builder_v = $B.create()
-  val () = put_cfg(cfg, cfg_len, w.since, commit)
-  val () = bput_v(commit, "^{commit}")
-  var named : $B.builder_v = $B.create()
-  val resolved = git_paths_into("rev-parse --verify <rev>^{commit}",
-    $L.list_vt_cons(mk_arg(str_builder("rev-parse")), $L.list_vt_cons(mk_arg(str_builder("--verify")),
-    $L.list_vt_cons(mk_arg(commit), $L.list_vt_nil()))), named)
-  val named_free = named
-  val () = $B.builder_free(named_free)
-  var rev0 : $B.builder_v = $B.create()
-  val () = put_cfg(cfg, cfg_len, w.since, rev0)
-  val rev = rev0
-  (* --relative: the paths as the project names them, from its directory; --no-renames: a moved
-     file is its old path and its new one, both read before or after (changed-since keyword) *)
-  val diffed = (if resolved < 0 then let val () = $B.builder_free(rev) in ~1 end else git_paths_into("diff --name-only --no-renames --relative -z <rev> --",
-    $L.list_vt_cons(mk_arg(str_builder("diff")), $L.list_vt_cons(mk_arg(str_builder("--name-only")),
-    $L.list_vt_cons(mk_arg(str_builder("--no-renames")), $L.list_vt_cons(mk_arg(str_builder("--relative")),
-    $L.list_vt_cons(mk_arg(str_builder("-z")), $L.list_vt_cons(mk_arg(rev),
-    $L.list_vt_cons(mk_arg(str_builder("--")), $L.list_vt_nil()))))))), changed)): int
-  val untracked = (if diffed < 0 then ~1 else git_paths_into("ls-files --others --exclude-standard -z",
-    $L.list_vt_cons(mk_arg(str_builder("ls-files")), $L.list_vt_cons(mk_arg(str_builder("--others")),
-    $L.list_vt_cons(mk_arg(str_builder("--exclude-standard")), $L.list_vt_cons(mk_arg(str_builder("-z")),
-    $L.list_vt_nil())))), changed)): int
-  val listed = changed
-in
-  if diffed < 0 || untracked < 0 then let val () = $B.builder_free(listed) in false end
-  else if diffed + untracked > 524288 then let
-    val () = $B.builder_free(listed)
-    val () = prerr! ("error: bats fixtures: --changed-since: the changed and untracked paths are more than 524288 bytes, the most a listing reads (name a nearer revision), so nothing is listed\n")
-  in false end
-  else if path_write(work_text(cfg, cfg_len, w, "changed"), listed) then true
-  else let
-    val () = prerr! ("error: bats fixtures: --changed-since: the changed paths could not be written to the work directory, so nothing is listed\n")
-  in false end
-end
-
 (* A directory made by mktemp -d, as a builder; empty when it cannot be *)
 fn make_work_dir (out: !$B.builder_v >> $B.builder_v): void = let
   val (nul_x | exec) = $P.path_of_string_proved("sh")
@@ -2970,7 +3289,7 @@ in prerr_builder(b) end
 fn prerr_args {l:agz} (bv: !$A.borrow(byte, l, 65536), s: xi, e: xi): void = prerr_seg(bv, s, e, 65536)
 
 fn usage (): void = let
-  val () = prerr! ("usage: bats fixtures <dir> [--only <member>]... [--bless] [--cold] [--work <dir>] [--memo <dir>] [--prune] [--repository <dir>] [--list-affected <path>... | --changed-since <rev>]\n")
+  val () = prerr! ("usage: bats fixtures <dir> [--only <member>]... [--bless] [--cold] [--work <dir>] [--memo <dir>] [--prune] [--repository <dir>] [--list-affected <path>...]\n")
 in set_exit_code(2) end
 
 (* Runs the fixtures: the chosen ones of <dir> against a copy of the
@@ -3009,11 +3328,8 @@ fn fixtures_with {cfg_cap:pos} {lc:agz}{l:agz}{t:nat | t <= 65536}{o:nat | o <= 
   in set_exit_code(2) end
   else let
     val chosen_count = members_loop(cfg, cfg_len, w, bv_m, mlen, 0, bv, t, o, false, 0)
-    (* changed-since keyword: git is asked first, so a failure costs no copy and no check *)
-    val since_known = (if w.since >= 0 then changed_since_write(cfg, cfg_len, w) else true): bool
   in
-    if ~since_known then set_exit_code(1)
-    else if chosen_count = 0 then (if listing then () else println! ("fixtures: 0 ok, 0 failed"))
+    if chosen_count = 0 then (if listing then () else println! ("fixtures: 0 ok, 0 failed"))
     else let
       (* the app: a copy of the project, checked whole *)
       var work2 : $B.builder_v = $B.create()
@@ -3056,11 +3372,8 @@ fn fixtures_with {cfg_cap:pos} {lc:agz}{l:agz}{t:nat | t <= 65536}{o:nat | o <= 
         val () = (if listing then cwd_into(cw) else ())
         val @(cwa, cwn) = $B.into_arr(cw)
         val @(fz_cw, bv_cw) = $A.freeze<byte>(cwa)
-        val () = (if listing && w.since < 0 then collect_changed(bv, t, o, false, bv_cw, cwn, changed) else ())
-        (* changed-since keyword: changed_since_write has written them *)
-        val paths = changed
-        val _ = (if w.since >= 0 then let val () = $B.builder_free(paths) in true end
-          else path_write(work_text(cfg, cfg_len, w, "changed"), paths)): bool
+        val () = (if listing then collect_changed(bv, t, o, false, bv_cw, cwn, changed) else ())
+        val _ = path_write(work_text(cfg, cfg_len, w, "changed"), changed)
         val () = $A.drop<byte>(fz_cw, bv_cw)
         val () = $A.free<byte>($A.thaw<byte>(fz_cw))
         val ran = members_loop(cfg, cfg_len, w, bv_m, mlen, 0, bv, t, o, true, 0)
@@ -3097,24 +3410,18 @@ fn fixtures_run {l:agz}{t:nat | t <= 65536} (bv: !$A.borrow(byte, l, 65536), t: 
   val a1 = a0 + 1
   val a1e = (if a1 <= t then word_stop(bv, t, a1) else t): [r:nat | r <= t] int r
   val none = @{dir_s= ~1, dir_e= ~1, work_s= ~1, work_e= ~1, repo_s= ~1, repo_e= ~1,
-    memo_s= ~1, memo_e= ~1, cold= 0, prune= 0, only= 0, mode= FixturesVerify(), bad_kind= 0, bad_s= ~1, bad_e= ~1, since_s= ~1, since_e= ~1}: options
+    memo_s= ~1, memo_e= ~1, cold= 0, prune= 0, only= 0, mode= FixturesVerify(), bad_kind= 0, bad_s= ~1, bad_e= ~1}: options
   val o = (if a1e + 1 <= t then parse_options(bv, t, a1e + 1, none) else none): options
 in
   if o.bad_kind <> 0 then let
     val () = (if o.bad_kind = 1 then prerr! ("error: bats fixtures: unknown option ")
       else if o.bad_kind = 2 then prerr! ("error: bats fixtures: no value after ")
       else if o.bad_kind = 4 then prerr! ("error: bats fixtures: --bless writes expects and --list-affected writes nothing, so not both: ")
-      else if o.bad_kind = 5 then prerr! ("error: bats fixtures: --bless writes expects and --changed-since writes nothing, so not both: ")
-      else if o.bad_kind = 6 then prerr! ("error: bats fixtures: --changed-since and --list-affected each say the changed paths, so not both: ")
-      else if o.bad_kind = 7 then prerr! ("error: bats fixtures: --changed-since takes a revision, not empty and not starting with -: ")
       else prerr! ("error: bats fixtures: a second directory, "))
     val () = prerr_args(bv, o.bad_s, o.bad_e)
     val () = prerr_newline()
   in usage() end
   else if o.dir_s < 0 then usage()
-  else if o.prune <> 0 && o.since_s >= 0 then let
-    val () = prerr! ("error: bats fixtures: --changed-since runs no fixture, so there is nothing for --prune to keep: not with --prune\n")
-  in set_exit_code(2) end
   else if o.prune <> 0 && is_listing(o) then let
     val () = prerr! ("error: bats fixtures: --list-affected runs no fixture, so there is nothing for --prune to keep: not with --prune\n")
   in set_exit_code(2) end
@@ -3159,14 +3466,10 @@ in
       val has_memo = (o.memo_s >= 0): bool
       val () = (if has_memo then put_absolute(bv, o.memo_s, o.memo_e, bv_cw, cwn, cb) else ())
       val () = put_char_v(cb, 0)
-      val off_since = g1ofg0(bytes_in(cb))
-      val has_since = (o.since_s >= 0): bool
-      val () = (if has_since then copy_to_builder_v(bv, o.since_s, o.since_e, 65536, cb) else ())
-      val () = put_char_v(cb, 0)
       val () = $A.drop<byte>(fz_cw, bv_cw)
       val () = $A.free<byte>($A.thaw<byte>(fz_cw))
       val w = @{program= 0, directory= off_dir, work= off_work, repository= (if has_repo then off_repo else ~1),
-        memo= off_memo, cold= o.cold, prune= o.prune, mode= o.mode, since= (if has_since then off_since else ~1)}: settings
+        memo= off_memo, cold= o.cold, prune= o.prune, mode= o.mode}: settings
       val @(ca, cfg_len) = $B.into_arr(cb)
       val @(fz_c, bv_c) = $A.freeze<byte>(ca)
       val () = (if a1e + 1 <= t then fixtures_with(bv_c, cfg_len, w, bv, t, a1e + 1) else fixtures_with(bv_c, cfg_len, w, bv, t, t))
