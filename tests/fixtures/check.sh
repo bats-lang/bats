@@ -136,7 +136,8 @@ set -u
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 . "$(dirname "$0")/../keep-on-fail.sh"
 . "$(dirname "$0")/../text.sh"
-unset BATS_CACHE_DIR BATS_COMMIT BATS_COLD BATS_MEMO_DIR XDG_CACHE_HOME
+unset BATS_COMMIT BATS_COLD BATS_MEMO_DIR XDG_CACHE_HOME
+export BATS_CACHE_DIR=
 ONLY=${3:-}
 REPOSITORY_ARG=${2:-}
 T_START=$(date +%s)

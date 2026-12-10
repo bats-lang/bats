@@ -18,7 +18,8 @@ set -u
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 REPO=${2:-}
 . "$(dirname "$0")/../keep-on-fail.sh"
-unset BATS_CACHE_DIR BATS_COMMIT BATS_COLD BATS_MEMO_DIR XDG_CACHE_HOME BATS_REPOSITORY
+unset BATS_COMMIT BATS_COLD BATS_MEMO_DIR XDG_CACHE_HOME BATS_REPOSITORY
+export BATS_CACHE_DIR=
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -n "$REPO" ] && [ -d "$REPO" ] || fail "usage: package.sh <bats> <repository-dir>"
 REPO=$(cd "$REPO" && pwd)

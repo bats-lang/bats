@@ -312,10 +312,10 @@ fn put_bats (command: !$B.builder_v >> $B.builder_v, t: !tool): void = let
   prval () = fold@(t)
 in put_byte_v(command, 10) end
 
-(* bats runs with BATS_CACHE_DIR unset, as the cases need a build/ of their own; tail is the words after it *)
+(* bats runs with BATS_CACHE_DIR empty (no cache; unset is the default cache, bats#742), as the cases need a build/ of their own; tail is the words after it *)
 fn bats_cmd {sn:nat} (t: !tool, tail: string sn): $B.builder_v = let
   var c : $B.builder_v = $B.create()
-  val () = put(c, "env\n-u\nBATS_CACHE_DIR\n")
+  val () = put(c, "env\nBATS_CACHE_DIR=\n")
   val () = put_bats(c, t)
   val () = put(c, tail)
 in c end

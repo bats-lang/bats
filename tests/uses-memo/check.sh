@@ -21,7 +21,8 @@
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 . "$(dirname "$0")/../keep-on-fail.sh"
-unset BATS_CACHE_DIR BATS_COLD
+unset BATS_COLD
+export BATS_CACHE_DIR=
 
 lexed() { grep -ac '^  ~ uses lexed ' "$1" || true; }
 run() { # <log> <command...>: bats -v <command>, which must pass

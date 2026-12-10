@@ -10,7 +10,7 @@
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 . "$(dirname "$0")/../keep-on-fail.sh"
-unset BATS_CACHE_DIR
+export BATS_CACHE_DIR=
 REAL=$HOME/.bats/ats2
 H=$TMP/home
 mkdir -p "$H/.bats/ats2/bin"

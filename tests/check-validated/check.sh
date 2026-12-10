@@ -35,7 +35,8 @@
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 . "$(dirname "$0")/../keep-on-fail.sh"
-unset BATS_CACHE_DIR BATS_COLD
+unset BATS_COLD
+export BATS_CACHE_DIR=
 mkdir -p "$TMP/app/src/bin" "$TMP/plain/src"
 printf '[package]\nname = "app"\nkind = "bin"\n\n[dependencies]\n"plain" = { path = "../plain" }\n' > "$TMP/app/bats.toml"
 printf '[package]\nname = "plain"\nkind = "lib"\n' > "$TMP/plain/bats.toml"

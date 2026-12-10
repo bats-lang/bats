@@ -13,7 +13,8 @@ set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 REPO=$(cd "$2" && pwd)
 . "$(dirname "$0")/../keep-on-fail.sh"
-unset BATS_CACHE_DIR BATS_COLD BATS_COMMIT
+unset BATS_COLD BATS_COMMIT
+export BATS_CACHE_DIR=
 
 d="$TMP/project"
 mkdir -p "$d/src" "$d/build"
