@@ -24,13 +24,13 @@ staload "pins.sats"
 (* The command line, kept as spans of the command (keyword: name-cache). ~1 for a start is "not given". *)
 
 val g_project_at = ref<pos_t>(~1)
-val g_project_to = ref<int>(0)
+val g_project_to = ref<pos_t>(0)
 val g_name_at = ref<pos_t>(~1)
-val g_name_to = ref<int>(0)
+val g_name_to = ref<pos_t>(0)
 val g_sha_at = ref<pos_t>(~1)
-val g_sha_to = ref<int>(0)
+val g_sha_to = ref<pos_t>(0)
 val g_output_at = ref<pos_t>(~1)
-val g_output_to = ref<int>(0)
+val g_output_to = ref<pos_t>(0)
 
 (* ------------------------------------------------------------------ *)
 (* What is said (keyword: name-cache) *)
