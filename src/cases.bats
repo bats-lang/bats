@@ -91,6 +91,7 @@ fn scrub_span {l:agz}{o:addr}{m:nat} (a: !$A.arrx(byte, l, m, o), sp: !span(m)):
   | STargetEnd(s, e) => bound_range(a, s, e)
   | SUnittestBegin(s, e, _, _) => bound_range(a, s, e)
   | SUnittestEnd(s, e) => bound_range(a, s, e)
+  | SDeprecated(s, e, _, _) => bound_range(a, s, e)
   | SLexError(_, _, _, _, _) => ()
 
 fun scrub_spans {l:agz}{o:addr}{m:nat}{k:nat} .<k>. (a: !$A.arrx(byte, l, m, o), xs: !spans(m, k)): void =
