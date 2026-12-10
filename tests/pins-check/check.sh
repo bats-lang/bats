@@ -244,6 +244,40 @@ canonical_start; set_canonical "$r2" "$r2"
 printf '    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@%s # repository-prototype main %s\n' "$r2" "${r2:0:7}" >> "$TMP/app/.github/workflows/canonical-files.yml"
 prove; expect canonical-files-other-workflow-pin 1 "a changed line is neither the canonical-files-check.yml pin nor its tools-ref: +    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@"
 
+# any other caller workflow (bats#743): a tools-ref line that moves to the commit of the uses pin it follows is a pin move, in every workflow file, named in no list
+for caller in canonical-files-recheck made-up-caller; do
+  set_caller() { # <uses commit> <tools-ref commit>
+    printf 'name: %s\njobs:\n  caller:\n    uses: bats-lang/repository-prototype/.github/workflows/%s-check.yml@%s # repository-prototype main %s\n    with:\n      tools-ref: %s\n' "$caller" "$caller" "$1" "${1:0:7}" "$2" > "$TMP/app/.github/workflows/$caller.yml"
+  }
+  caller_start() { start; set_caller "$r1" "$r1"; commit_in app "$caller" > /dev/null; git_in app checkout -q -B main; git_in app checkout -q -B pr; }
+  caller_start; set_caller "$r2" "$r2"
+  prove; expect "$caller-pin-move" 0 "OK: main...pr changes only pins"
+  grep -qx "ok   .github/workflows/$caller.yml" "$TMP/out" || fail "$caller-pin-move: no ok line for $caller.yml"
+  caller_start; set_caller "$r2" "$nothing"
+  prove; expect "$caller-tools-ref-differs" 1 "NOT OK: .github/workflows/*.yml: the tools-ref is not the commit of the pin of the uses line before it: +      tools-ref: $nothing"
+  caller_start; set_caller "$r1" "$r2"
+  prove; expect "$caller-only-tools-ref-moved" 1 "NOT OK: .github/workflows/*.yml: the tools-ref is not the commit of the pin of the uses line before it: +      tools-ref: $r2"
+  # the nearest refusals: the tools-ref line deleted outright, and one tools-ref line become two (the lines added and removed are counted as text-lint.yml's are)
+  caller_start; set_caller "$r2" "$r2"; sed -i '/tools-ref:/d' "$TMP/app/.github/workflows/$caller.yml"
+  prove; expect "$caller-tools-ref-deleted" 1 "NOT OK: .github/workflows/*.yml: a tools-ref line is added or removed without its pair: 0 added, 1 removed"
+  caller_start; set_caller "$r2" "$r2"; echo "      tools-ref: $r2" >> "$TMP/app/.github/workflows/$caller.yml"
+  prove; expect "$caller-two-tools-ref" 1 "NOT OK: .github/workflows/*.yml: a tools-ref line is added or removed without its pair: 2 added, 1 removed"
+done
+
+# the same count in a workflow with a rule of its own (relock.yml, the caller of workflow_file): a tools-ref moves with its pin, is not deleted, is not repeated
+set_relock_tools() { # <uses commit> <tools-ref commit> [extra line]
+  printf 'jobs:\n  relock:\n    uses: bats-lang/repository-prototype/.github/workflows/relock-pins.yml@%s # repository-prototype main %s\n    with:\n      tools-ref: %s\n%s' "$1" "${1:0:7}" "$2" "${3-}" > "$TMP/app/.github/workflows/relock.yml"
+}
+relock_tools_start() { start; set_relock_tools "$r1" "$r1"; commit_in app relock-tools > /dev/null; git_in app checkout -q -B main; git_in app checkout -q -B pr; }
+relock_tools_start; set_relock_tools "$r2" "$r2"
+prove; expect relock-yml-tools-ref-pair-move 0 "OK: main...pr changes only pins"
+grep -qx "ok   .github/workflows/relock.yml" "$TMP/out" || fail "relock-yml-tools-ref-pair-move: no ok line for relock.yml"
+relock_tools_start; set_relock_tools "$r2" "$r2"; sed -i '/tools-ref:/d' "$TMP/app/.github/workflows/relock.yml"
+prove; expect relock-yml-tools-ref-deleted 1 "NOT OK: .github/workflows/relock.yml: a tools-ref line is added or removed without its pair: 0 added, 1 removed"
+relock_tools_start; set_relock_tools "$r2" "$r2" "      tools-ref: $r2
+"
+prove; expect relock-yml-two-tools-ref 1 "NOT OK: .github/workflows/relock.yml: a tools-ref line is added or removed without its pair: 2 added, 1 removed"
+
 # a pin file that is not a pin, or holds more than one line, or is deleted
 start; echo "main" > "$TMP/app/.github/bats-version"
 prove; expect pin-not-hex 1 "NOT OK: .github/bats-version: the new line is not a pin of 40 hex digits"
@@ -309,6 +343,52 @@ pins_check_template_start; set_text_lint_form pull_request "# It runs on pull_re
 prove; expect pins-check-template-extra-edited-line 1 "NOT OK: .github/workflows/text-lint.yml: a changed line is neither the text-lint-check.yml pin nor its tools-ref: +# EXTRA"
 pins_check_template_start; set_text_lint_form pull_request_target "# It still runs on pull_request_target.\n"
 prove; expect pins-check-template-not-a-template 1 "NOT OK: .github/workflows/text-lint.yml: a changed line is neither the text-lint-check.yml pin nor its tools-ref: +# It still runs on pull_request_target."
+# bats#743, the shapes of rp's relock of 2026-12-09 (xml-tree#82 and the other eleven libraries, quire#1378, repository-prototype#983): the relock writes a
+# file from the template of the commit it pins and then moves the pins, so a file that is that template (with the head's holes) passes in every
+# workflow file, whatever its changed lines, and a line that is not the template's is still refused
+# (1) text-lint.yml: the header comment of the template moved and the two pins with it
+pins_check_template_start; set_text_lint_form pull_request "# A fork's pull request has a read-only token there.\n"
+sed -i "s/$r1/$r2/g" "$TMP/app/.github/workflows/text-lint.yml"; echo "$r2" > "$TMP/app/.github/repository-version"
+prove; expect relock-text-lint-comment-and-pins-move 0 "OK: main...pr changes only pins"
+grep -qx "ok   .github/workflows/text-lint.yml" "$TMP/out" || fail "relock-text-lint-comment-and-pins-move: no ok line for text-lint.yml"
+# (2) a caller no list names (quire's canonical-files-recheck.yml, a file with a tools-ref): the template's text, the name of the workflow changed
+set_recheck_form() { # <name> <trigger> <pin> [extra line]
+  printf 'name: %s\n\non:\n  %s:\n\njobs:\n  recheck:\n    uses: bats-lang/repository-prototype/.github/workflows/canonical-files-recheck.yml@%s # repository-prototype main %s\n    with:\n      tools-ref: %s\n%s' "$1" "$2" "$3" "${3:0:7}" "$3" "${4-}" > "$TMP/app/.github/workflows/canonical-files-recheck.yml"
+}
+recheck_start() { start; set_recheck_form recheck pull_request_target "$r1"; commit_in app recheck > /dev/null; git_in app checkout -q -B main; git_in app checkout -q -B pr; }
+recheck_start; set_recheck_form canonical-files-recheck pull_request "$r2"; echo "$r2" > "$TMP/app/.github/repository-version"
+prove; expect relock-recheck-template 0 "OK: main...pr changes only pins"
+grep -qx "ok   .github/workflows/canonical-files-recheck.yml" "$TMP/out" || fail "relock-recheck-template: no ok line for canonical-files-recheck.yml"
+# the control: the same file with a line the template has not
+recheck_start; set_recheck_form canonical-files-recheck pull_request "$r2" "    extra: EXTRA
+"
+prove; expect relock-recheck-template-extra-line 1 "NOT OK: .github/workflows/*.yml: a changed line holds no pin of 40 hex digits: +    extra: EXTRA"
+# the control: a template whose pin is not a commit of the package repository is refused whatever else is right
+recheck_start; set_recheck_form canonical-files-recheck pull_request "$nothing"
+prove; expect relock-recheck-template-pin-does-not-exist 1 "the pin $nothing is not a commit of $TMP/repo"
+# a file that is the relock's template is the relock's output whatever its tools-ref lines: the count is not asked of it, and is asked of a file that is not one
+recheck_start; set_recheck_form canonical-files-recheck pull_request "$r2"; sed -i '/tools-ref:/d' "$TMP/app/.github/workflows/canonical-files-recheck.yml"
+prove; expect relock-recheck-template-without-tools-ref 0 "OK: main...pr changes only pins"
+recheck_start; set_recheck_form recheck pull_request_target "$r2"; sed -i '/tools-ref:/d' "$TMP/app/.github/workflows/canonical-files-recheck.yml"
+prove; expect relock-recheck-not-a-template-without-tools-ref 1 "NOT OK: .github/workflows/*.yml: a tools-ref line is added or removed without its pair: 0 added, 1 removed"
+# (3) the audit's checkout is not at the commit of the head's repository-version: a refusal says so (a file the relock wrote from that commit's
+# template is judged by another text, which refuses the twelve libraries of bats#745 when the checkout is at an older commit than the pin): the checkout
+# is a commit after the pin (r2) that has a template the pin has not
+mkdir -p "$TMP/repo/tools/pin-audit/templates"; echo template > "$TMP/repo/tools/pin-audit/templates/t.yml"
+git -C "$TMP/repo" -c user.name=t -c user.email=t@example.com add tools/pin-audit/templates/t.yml
+git -C "$TMP/repo" -c user.name=t -c user.email=t@example.com commit -q -m templates
+pins_check_template_start; set_text_lint_form pull_request_target "# It still runs on pull_request_target.\n"; echo "$r2" > "$TMP/app/.github/repository-version"
+prove; expect pins-check-template-of-another-commit 1 "NOT OK: .github/workflows/text-lint.yml: a changed line is neither the text-lint-check.yml pin nor its tools-ref: +# It still runs on pull_request_target."
+grep -qF "note: .github/workflows/text-lint.yml: the templates of the package repository checkout (tools/pin-audit/templates) are not those of the commit of .github/repository-version" "$TMP/out" || fail "pins-check-template-of-another-commit: no note that the templates are of another commit"
+recheck_start; set_recheck_form canonical-files-recheck pull_request "$r2" "    extra: EXTRA
+"; echo "$r2" > "$TMP/app/.github/repository-version"
+prove; expect pins-check-template-of-another-commit-directory 1 "NOT OK: .github/workflows/*.yml: a changed line holds no pin of 40 hex digits: +    extra: EXTRA"
+grep -qF "note: .github/workflows/canonical-files-recheck.yml: the templates of the package repository checkout" "$TMP/out" || fail "pins-check-template-of-another-commit-directory: no note that the templates are of another commit"
+# a pin that is no commit of the checkout cannot be compared with its templates: the refusal says the templates are not shown to be the pin's (no guess that they are)
+recheck_start; set_recheck_form canonical-files-recheck pull_request "$r2" "    extra: EXTRA
+"; echo "$nothing" > "$TMP/app/.github/repository-version"
+prove; expect pins-check-template-of-an-unknown-commit 1 "NOT OK: .github/workflows/*.yml: a changed line holds no pin of 40 hex digits: +    extra: EXTRA"
+grep -qF "note: .github/workflows/canonical-files-recheck.yml: the templates of the package repository checkout (tools/pin-audit/templates) are not those of the commit of .github/repository-version" "$TMP/out" || fail "pins-check-template-of-an-unknown-commit: no note that the templates are not shown to be the pin's"
 pins_check_template_start; set_text_lint_form pull_request "# It runs on pull_request.\n"
 rm "$TMP/repo/tools/pin-audit/dist/debug/pin_audit"
 prove; expect pins-check-template-audit-not-built 1 "a changed line is neither the text-lint-check.yml pin nor its tools-ref: +# It runs on pull_request."
