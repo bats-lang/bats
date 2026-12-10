@@ -604,35 +604,69 @@ fun find_replaced {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m}{q:nat}{len:nat}
     else find_replaced(bv, next_line(bv, p, m), m, q, len)
   end
 
+(* Whether bv[p, e) holds the text s from p on *)
+fn starts_at {l:agz}{n:pos}{e:nat | e <= n}{p:nat}{sn:nat}
+  (bv: !$A.borrow(byte, l, n), p: int p, e: int e, s: string sn): bool =
+  lit_here(bv, p, e, s, g1u2i(string1_length(s)), 0)
+
+(* The start of the 40 lowercase hex digits that follow the text s at p, or ~1 when bv[p, e) is not s and then such a pin *)
+fn pin_after {l:agz}{n:pos}{e:nat | e <= n}{p:nat}{sn:nat}
+  (bv: !$A.borrow(byte, l, n), p: int p, e: int e, s: string sn): [r:int | r == ~1 || (0 <= r && r + 40 <= e)] int r = let
+  val len = g1u2i(string1_length(s))
+in
+  if p + len + 40 > e then ~1
+  else if ~starts_at(bv, p, e, s) then ~1
+  else if ~hex_run(bv, p + len, e, 0, 40) then ~1
+  else p + len
+end
+
+(* The pin of the line bv[p, e) when it is `tools-ref: <40 hex>` and nothing else, else ~1 *)
+fn tools_ref_pin {l:agz}{n:pos}{e:nat | e <= n}{p:nat | p <= e}
+  (bv: !$A.borrow(byte, l, n), p: int p, e: int e): [r:int | r == ~1 || (0 <= r && r + 40 <= e)] int r = let
+  val at = pin_after(bv, spaces_end(bv, p, e), e, "tools-ref: ")
+in
+  if at < 0 then ~1
+  else if at + 40 <> e then ~1
+  else at
+end
+
 (* Each changed line of the hunks bv[p, m), a comment line (the first byte that is no space is #) being no code: the sum of the answers of pin_commit for the new lines of the compiler's or the package repository's
    workflows, in the form 1 when the required commit was looked for *)
 fun workflow_lines {lc,lb:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{p:nat | p <= m}{sn:nat | sn < $B.BUILDER_CAP} .<m - p>.
-  (cmd: !$A.borrow(byte, lc, 4096), path: string sn, strict: bool, tpl: bool, bv: !$A.borrow(byte, lb, n), hunk_at: int h, p: int p, m: int m, resolved: int): int =
+  (cmd: !$A.borrow(byte, lc, 4096), path: string sn, strict: bool, tpl: bool, bv: !$A.borrow(byte, lb, n), hunk_at: int h, p: int p, m: int m, resolved: int, use_pin: int): int =
   if p >= m then resolved
   else let
     val e = line_end(bv, p, m)
     val c = peek(bv, p, m)
     val next = next_line(bv, p, m)
   in
-    if c <> 43 && c <> 45 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
-    else if e < p + 1 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
-    else if peek(bv, spaces_end(bv, p + 1, e), e) = 35 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
+    if c <> 43 && c <> 45 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin)
+    else if e < p + 1 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin)
+    else if peek(bv, spaces_end(bv, p + 1, e), e) = 35 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin)
     else let
       val t = find_pin_token(bv, p + 1, e)
     in
       if t < 0 then
-        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) else let
+        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) else let
           val () = not_ok_head(path)
           val () = print! ("a changed line holds no pin of 40 hex digits: ")
           val () = say_line(bv, p, e, m)
-        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) end)
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) end)
+      else if tools_ref_pin(bv, p + 1, e) >= 0 then
+        (if c = 45 || tpl then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin)
+        else if use_pin >= 0 && span_eq(bv, use_pin, t, m, 40, 0) then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin)
+        else let
+          val () = not_ok_head(path)
+          val () = print! ("the tools-ref is not the commit of the pin of the uses line before it: ")
+          val () = say_line(bv, p, e, m)
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) end)
       else if strict && ~uses_pin_line(bv, p + 1, e, t) then
-        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) else let
+        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) else let
           val () = not_ok_head(path)
           val () = print! ("a changed line is not a `uses: <owner>/<repo>/<path>@<40 hex> # <comment>` line: ")
           val () = say_line(bv, p, e, m)
-        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) end)
-      else if c = 45 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) end)
+      else if c = 45 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin)
       else let
         val which = (if contains_text(bv, p + 1, e, "bats-lang/repository-prototype/") then 1
           else if contains_text(bv, p + 1, e, "bats-lang/bats/") then 0
@@ -645,11 +679,12 @@ fun workflow_lines {lc,lb:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{p:nat | p 
           val () = not_ok_head(path)
           val () = print! ("the line is not the removed line with another commit and tag: ")
           val () = say_line(bv, p, e, m)
-        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) end
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) end
         else let
           val here = (if which >= 0 then pin_commit(cmd, path, which, bv, t, m) else 0): int
           val counted = (if here = 2 then 1 else 0): int
-        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved + counted) end
+          val use_pin_here = (if uses_pin_line(bv, p + 1, e, t) then t else use_pin): int
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved + counted, use_pin_here) end
       end
     end
   end
@@ -668,7 +703,7 @@ fn workflow_file {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc
     in 0 end
     else let
       val hunks = body_start(bv, 0, kept)
-    in workflow_lines(cmd, path, strict, equal = 0, bv, hunks, hunks, kept, 0) end): int
+    in workflow_lines(cmd, path, strict, equal = 0, bv, hunks, hunks, kept, 0, ~1) end): int
   val () = (if !g_failures > before && equal = 3 then audit_not_built(path) else ())
   val () = (if !g_failures = before && get_exit_code() = 0 then println! ("ok   ", path) else ())
   val () = $A.drop<byte>(fz, bv)
@@ -677,22 +712,6 @@ in resolved end
 
 (* ------------------------------------------------------------------ *)
 (* text-lint.yml: its changed lines are the pin of text-lint-check.yml and the tools-ref copy of it, one commit (keyword: pins-check text-lint pin) *)
-
-(* Whether bv[p, e) holds the text s from p on *)
-fn starts_at {l:agz}{n:pos}{e:nat | e <= n}{p:nat}{sn:nat}
-  (bv: !$A.borrow(byte, l, n), p: int p, e: int e, s: string sn): bool =
-  lit_here(bv, p, e, s, g1u2i(string1_length(s)), 0)
-
-(* The start of the 40 lowercase hex digits that follow the text s at p, or ~1 when bv[p, e) is not s and then such a pin *)
-fn pin_after {l:agz}{n:pos}{e:nat | e <= n}{p:nat}{sn:nat}
-  (bv: !$A.borrow(byte, l, n), p: int p, e: int e, s: string sn): [r:int | r == ~1 || (0 <= r && r + 40 <= e)] int r = let
-  val len = g1u2i(string1_length(s))
-in
-  if p + len + 40 > e then ~1
-  else if ~starts_at(bv, p, e, s) then ~1
-  else if ~hex_run(bv, p + len, e, 0, 40) then ~1
-  else p + len
-end
 
 (* The start of the 40 lowercase hex digits of `uses: bats-lang/repository-prototype/.github/workflows/<wf>@<40 hex>` at p, or ~1 *)
 fn pin_after_wf {l:agz}{n:pos}{e:nat | e <= n}{p:nat}{sw:nat}
@@ -718,16 +737,6 @@ in
   if at < 0 then ~1
   else if at + 44 > e then ~1
   else if ~starts_at(bv, at + 40, e, " # ") then ~1
-  else at
-end
-
-(* The pin of the line bv[p, e) when it is `tools-ref: <40 hex>` and nothing else, else ~1 *)
-fn text_lint_tools_ref {l:agz}{n:pos}{e:nat | e <= n}{p:nat | p <= e}
-  (bv: !$A.borrow(byte, l, n), p: int p, e: int e): [r:int | r == ~1 || (0 <= r && r + 40 <= e)] int r = let
-  val at = pin_after(bv, spaces_end(bv, p, e), e, "tools-ref: ")
-in
-  if at < 0 then ~1
-  else if at + 40 <> e then ~1
   else at
 end
 
@@ -763,7 +772,7 @@ fun reusable_lines {lc,lb:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m}{sn:nat | s
     else if e < p + 1 then reusable_lines(cmd, path, wf, tpl, bv, next, m, up, nup, rp, nrp, resolved)
     else let
       val u = reusable_uses(bv, p + 1, e, wf)
-      val r = text_lint_tools_ref(bv, p + 1, e)
+      val r = tools_ref_pin(bv, p + 1, e)
     in
       if u < 0 && r < 0 then
         (if tpl then reusable_lines(cmd, path, wf, tpl, bv, next, m, up, nup, rp, nrp, resolved) else let
@@ -1092,7 +1101,7 @@ in
       val before = !g_failures
       val hunks = body_start(bv, after, seg_end)
       val resolved = (if skipped then 0
-        else if kind = 0 then workflow_lines(cmd, ".github/workflows/*.yml", true, false, bv, hunks, hunks, seg_end, 0)
+        else if kind = 0 then workflow_lines(cmd, ".github/workflows/*.yml", true, false, bv, hunks, hunks, seg_end, 0, ~1)
         else let
           val pins_txt = span_is(bv, na, nt, "tools/android-sdk-pins/pins.txt")
           val balanced = (count_prefix(bv, hunks, seg_end, 43, 0) = count_prefix(bv, hunks, seg_end, 45, 0)): bool
