@@ -84,7 +84,7 @@ fun hex_fault {l:agz}{at:int}{len:nat}{k:nat | k <= len} .<len - k>.
   end
 
 (* Whether a project or a name (which is "--project" or "--name") is accepted; false after saying why *)
-fn name_ok {l:agz}{sn:nat}(cmd: !$A.borrow(byte, l, 4096), at: pos_t, to: int, which: string sn): bool = let
+fn name_ok {l:agz}{at,to:int}{sn:nat}(cmd: !$A.borrow(byte, l, 4096), at: int at, to: int to, which: string sn): bool = let
   val len = to - at
 in
   if len <= 0 then let
