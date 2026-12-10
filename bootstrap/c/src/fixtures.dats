@@ -1012,10 +1012,10 @@ in rc end
    ============================================================ *)
 
 (* Whether a run judges the rejects' expects, writes them (--bless: fixtures bless) or lists the
-   fixtures a change reaches (--list-affected: fixtures list-affected) *)
+   fixtures a change reaches (--list-affected or --changed-since: fixtures list-affected) *)
 datatype fixtures_mode = FixturesVerify | FixturesBless | FixturesList
 
-typedef settings = @{program= xi, directory= xi, work= xi, repository= xi, memo= xi, cold= int, prune= int, mode= fixtures_mode}
+typedef settings = @{program= xi, directory= xi, work= xi, repository= xi, memo= xi, cold= int, prune= int, mode= fixtures_mode, since= xi}
 
 (* The string at s of cfg (up to its NUL) appended to out *)
 fun put_cfg_from {cfg_cap:pos} {l:agz}{cfg_len:nat | cfg_len <= cfg_cap}{s:nat | s <= cfg_len} .<cfg_len - s>.
@@ -3048,42 +3048,49 @@ fn arg_is {l:agz}{sl:nat} (bv: !$A.borrow(byte, l, 65536), a: xi, e: xi, s: stri
 
 (* What the options said: the spans of the directory, --work, --repository
    and --memo (~1 when not given), whether --cold, --prune and --only were
-   given (1 or 0), and the first thing wrong with the line (kind 1: an
+   given (1 or 0), the first thing wrong with the line (kind 1: an
    option that is not one of ours, 2: an option with no value, 3: a second
-   directory), as a span *)
+   directory, 4: --bless with --list-affected, 5: --bless with --changed-since,
+   6: --changed-since with --list-affected, 7: a revision that is empty or
+   starts with -), as a span, and the revision of --changed-since *)
 typedef options = @{dir_s= xi, dir_e= xi, work_s= xi, work_e= xi, repo_s= xi, repo_e= xi,
   memo_s= xi, memo_e= xi, cold= int, prune= int, only= int, mode= fixtures_mode,
-  bad_kind= int, bad_s= xi, bad_e= xi}
+  bad_kind= int, bad_s= xi, bad_e= xi, since_s= xi, since_e= xi}
 
 fn opt_dir (o: options, s: xi, e: xi): options =
   @{dir_s= s, dir_e= e, work_s= o.work_s, work_e= o.work_e, repo_s= o.repo_s, repo_e= o.repo_e,
     memo_s= o.memo_s, memo_e= o.memo_e, cold= o.cold, prune= o.prune, only= o.only, mode= o.mode,
-    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e}
+    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e, since_s= o.since_s, since_e= o.since_e}
 
 fn opt_work (o: options, s: xi, e: xi): options =
   @{dir_s= o.dir_s, dir_e= o.dir_e, work_s= s, work_e= e, repo_s= o.repo_s, repo_e= o.repo_e,
     memo_s= o.memo_s, memo_e= o.memo_e, cold= o.cold, prune= o.prune, only= o.only, mode= o.mode,
-    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e}
+    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e, since_s= o.since_s, since_e= o.since_e}
 
 fn opt_repo (o: options, s: xi, e: xi): options =
   @{dir_s= o.dir_s, dir_e= o.dir_e, work_s= o.work_s, work_e= o.work_e, repo_s= s, repo_e= e,
     memo_s= o.memo_s, memo_e= o.memo_e, cold= o.cold, prune= o.prune, only= o.only, mode= o.mode,
-    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e}
+    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e, since_s= o.since_s, since_e= o.since_e}
 
 fn opt_memo (o: options, s: xi, e: xi): options =
   @{dir_s= o.dir_s, dir_e= o.dir_e, work_s= o.work_s, work_e= o.work_e, repo_s= o.repo_s, repo_e= o.repo_e,
     memo_s= s, memo_e= e, cold= o.cold, prune= o.prune, only= o.only, mode= o.mode,
-    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e}
+    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e, since_s= o.since_s, since_e= o.since_e}
 
 fn opt_flags (o: options, cold: int, prune: int, only: int, mode: fixtures_mode): options =
   @{dir_s= o.dir_s, dir_e= o.dir_e, work_s= o.work_s, work_e= o.work_e, repo_s= o.repo_s, repo_e= o.repo_e,
     memo_s= o.memo_s, memo_e= o.memo_e, cold= cold, prune= prune, only= only, mode= mode,
-    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e}
+    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e, since_s= o.since_s, since_e= o.since_e}
 
 fn opt_bad (o: options, kind: int, s: xi, e: xi): options =
   @{dir_s= o.dir_s, dir_e= o.dir_e, work_s= o.work_s, work_e= o.work_e, repo_s= o.repo_s, repo_e= o.repo_e,
     memo_s= o.memo_s, memo_e= o.memo_e, cold= o.cold, prune= o.prune, only= o.only, mode= o.mode,
-    bad_kind= kind, bad_s= s, bad_e= e}
+    bad_kind= kind, bad_s= s, bad_e= e, since_s= o.since_s, since_e= o.since_e}
+
+fn opt_since (o: options, s: xi, e: xi): options =
+  @{dir_s= o.dir_s, dir_e= o.dir_e, work_s= o.work_s, work_e= o.work_e, repo_s= o.repo_s, repo_e= o.repo_e,
+    memo_s= o.memo_s, memo_e= o.memo_e, cold= o.cold, prune= o.prune, only= o.only, mode= FixturesList(),
+    bad_kind= o.bad_kind, bad_s= o.bad_s, bad_e= o.bad_e, since_s= s, since_e= e}
 
 fn is_listing (o: options): bool = (case+ o.mode of
   | FixturesList() => true
@@ -3112,15 +3119,32 @@ fun parse_options {l:agz}{t:nat | t <= 65536}{p:nat | p <= t} .<t - p>.
       val o2 = opt_flags(o, o.cold, 1, o.only, o.mode)
     in (if nxt <= t then parse_options(bv, t, nxt, o2) else o2) end
     else if arg_is(bv, p, e, "--bless") then
-      (if is_listing(o) then opt_bad(o, 4, p, e)
+      (if o.since_s >= 0 then opt_bad(o, 5, p, e)
+      else if is_listing(o) then opt_bad(o, 4, p, e)
       else let
         val o2 = opt_flags(o, o.cold, o.prune, o.only, FixturesBless())
       in (if nxt <= t then parse_options(bv, t, nxt, o2) else o2) end)
     else if arg_is(bv, p, e, "--list-affected") then
       (if is_blessing(o) then opt_bad(o, 4, p, e)
+      else if o.since_s >= 0 then opt_bad(o, 6, p, e)
       else let
         val o2 = opt_flags(o, o.cold, o.prune, o.only, FixturesList())
       in (if nxt <= t then parse_options(bv, t, nxt, o2) else o2) end)
+    (* changed-since keyword: the revision is the next word; git would take one that starts with - for an option *)
+    else if arg_is(bv, p, e, "--changed-since") then
+      (if nxt >= t then opt_bad(o, 2, p, e)
+      else let
+        val ve = word_stop(bv, t, nxt)
+      in
+        if is_blessing(o) then opt_bad(o, 5, p, e)
+        else if o.since_s >= 0 then opt_bad(o, 6, p, e)
+        else if is_listing(o) then opt_bad(o, 6, p, e)
+        else if ve = nxt then opt_bad(o, 7, nxt, ve)
+        else if peek(bv, nxt, 65536) = 45 then opt_bad(o, 7, nxt, ve)
+        else let
+          val o2 = opt_since(o, nxt, ve)
+        in (if ve + 1 <= t then parse_options(bv, t, ve + 1, o2) else o2) end
+      end)
     else if valued then
       (if nxt >= t then opt_bad(o, 2, p, e)
       else let
@@ -3135,8 +3159,8 @@ fun parse_options {l:agz}{t:nat | t <= 65536}{p:nat | p <= t} .<t - p>.
       end)
     else if e - p >= 2 && peek(bv, p, 65536) = 45 && peek(bv, p + 1, 65536) = 45 then opt_bad(o, 1, p, e)
     else if o.dir_s >= 0 then
-      (* after --list-affected the words are the changed paths (collect_changed) *)
-      (if is_listing(o) then (if nxt <= t then parse_options(bv, t, nxt, o) else o) else opt_bad(o, 3, p, e))
+      (* after --list-affected the words are the changed paths (collect_changed); --changed-since takes none *)
+      (if is_listing(o) && o.since_s < 0 then (if nxt <= t then parse_options(bv, t, nxt, o) else o) else opt_bad(o, 3, p, e))
     else let
       val o2 = opt_dir(o, p, e)
     in
@@ -3249,6 +3273,103 @@ fun collect_changed {l:agz}{lc:agz}{cc:pos}{t:nat | t <= 65536}{p:nat | p <= t}{
     if skip <= t then collect_changed(bv, t, skip, on2, cwd, cn, out) else ()
   end
 
+(* ============================================================
+   --changed-since (bats-lang/bats#582, keyword: changed-since)
+   ============================================================ *)
+
+(* bv[i, n) appended to out with each NUL a line feed: git's -z list as the lines of the changed
+   paths (a path with a line feed in it is two lines, each listed) *)
+fun put_nul_lines {l:agz}{cap:pos}{n:nat | n <= cap}{i:nat | i <= n} .<n - i>.
+  (bv: !$A.borrow(byte, l, cap), n: int n, i: int i, out: !$B.builder_v >> $B.builder_v): void =
+  if i >= n then ()
+  else let
+    val c = byte2int0($A.read<byte>(bv, i))
+    val () = put_char_v(out, (if c = 0 then 10 else c))
+  in put_nul_lines(bv, n, i + 1, out) end
+
+(* Says on stderr that the git command what did not list the changed paths, and why *)
+fn changed_unknown {sn,rn:nat} (what: string sn, why: string rn): void = let
+  val () = prerr! ("error: bats fixtures: --changed-since: `git ")
+  val () = prerr! (what)
+  val () = prerr! ("` ")
+  val () = prerr! (why)
+in prerr! (", so the changed paths are not known and nothing is listed\n") end
+
+(* Runs git with the arguments rest in the current directory (the project's), its stderr this
+   process's (git says its own reason), and appends its -z list to out as lines: the number of
+   bytes it listed, or ~1 when it failed, said on stderr (changed-since keyword) *)
+fn git_paths_into {sn:nat} (what: string sn, rest: $L.listv($P.arg_entry), out: !$B.builder_v >> $B.builder_v): int = let
+  val (nul_git | git_exec) = $P.path_of_string_proved("git")
+  val @(fz_git, bv_git) = $A.barr_freeze(git_exec)
+  val argv = $L.list_vt_cons(mk_arg(str_builder("git")), rest)
+  val buf = $A.alloc<byte>(524288)
+  val outcome = run_cmd_capture_shown(nul_git | bv_git, argv, buf, 524288)
+  val () = $A.cborrow_drop(fz_git, bv_git)
+  val () = $A.barr_free($A.barr_thaw(fz_git))
+  val @(fz_b, bv_b) = $A.freeze<byte>(buf)
+  val listed = (case+ outcome of
+    | ~ShownFits(n) => let val () = put_nul_lines(bv_b, n, 0, out) in n end
+    | ~ShownFailed(status) => let
+        val () = prerr! ("error: bats fixtures: --changed-since: `git ")
+        val () = prerr! (what)
+        val () = prerr! ("` failed with status ")
+        val () = prerr! (status)
+        val () = prerr! (" (git said why above), so the changed paths are not known and nothing is listed\n")
+      in ~1 end
+    | ~ShownLonger(_) => let
+        val () = changed_unknown(what, "listed more than 524288 bytes, the most a listing reads (name a nearer revision)")
+      in ~1 end
+    | ~ShownReadFailed(_) => let val () = changed_unknown(what, "could not be read to its end") in ~1 end
+    | ~ShownWaitFailed() => let val () = changed_unknown(what, "ended with no exit status") in ~1 end
+    | ~ShownNotRun(_) => let val () = changed_unknown(what, "could not be run") in ~1 end): int
+  val () = $A.drop<byte>(fz_b, bv_b)
+  val () = $A.free<byte>($A.thaw<byte>(fz_b))
+in listed end
+
+(* The changed paths since the revision of --changed-since, written to the work directory's
+   `changed` as the lines --list-affected writes there: the paths git diff lists (a deleted one
+   included) and the untracked ones, each as the project names it. Answers whether they are
+   known; when not, it has said why on stderr (changed-since keyword) *)
+fn changed_since_write {cfg_cap:pos} {l:agz}{cfg_len:nat | cfg_len <= cfg_cap} (cfg: !$A.borrow(byte, l, cfg_cap), cfg_len: int cfg_len, w: settings): bool = let
+  var changed : $B.builder_v = $B.create()
+  (* the revision is asked for first: outside a repository git diff would fall back to comparing
+     two paths and print its usage, so rev-parse says git's reason in one line (changed-since keyword) *)
+  var commit : $B.builder_v = $B.create()
+  val () = put_cfg(cfg, cfg_len, w.since, commit)
+  val () = bput_v(commit, "^{commit}")
+  var named : $B.builder_v = $B.create()
+  val resolved = git_paths_into("rev-parse --verify <rev>^{commit}",
+    $L.list_vt_cons(mk_arg(str_builder("rev-parse")), $L.list_vt_cons(mk_arg(str_builder("--verify")),
+    $L.list_vt_cons(mk_arg(commit), $L.list_vt_nil()))), named)
+  val named_free = named
+  val () = $B.builder_free(named_free)
+  var rev0 : $B.builder_v = $B.create()
+  val () = put_cfg(cfg, cfg_len, w.since, rev0)
+  val rev = rev0
+  (* --relative: the paths as the project names them, from its directory; --no-renames: a moved
+     file is its old path and its new one, both read before or after (changed-since keyword) *)
+  val diffed = (if resolved < 0 then let val () = $B.builder_free(rev) in ~1 end else git_paths_into("diff --name-only --no-renames --relative -z <rev> --",
+    $L.list_vt_cons(mk_arg(str_builder("diff")), $L.list_vt_cons(mk_arg(str_builder("--name-only")),
+    $L.list_vt_cons(mk_arg(str_builder("--no-renames")), $L.list_vt_cons(mk_arg(str_builder("--relative")),
+    $L.list_vt_cons(mk_arg(str_builder("-z")), $L.list_vt_cons(mk_arg(rev),
+    $L.list_vt_cons(mk_arg(str_builder("--")), $L.list_vt_nil()))))))), changed)): int
+  val untracked = (if diffed < 0 then ~1 else git_paths_into("ls-files --others --exclude-standard -z",
+    $L.list_vt_cons(mk_arg(str_builder("ls-files")), $L.list_vt_cons(mk_arg(str_builder("--others")),
+    $L.list_vt_cons(mk_arg(str_builder("--exclude-standard")), $L.list_vt_cons(mk_arg(str_builder("-z")),
+    $L.list_vt_nil())))), changed)): int
+  val listed = changed
+in
+  if diffed < 0 || untracked < 0 then let val () = $B.builder_free(listed) in false end
+  else if diffed + untracked > 524288 then let
+    val () = $B.builder_free(listed)
+    val () = prerr! ("error: bats fixtures: --changed-since: the changed and untracked paths are more than 524288 bytes, the most a listing reads (name a nearer revision), so nothing is listed\n")
+  in false end
+  else if path_write(work_text(cfg, cfg_len, w, "changed"), listed) then true
+  else let
+    val () = prerr! ("error: bats fixtures: --changed-since: the changed paths could not be written to the work directory, so nothing is listed\n")
+  in false end
+end
+
 (* A directory made by mktemp -d, as a builder; empty when it cannot be *)
 fn make_work_dir (out: !$B.builder_v >> $B.builder_v): void = let
   val (nul_x | exec) = $P.path_of_string_proved("sh")
@@ -3289,7 +3410,7 @@ in prerr_builder(b) end
 fn prerr_args {l:agz} (bv: !$A.borrow(byte, l, 65536), s: xi, e: xi): void = prerr_seg(bv, s, e, 65536)
 
 fn usage (): void = let
-  val () = prerr! ("usage: bats fixtures <dir> [--only <member>]... [--bless] [--cold] [--work <dir>] [--memo <dir>] [--prune] [--repository <dir>] [--list-affected <path>...]\n")
+  val () = prerr! ("usage: bats fixtures <dir> [--only <member>]... [--bless] [--cold] [--work <dir>] [--memo <dir>] [--prune] [--repository <dir>] [--list-affected <path>... | --changed-since <rev>]\n")
 in set_exit_code(2) end
 
 (* Runs the fixtures: the chosen ones of <dir> against a copy of the
@@ -3328,8 +3449,11 @@ fn fixtures_with {cfg_cap:pos} {lc:agz}{l:agz}{t:nat | t <= 65536}{o:nat | o <= 
   in set_exit_code(2) end
   else let
     val chosen_count = members_loop(cfg, cfg_len, w, bv_m, mlen, 0, bv, t, o, false, 0)
+    (* changed-since keyword: git is asked first, so a failure costs no copy and no check *)
+    val since_known = (if w.since >= 0 then changed_since_write(cfg, cfg_len, w) else true): bool
   in
-    if chosen_count = 0 then (if listing then () else println! ("fixtures: 0 ok, 0 failed"))
+    if ~since_known then set_exit_code(1)
+    else if chosen_count = 0 then (if listing then () else println! ("fixtures: 0 ok, 0 failed"))
     else let
       (* the app: a copy of the project, checked whole *)
       var work2 : $B.builder_v = $B.create()
@@ -3372,8 +3496,11 @@ fn fixtures_with {cfg_cap:pos} {lc:agz}{l:agz}{t:nat | t <= 65536}{o:nat | o <= 
         val () = (if listing then cwd_into(cw) else ())
         val @(cwa, cwn) = $B.into_arr(cw)
         val @(fz_cw, bv_cw) = $A.freeze<byte>(cwa)
-        val () = (if listing then collect_changed(bv, t, o, false, bv_cw, cwn, changed) else ())
-        val _ = path_write(work_text(cfg, cfg_len, w, "changed"), changed)
+        val () = (if listing && w.since < 0 then collect_changed(bv, t, o, false, bv_cw, cwn, changed) else ())
+        (* changed-since keyword: changed_since_write has written them *)
+        val paths = changed
+        val _ = (if w.since >= 0 then let val () = $B.builder_free(paths) in true end
+          else path_write(work_text(cfg, cfg_len, w, "changed"), paths)): bool
         val () = $A.drop<byte>(fz_cw, bv_cw)
         val () = $A.free<byte>($A.thaw<byte>(fz_cw))
         val ran = members_loop(cfg, cfg_len, w, bv_m, mlen, 0, bv, t, o, true, 0)
@@ -3410,18 +3537,24 @@ fn fixtures_run {l:agz}{t:nat | t <= 65536} (bv: !$A.borrow(byte, l, 65536), t: 
   val a1 = a0 + 1
   val a1e = (if a1 <= t then word_stop(bv, t, a1) else t): [r:nat | r <= t] int r
   val none = @{dir_s= ~1, dir_e= ~1, work_s= ~1, work_e= ~1, repo_s= ~1, repo_e= ~1,
-    memo_s= ~1, memo_e= ~1, cold= 0, prune= 0, only= 0, mode= FixturesVerify(), bad_kind= 0, bad_s= ~1, bad_e= ~1}: options
+    memo_s= ~1, memo_e= ~1, cold= 0, prune= 0, only= 0, mode= FixturesVerify(), bad_kind= 0, bad_s= ~1, bad_e= ~1, since_s= ~1, since_e= ~1}: options
   val o = (if a1e + 1 <= t then parse_options(bv, t, a1e + 1, none) else none): options
 in
   if o.bad_kind <> 0 then let
     val () = (if o.bad_kind = 1 then prerr! ("error: bats fixtures: unknown option ")
       else if o.bad_kind = 2 then prerr! ("error: bats fixtures: no value after ")
       else if o.bad_kind = 4 then prerr! ("error: bats fixtures: --bless writes expects and --list-affected writes nothing, so not both: ")
+      else if o.bad_kind = 5 then prerr! ("error: bats fixtures: --bless writes expects and --changed-since writes nothing, so not both: ")
+      else if o.bad_kind = 6 then prerr! ("error: bats fixtures: --changed-since and --list-affected each say the changed paths, so not both: ")
+      else if o.bad_kind = 7 then prerr! ("error: bats fixtures: --changed-since takes a revision, not empty and not starting with -: ")
       else prerr! ("error: bats fixtures: a second directory, "))
     val () = prerr_args(bv, o.bad_s, o.bad_e)
     val () = prerr_newline()
   in usage() end
   else if o.dir_s < 0 then usage()
+  else if o.prune <> 0 && o.since_s >= 0 then let
+    val () = prerr! ("error: bats fixtures: --changed-since runs no fixture, so there is nothing for --prune to keep: not with --prune\n")
+  in set_exit_code(2) end
   else if o.prune <> 0 && is_listing(o) then let
     val () = prerr! ("error: bats fixtures: --list-affected runs no fixture, so there is nothing for --prune to keep: not with --prune\n")
   in set_exit_code(2) end
@@ -3466,10 +3599,14 @@ in
       val has_memo = (o.memo_s >= 0): bool
       val () = (if has_memo then put_absolute(bv, o.memo_s, o.memo_e, bv_cw, cwn, cb) else ())
       val () = put_char_v(cb, 0)
+      val off_since = g1ofg0(bytes_in(cb))
+      val has_since = (o.since_s >= 0): bool
+      val () = (if has_since then copy_to_builder_v(bv, o.since_s, o.since_e, 65536, cb) else ())
+      val () = put_char_v(cb, 0)
       val () = $A.drop<byte>(fz_cw, bv_cw)
       val () = $A.free<byte>($A.thaw<byte>(fz_cw))
       val w = @{program= 0, directory= off_dir, work= off_work, repository= (if has_repo then off_repo else ~1),
-        memo= off_memo, cold= o.cold, prune= o.prune, mode= o.mode}: settings
+        memo= off_memo, cold= o.cold, prune= o.prune, mode= o.mode, since= (if has_since then off_since else ~1)}: settings
       val @(ca, cfg_len) = $B.into_arr(cb)
       val @(fz_c, bv_c) = $A.freeze<byte>(ca)
       val () = (if a1e + 1 <= t then fixtures_with(bv_c, cfg_len, w, bv, t, a1e + 1) else fixtures_with(bv_c, cfg_len, w, bv, t, t))
