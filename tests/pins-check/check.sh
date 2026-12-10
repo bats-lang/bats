@@ -348,7 +348,7 @@ prove; expect relock-recheck-template-extra-line 1 "NOT OK: .github/workflows/*.
 recheck_start; set_recheck_form canonical-files-recheck pull_request "$nothing"
 prove; expect relock-recheck-template-pin-does-not-exist 1 "the pin $nothing is not a commit of $TMP/repo"
 # (3) the audit's checkout is not at the commit of the head's repository-version: a refusal says so (a file the relock wrote from that commit's
-# template is judged by another text, which is what refused the twelve libraries when the audit had been built at an older commit): the checkout
+# template is judged by another text, which refuses the twelve libraries of bats#745 when the checkout is at an older commit than the pin): the checkout
 # is a commit after the pin (r2) that has a template the pin has not
 mkdir -p "$TMP/repo/tools/pin-audit/templates"; echo template > "$TMP/repo/tools/pin-audit/templates/t.yml"
 git -C "$TMP/repo" -c user.name=t -c user.email=t@example.com add tools/pin-audit/templates/t.yml
