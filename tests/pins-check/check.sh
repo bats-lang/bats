@@ -257,6 +257,11 @@ for caller in canonical-files-recheck made-up-caller; do
   prove; expect "$caller-tools-ref-differs" 1 "NOT OK: .github/workflows/*.yml: the tools-ref is not the commit of the pin of the uses line before it: +      tools-ref: $nothing"
   caller_start; set_caller "$r1" "$r2"
   prove; expect "$caller-only-tools-ref-moved" 1 "NOT OK: .github/workflows/*.yml: the tools-ref is not the commit of the pin of the uses line before it: +      tools-ref: $r2"
+  # the nearest refusals: the tools-ref line deleted outright, and one tools-ref line become two (the lines added and removed are counted as text-lint.yml's are)
+  caller_start; set_caller "$r2" "$r2"; sed -i '/tools-ref:/d' "$TMP/app/.github/workflows/$caller.yml"
+  prove; expect "$caller-tools-ref-deleted" 1 "NOT OK: .github/workflows/*.yml: a tools-ref line is added or removed without its pair: 0 added, 1 removed"
+  caller_start; set_caller "$r2" "$r2"; echo "      tools-ref: $r2" >> "$TMP/app/.github/workflows/$caller.yml"
+  prove; expect "$caller-two-tools-ref" 1 "NOT OK: .github/workflows/*.yml: a tools-ref line is added or removed without its pair: 2 added, 1 removed"
 done
 
 # a pin file that is not a pin, or holds more than one line, or is deleted
