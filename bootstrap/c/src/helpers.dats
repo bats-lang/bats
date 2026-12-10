@@ -2029,58 +2029,6 @@ in
     end
 end
 
-(* How a run whose stderr is this process's went (capture area, bats#582): its stdout is read to
-   its end as run_cmd_capture_outcome reads it, the first cap bytes kept in the caller's buffer,
-   and the child says its own reason for a failure where the user reads it. ShownFits: exit 0,
-   the length kept. ShownFailed: a non-zero status. ShownLonger: more than cap bytes, its status.
-   ShownReadFailed: a read failed. ShownWaitFailed: no exit status (a failed wait, or a signal).
-   ShownNotRun: the errno of the failure to run it. Linear: a caller matches every constructor. *)
-
-
-
-
-
-
-
-
-(* Runs exec with argv, stdin /dev/null, stderr this process's, and keeps the first cap bytes of
-   its stdout in outbuf (capture area, bats#582: bats fixtures --changed-since runs git so) *)
-
-
-
-
-
-implement run_cmd_capture_shown (nul | exec_bv, argv, outbuf, cap) = let
-  val sr = spawn_child(nul | exec_bv, argv,
-    $P.dev_null(), $P.pipe_new(), $P.inherit())
-in
-  case+ sr of
-  | ~$R.err(e) => ShownNotRun(e)
-  | ~$R.ok(sp) => let
-      val+ ~$P.spawn_pipes_mk(child, sin_p, sout_p, serr_p) = sp
-      val () = $P.pipe_end_close(sin_p)
-      val () = $P.pipe_end_close(serr_p)
-      val+ ~$P.pipe_fd(out_fd) = sout_p
-      val chunk = $A.alloc<byte>(4096)
-      val @(kept, mebi, rest, ended) = capture_read(out_fd, outbuf, cap, chunk, 0, 0, 0)
-      val () = $A.free<byte>(chunk)
-      val () = $R.discard<int><$F.io_error>($F.file_close(out_fd))
-      val waited = $P.child_wait(child)
-    in
-      case+ ended of
-      | ~CaptureEndFailed(e) => let
-          val () = $R.discard<int><int>(waited)
-        in ShownReadFailed(e) end
-      | ~CaptureEnded() =>
-        (case+ waited of
-        | ~$R.err(_) => ShownWaitFailed()
-        | ~$R.ok(status) =>
-          if mebi > 0 || rest > cap then ShownLonger(status)
-          else if status = 0 then ShownFits(kept)
-          else ShownFailed(status))
-    end
-end
-
 (* Runs the tool `name` of PATH (argv[0] is `name`, `rest` follows) and keeps what its stdout fits
    in out: its exit status (-1 when it did not run or its output could not be read) and the length
    kept (public: bats check-push and the built-commit module run git so) *)
