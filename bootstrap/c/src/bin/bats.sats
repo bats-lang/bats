@@ -38,8 +38,11 @@ staload "pins_check.sats"
 staload "check_push.sats"
 staload "prcheck.sats"
 staload "fixture_shards.sats"
+staload "name_cache.sats"
 staload "mutate.sats"
 staload "_bats_inputs.sats"
+
+
 
 
 
