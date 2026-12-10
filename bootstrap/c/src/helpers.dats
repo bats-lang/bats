@@ -1771,6 +1771,27 @@ end
 implement spawn_child (nul | path, argv, stdin_cfg, stdout_cfg, stderr_cfg) =
   spawn_child_with(nul | path, argv, $L.list_vt_nil(), stdin_cfg, stdout_cfg, stderr_cfg)
 
+(* The exit status of a waited child, as the callers that only want a number use it
+   (keyword: capture, bats#544): the status of one that exited; ~1 for one a signal ended,
+   a failed wait and a status that is neither, each its own arm so none is folded by accident.
+   Callers that must tell them apart match child_wait_outcome themselves. *)
+
+
+implement wait_exit_status (c) =
+  case+ $P.child_wait_outcome(c) of
+  | ~$P.child_exited(n) => n
+  | ~$P.child_signaled(_) => ~1
+  | ~$P.child_wait_failed(_) => ~1
+  | ~$P.child_wait_unexpected(_) => ~1
+
+(* A waited child's outcome given up, for a path that has no use for how it ended *)
+fn wait_outcome_drop (o: $P.child_outcome): void =
+  case+ o of
+  | ~$P.child_exited(_) => ()
+  | ~$P.child_signaled(_) => ()
+  | ~$P.child_wait_failed(_) => ()
+  | ~$P.child_wait_unexpected(_) => ()
+
 (* How running a program went: it exited with a status (1 if it did not
    exit normally), or it could not be started *)
 
@@ -1789,8 +1810,7 @@ in
       val () = $P.pipe_end_close(sin_p)
       val () = $P.pipe_end_close(sout_p)
       val () = $P.pipe_end_close(serr_p)
-      val ec = (case+ $P.child_wait(child) of
-        | ~$R.ok(n) => n | ~$R.err(_) => ~1): int
+      val ec = wait_exit_status(child)
     in Exited(if ec >= 0 then ec else 1) end
   | ~$R.err(_) => NotStarted()
 end
@@ -1815,9 +1835,7 @@ in
         | ~$R.ok(n) => n | ~$R.err(_) => 0): int
       val ecr = $F.file_close(err_fd)
       val () = $R.discard<int><$F.io_error>(ecr)
-      val wr = $P.child_wait(child)
-      val ec = (case+ wr of
-        | ~$R.ok(n) => n | ~$R.err(_) => ~1): int
+      val ec = wait_exit_status(child)
     in
       if ec <> 0 then let
         val @(fz_eb2, bv_eb2) = $A.freeze<byte>(eb)
@@ -1901,9 +1919,7 @@ in
       val ecr = $F.file_close(err_fd)
       val () = $R.discard<int><$F.io_error>(ecr)
       val () = $A.free<byte>(eb)
-      val wr = $P.child_wait(child)
-      val ec = (case+ wr of
-        | ~$R.ok(n) => n | ~$R.err(_) => ~1): int
+      val ec = wait_exit_status(child)
     in @(ec, olen) end
   | ~$R.err(e) => @(0 - e, 0)
 end
@@ -1918,8 +1934,8 @@ end
    remainder under 1048576). CaptureReadFailed: a read failed, with what was
    kept (the status is not told: a child whose output could not be read to
    its end is not known to have ended). CaptureWaitFailed: the output was
-   read to its end but child_wait gave no exit status (a failed wait, or a
-   child ended by a signal, which process's child_wait does not tell apart),
+   read to its end but child_wait_outcome gave no exit status (a failed wait,
+   a status that is neither an exit nor a signal, or a child ended by a signal),
    with the length kept and the bytes written as in CaptureLonger.
    CaptureNotRun: the errno of the failure to run it. No constructor holds
    a status of -1. Linear: a caller matches every constructor. *)
@@ -1995,16 +2011,18 @@ in
       val @(kept, mebi, rest, ended) = capture_read(out_fd, outbuf, 4096, chunk, 0, 0, 0)
       val () = $A.free<byte>(chunk)
       val () = $R.discard<int><$F.io_error>($F.file_close(out_fd))
-      val waited = $P.child_wait(child)
+      val waited = $P.child_wait_outcome(child)
     in
       case+ ended of
       | ~CaptureEndFailed(e) => let
-          val () = $R.discard<int><int>(waited)
+          val () = wait_outcome_drop(waited)
         in CaptureReadFailed(kept, e) end
       | ~CaptureEnded() =>
         (case+ waited of
-        | ~$R.err(_) => CaptureWaitFailed(kept, mebi, rest)
-        | ~$R.ok(status) =>
+        | ~$P.child_signaled(_) => CaptureWaitFailed(kept, mebi, rest)
+        | ~$P.child_wait_failed(_) => CaptureWaitFailed(kept, mebi, rest)
+        | ~$P.child_wait_unexpected(_) => CaptureWaitFailed(kept, mebi, rest)
+        | ~$P.child_exited(status) =>
           if mebi > 0 || rest > 4096 then CaptureLonger(status, mebi, rest)
           else if status = 0 then CaptureFits(kept)
           else CaptureFailed(status, kept))
@@ -2061,8 +2079,7 @@ implement tool_output_wide (name, rest, out) = let
         val @(kept, mebi, rest, ended) = capture_read(out_fd, out, 65536, chunk, 0, 0, 0)
         val () = $A.free<byte>(chunk)
         val () = $R.discard<int><$F.io_error>($F.file_close(out_fd))
-        val status = (case+ $P.child_wait(child) of
-          | ~$R.ok(n) => n | ~$R.err(_) => ~1): int
+        val status = wait_exit_status(child)
       in
         case+ ended of
         | ~CaptureEndFailed(_) => @(~1, 0, false)
@@ -3050,9 +3067,7 @@ implement patsopt_end(st, in_bv, in_len, out_bv, out_len) =
       val () = drain_fd(err_fd, eb, 0)
       val ecr = $F.file_close(err_fd)
       val () = $R.discard<int><$F.io_error>(ecr)
-      val wr = $P.child_wait(child)
-      val ec = (case+ wr of
-        | ~$R.ok(n) => n | ~$R.err(_) => ~1): int
+      val ec = wait_exit_status(child)
       (* the time cap ended it: sh's status 124 (a patsopt that exits 124
          itself is made 1 there); the memory cap: it failed with a signal
          (ec < 0 direct, over 128 through sh) or said its allocator failed *)
@@ -3082,9 +3097,7 @@ implement patsopt_drop(st, out_bv, out_len) =
       var eb : $B.builder_v = $B.create()
       val () = drain_fd(err_fd, eb, 0)
       val () = $R.discard<int><$F.io_error>($F.file_close(err_fd))
-      val () = (case+ $P.child_wait(child) of
-        | ~$R.ok(_) => ()
-        | ~$R.err(_) => ())
+      val () = wait_outcome_drop($P.child_wait_outcome(child))
       val () = $B.builder_free(eb)
       (* a dropped job never reaches stdout_take: its slot's file (above 0) goes here, so build/ does not depend on --jobs *)
       val () = stdout_remove(slot)
@@ -3342,7 +3355,7 @@ fn run_preprocess {le:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
         val () = $A.free<byte>($A.thaw<byte>(fz_t))
         val ecr = $F.file_close(err_fd)
         val () = $R.discard<int><$F.io_error>(ecr)
-        val ec = (case+ $P.child_wait(child) of | ~$R.ok(n) => n | ~$R.err(_) => ~1): int
+        val ec = wait_exit_status(child)
         val bad = byte2int0($A.get<byte>(st, 0))
         val seen = byte2int0($A.get<byte>(st, 1))
         val () = $A.free<byte>(st)
@@ -3979,8 +3992,7 @@ fn cc_compile_end {lo,li,ln:agz}{no,ni,nn:pos}{om:nat | om <= no; om <= 524288}{
     | ~CaptureEnded() => ()
     | ~CaptureEndFailed(_) => ())
   val () = $R.discard<int><$F.io_error>($F.file_close(fd))
-  val ec = (case+ $P.child_wait(child) of
-    | ~$R.ok(n) => n | ~$R.err(_) => ~1): int
+  val ec = wait_exit_status(child)
   val @(fz_o, bv_o) = $A.freeze<byte>(oa)
   val @(fz_i, bv_i) = $A.freeze<byte>(ia)
   val @(fz_n, bv_n) = $A.freeze<byte>(na)

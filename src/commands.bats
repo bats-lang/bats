@@ -1498,10 +1498,7 @@ in
         | ~$R.err(_) => 0): int
       val fcr = $F.file_close(stdout_fd)
       val () = $R.discard<int><$F.io_error>(fcr)
-      val wait_r = $P.child_wait(child)
-      val exit_code = (case+ wait_r of
-        | ~$R.ok(n) => n
-        | ~$R.err(_) => ~1): int
+      val exit_code = wait_exit_status(child)
       val () = print! ("  process: ")
       val () = print_arr(out_buf, 0, out_len, 256)
       val () = println! ("  exit code: ", exit_code)
