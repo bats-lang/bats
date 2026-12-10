@@ -37,7 +37,7 @@ rm -f "$TMP/c/.bats_toolchain" "$TMP/c/.bats_depgen"
 # patsopt --depgen's answers and the digests kept for the run
 rm -rf "$TMP/c/.bats_names" "$TMP/c/.bats_graph" "$TMP/c/.bats_dg"
 # patsopt's stdout (bats-lang/bats#301), an empty file after a clean run
-rm -f "$TMP/c/.patsopt_stdout"
+rm -f "$TMP"/c/.patsopt_stdout*
 # The build's stamp and the listing of the C compiler it hashes name this
 # machine's toolchain (bats-lang/bats#267), not the sources
 rm -f "$TMP/c/.bats_stamp" "$TMP/c/.bats_stamp.new" "$TMP/c/.bats_cc" "$TMP/c/.bats_libs" "$TMP/c/.bats_link"
