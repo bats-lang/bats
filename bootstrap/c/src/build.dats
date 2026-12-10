@@ -959,6 +959,8 @@ fn wasm_cc_file {lph:agz}{l:agz}{n:pos}{m:nat | m <= n; m <= 524288}
   val wasm_fresh = wasm_object_fresh(ph, phlen, wfo, wfi)
   val @(oa, ol) = $B.into_arr(ob)
   val @(fz_o, bv_o) = $A.freeze<byte>(oa)
+  (* build-jobs: a job in flight of this object ends before its key and its .i are touched *)
+  val () = (if wasm_fresh then () else cc_pool_wait(bv_o, ol))
   val () = (if wasm_fresh then () else key_drop(bv_o, ol))
   (* the text the object is made from, before cc reads the headers (preprocess keyword) *)
   val _ = (if wasm_fresh then 0 else preprocess_wasm(ph, phlen, path, path_len, bv_o, ol)): int

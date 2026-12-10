@@ -4134,6 +4134,51 @@ fn cc_pool_room (): void = let
   val @(m, ys) = cc_make_room(xs, n, j)
 in cc_pool_put(cc_pool_mk(m, ys)) end
 
+(* build-jobs: whether the job writes the object out_bv[0, om); the job is given back as it was *)
+fn cc_job_writes {lo:agz}{no:pos}{om:nat | om <= no; om <= 524288}
+  (job: cc_job, out_bv: !$A.borrow(byte, lo, no), om: int om): @(bool, cc_job) = let
+  val+ ~cc_job_mk(kind, child, fd, oa, jm, ia, im, na, nm) = job
+  val @(fz_o, bv_o) = $A.freeze<byte>(oa)
+  val same = (if jm = om then same_bytes(bv_o, out_bv, om, 0) else false): bool
+  val () = $A.drop<byte>(fz_o, bv_o)
+in @(same, cc_job_mk(kind, child, fd, $A.thaw<byte>(fz_o), jm, ia, im, na, nm)) end
+
+(* build-jobs: the place after the newest job of the object, counted from the job before k: k + 1 past a later one, 1 when that job writes it, else 0 *)
+fn cc_through_next {k:nat} (k: int k, same: bool): [r:nat | r <= k + 1] int r =
+  if k > 0 then k + 1 else if same then 1 else 0
+
+(* build-jobs: how many of the oldest jobs end so that none left writes out_bv[0, om): the place after the newest that does, 0 when none does *)
+fun cc_through_same {lo:agz}{no:pos}{om:nat | om <= no; om <= 524288}{n:nat} .<n>.
+  (xs: $L.list_vt(cc_job, n), out_bv: !$A.borrow(byte, lo, no), om: int om)
+  : [k:nat | k <= n] @(int k, $L.list_vt(cc_job, n)) =
+  case+ xs of
+  | ~$L.list_vt_nil() => @(0, $L.list_vt_nil())
+  | ~$L.list_vt_cons(job, tl) => let
+      val @(same, job2) = cc_job_writes(job, out_bv, om)
+      val [k:int] @(later, tl2) = cc_through_same(tl, out_bv, om)
+      val through = cc_through_next(later, same)
+    in @(through, $L.list_vt_cons(job2, tl2)) end
+
+(* build-jobs: the k oldest jobs ended, oldest first *)
+fun cc_end_oldest {n:nat}{k:nat | k <= n} .<k>.
+  (xs: $L.list_vt(cc_job, n), n: int n, k: int k): @(int (n - k), $L.list_vt(cc_job, n - k)) =
+  if k <= 0 then @(n, xs)
+  else (case+ xs of
+    | ~$L.list_vt_nil() => @(0, $L.list_vt_nil())
+    | ~$L.list_vt_cons(job, rest) => let
+        val () = cc_job_end(job)
+      in cc_end_oldest(rest, n - 1, k - 1) end)
+
+(* build-jobs: a second submission of one object waits for the first: the oldest jobs end, in order, through the newest that writes out_bv[0, om), so no two jobs write one file *)
+#pub fn cc_pool_wait {lo:agz}{no:pos}{om:nat | om <= no; om <= 524288}
+  (out_bv: !$A.borrow(byte, lo, no), om: int om): void
+
+implement cc_pool_wait(out_bv, om) = let
+  val+ ~cc_pool_mk(n, xs) = cc_pool_take()
+  val @(k, ys) = cc_through_same(xs, out_bv, om)
+  val @(m, zs) = cc_end_oldest(ys, n, k)
+in cc_pool_put(cc_pool_mk(m, zs)) end
+
 (* build-jobs: the barrier; every job ended, so every object is there and its key written *)
 #pub fn cc_pool_drain (): void
 
@@ -4149,7 +4194,8 @@ fn cc_start {lo,li,ln:agz}{no,ni,nn:pos}{om:nat | om <= no; om <= 524288}{im:nat
    note_bv: !$A.borrow(byte, ln, nn), nm: int nm): int = let
   val (nul_exec | exec) = $P.path_of_string_proved("clang")
   val @(fz_exec, bv_exec) = $A.barr_freeze(exec)
-  (* the oldest jobs end first, so no more than j children run (the job queued below is the j-th) *)
+  (* no job in flight writes this object, then the oldest jobs end first, so no more than j children run (the job queued below is the j-th) *)
+  val () = cc_pool_wait(out_bv, om)
   val () = cc_pool_room()
   val sr = spawn_child(nul_exec | bv_exec, argv,
     $P.dev_null(), $P.dev_null(), $P.pipe_new())
@@ -4451,6 +4497,8 @@ fn test_jobs_div_by_more_than_the_count (): bool = jobs_div(3, 64, 0) = 1
 end
 
 implement run_cc_noted(ph, phlen, out_bv, out_len, in_bv, in_len, rel, note_bv, note_len) = let
+  (* build-jobs: a job in flight of this object ends before its key and its .i are touched *)
+  val () = cc_pool_wait(out_bv, out_len)
   val argv = native_cc_argv(ph, phlen, out_bv, out_len, in_bv, in_len, rel, false)
   val () = key_drop(out_bv, out_len)
   (* the text the object is made from, before cc reads the headers (preprocess keyword) *)
