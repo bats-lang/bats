@@ -29,7 +29,6 @@ staload "docs.sats"
 staload "recursion.sats"
 staload "overrides.sats"
 staload "validated.sats"
-staload "cases.sats"
 
 
 
@@ -3196,92 +3195,6 @@ fn read_unsafe_flag(): bool
 
 
 fn read_seed_flag(): bool
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
