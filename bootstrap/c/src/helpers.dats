@@ -4659,23 +4659,25 @@ in
       | ~SlotUnlockable() => slot_of_found(SlotUnlockable(), i, heavy)
       | ~SlotBusy() => let
           (* With more than one slot, a bats that waits waits for slot
-             0, though another may be freed first, as gen-pwa test does *)
-          val () = (if is_quiet() then () else let
+             0, though another may be freed first, as gen-pwa test does.
+             machine-slots: said under --quiet too, as a wait of minutes with no output looks hung (bats#740) *)
+          val () = let
               var m : $B.builder_v = $B.create()
               val () = bput_v(m, "waiting for another bats on this machine (")
               val () = put_int_v(m, n)
-              val () = bput_v(m, " at once, BATS_SLOTS")
+              val () = bput_v(m, " at once, BATS_SLOTS; ")
+              val () = slot_path(0, m)
               var note : $B.builder_v = $B.create()
               val noted = note_read(0, note)
               val holder = note
               val () = (if noted then let
-                  val () = bput_v(m, "; ")
-                  val () = slot_path(0, m)
                   val () = bput_v(m, " was last taken by ")
                 in append_builder(m, holder) end
-                else $B.builder_free(holder))
+                else let
+                  val () = $B.builder_free(holder)
+                in bput_v(m, " names no holder") end)
               val () = bput_v(m, ")\n")
-            in prerr_builder(m) end)
+            in prerr_builder(m) end
         in
           slot_of_found(slot_try(0, $F.LockWaits()), 0, heavy)
         end
