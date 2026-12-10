@@ -1,4 +1,4 @@
-(* lint -- bats lint: the rules of the lint, the first the width of a line (bats-lang/bats#488; keyword: lint) *)
+(* lint -- bats lint: its rules, the first the width of a line (bats#488; keyword: lint) *)
 
 #include "share/atspre_staload.hats"
 
@@ -22,53 +22,73 @@ fun lint_line_end {l:agz}{n:pos}{p,nb:nat | p <= nb; nb <= n} .<nb - p>.
   else if byte2int0($A.read<byte>(bv, p)) = 10 then p
   else lint_line_end(bv, p + 1, nb, n)
 
-(* Prints a finding for each line of bv[p, nb) over the width, named by the NUL-ended path pv[0, pm)
-   (keyword: lint); 1 when the file has one, else found *)
-fun lint_lines {l:agz}{n:pos}{lp:agz}{np:pos}{mp:nat | mp <= np}{p,nb:nat | p <= nb; nb <= n} .<nb - p>.
+(* A line of w columns of file pv[skip, pm - 1): to stdout, or to out (tests) (keyword: lint) *)
+fn lint_finding {lp:agz}{np:pos}{mp:nat | mp <= np}
+  (pv: !$A.borrow(byte, lp, np), skip: pos_t, pm: int mp, line: int, w: int,
+   out: !$B.builder_v >> $B.builder_v, to_stdout: bool): void = let
+  var f : $B.builder_v = $B.create()
+  val () = copy_to_builder_v(pv, skip, pm - 1, pm, f)
+  val () = put_char_v(f, 58)
+  val () = put_int_v(f, line)
+  val () = bput_v(f, ": ")
+  val () = put_int_v(f, w)
+  val () = bput_v(f, " columns, the width is 100")
+  val () = put_newline_v(f)
+  val @(fa, fl) = $B.into_arr(f)
+  val @(fz, fv) = $A.freeze<byte>(fa)
+  val () = (if to_stdout then print_borrow(fv, 0, fl, fl)
+    else copy_to_builder_v(fv, 0, fl, fl, out))
+  val () = $A.drop<byte>(fz, fv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in end
+
+(* Each line of bv[p, nb) over the width a finding; 1 when one is, else found (keyword: lint) *)
+fun lint_lines {l:agz}{n:pos}{lp:agz}{np:pos}{mp:nat | mp <= np}
+  {p,nb:nat | p <= nb; nb <= n} .<nb - p>.
   (bv: !$A.borrow(byte, l, n), p: int p, nb: int nb, n: int n,
-   pv: !$A.borrow(byte, lp, np), pm: int mp, line: int, found: int): int = let
+   pv: !$A.borrow(byte, lp, np), skip: pos_t, pm: int mp, line: int, found: int,
+   out: !$B.builder_v >> $B.builder_v, to_stdout: bool): int = let
   val e = lint_line_end(bv, p, nb, n)
   val found2 = (if e - p > 100 then let
-      val () = print_borrow(pv, 0, pm - 1, pm)
-      val () = print! (":", line, ": ", e - p, " columns, the width is 100")
-      val () = print_newline()
+      val () = lint_finding(pv, skip, pm, line, e - p, out, to_stdout)
     in 1 end
     else found): int
 in
   if e >= nb then found2
-  else lint_lines(bv, e + 1, nb, n, pv, pm, line + 1, found2)
+  else lint_lines(bv, e + 1, nb, n, pv, skip, pm, line + 1, found2, out, to_stdout)
 end
 
-(* The status of the file at the NUL-ended path pv[0, pm): 0 clean, 1 findings, 2 unreadable *)
+(* The file at the path pv[0, pm): 0 clean, 1 findings, 2 unreadable (keyword: lint) *)
 fn lint_file {lp:agz}{np:pos}{mp:nat | mp <= np; mp <= 524288}
-  (pv: !$A.borrow(byte, lp, np), pm: int mp): int =
+  (pv: !$A.borrow(byte, lp, np), skip: pos_t, pm: int mp,
+   out: !$B.builder_v >> $B.builder_v, to_stdout: bool): int =
   case+ read_whole_m(pv, pm) of
   | ~whole_err(_) => let
       val () = prerr! ("error: bats lint: cannot read ")
-      val () = prerr_seg(pv, 0, pm - 1, pm)
+      val () = prerr_seg(pv, skip, pm - 1, pm)
       val () = prerr_newline()
     in 2 end
   | ~whole_ok(ar, piece, m, nbytes) => let
       val @(fz, bv) = $A.freeze<byte>(piece)
-      val found = lint_lines(bv, 0, nbytes, m, pv, pm, 1, 0)
+      val found = lint_lines(bv, 0, nbytes, m, pv, skip, pm, 1, 0, out, to_stdout)
       val () = $A.drop<byte>(fz, bv)
       val () = whole_free(ar, $A.thaw<byte>(fz))
     in found end
 
 (* ------------------------------------------------------------------ *)
-(* The walk of src/: every .bats file at any depth, directories in the order of their names
-   (keyword: lint) *)
+(* The walk of src/: every .bats file at any depth, in the order of the names (keyword: lint) *)
 
-(* The status of the .bats files below the directory at the NUL-ended path pv[0, pm), looking
-   fuel directories deep: the worst of its files' statuses (0 clean, 1 findings, 2 unreadable), or
-   ~1 when the path is no directory that can be listed *)
+(* The worst status of the .bats below pv[0, pm), fuel deep; ~1 if no directory (keyword: lint) *)
 fun lint_dir {lp:agz}{np:pos}{mp:nat | mp <= np; mp <= 524288}{f:nat} .<f>.
-  (pv: !$A.borrow(byte, lp, np), pm: int mp, fuel: int f): int =
+  (pv: !$A.borrow(byte, lp, np), skip: pos_t, pm: int mp, fuel: int f,
+   out: !$B.builder_v >> $B.builder_v, to_stdout: bool): int =
   case+ dir_read_m(pv, pm) of
   | ~$R.err(_) => ~1
   | ~$R.ok(d) => let
       fun scan {n,i:nat | i <= n} .<n - i>.
-        (d: !$F.entries(n), i: int i, n: int n, pv: !$A.borrow(byte, lp, np), pm: int mp, worst: int): int =
+        (d: !$F.entries(n), i: int i, n: int n, pv: !$A.borrow(byte, lp, np), pm: int mp,
+         worst: int,
+         out: !$B.builder_v >> $B.builder_v): int =
         if i >= n then worst
         else let
           val ent = $A.alloc<byte>(1024)
@@ -76,7 +96,7 @@ fun lint_dir {lp:agz}{np:pos}{mp:nat | mp <= np; mp <= 524288}{f:nat} .<f>.
         in
           if is_dot_or_dotdot(ent, elen, 1024) then let
             val () = $A.free<byte>(ent)
-          in scan(d, i + 1, n, pv, pm, worst) end
+          in scan(d, i + 1, n, pv, pm, worst, out) end
           else let
             val isbats = has_bats_ext(ent, elen, 1024)
             val @(fz_e, bv_e) = $A.freeze<byte>(ent)
@@ -87,33 +107,45 @@ fun lint_dir {lp:agz}{np:pos}{mp:nat | mp <= np; mp <= 524288}{f:nat} .<f>.
             val () = put_char_v(child, 0)
             val @(ca, clen) = $B.into_arr(child)
             val @(fz_c, bv_c) = $A.freeze<byte>(ca)
-            val status = (if isbats then lint_file(bv_c, clen)
-              else if fuel > 0 then lint_dir(bv_c, clen, fuel - 1)
+            val status = (if isbats then lint_file(bv_c, skip, clen, out, to_stdout)
+              else if fuel > 0 then lint_dir(bv_c, skip, clen, fuel - 1, out, to_stdout)
               else ~1): int
             val () = $A.drop<byte>(fz_c, bv_c)
             val () = $A.free<byte>($A.thaw<byte>(fz_c))
             val () = $A.drop<byte>(fz_e, bv_e)
             val () = $A.free<byte>($A.thaw<byte>(fz_e))
-          in scan(d, i + 1, n, pv, pm, (if status > worst then status else worst)) end
+          in scan(d, i + 1, n, pv, pm, (if status > worst then status else worst), out) end
         end
-      val status = scan(d, 0, $F.entries_count(d), pv, pm, 0)
+      val status = scan(d, 0, $F.entries_count(d), pv, pm, 0, out)
       val () = $F.entries_free(d)
     in status end
 
-(* The status of bats lint: the lint of the package in the current directory *)
+(* The worst status of the source directory pv[0, pm); 2 when it cannot be listed (keyword: lint) *)
+fn lint_root {lp:agz}{np:pos}{mp:nat | mp <= np; mp <= 524288}
+  (pv: !$A.borrow(byte, lp, np), skip: pos_t, pm: int mp,
+   out: !$B.builder_v >> $B.builder_v, to_stdout: bool)
+  : int = let
+  val status = lint_dir(pv, skip, pm, 16, out, to_stdout)
+in
+  if status >= 0 then status
+  else let
+    val () = prerr! ("error: bats lint: cannot read ")
+    val () = prerr_seg(pv, skip, pm - 1, pm)
+    val () = prerr! (" (run it in a package)")
+    val () = prerr_newline()
+  in 2 end
+end
+
+(* The status of bats lint in the current directory, its findings on stdout (keyword: lint) *)
 fn lint_package (): int = let
   val @(sa, slen) = str_into_arr("src")
   val @(fz, bv) = $A.freeze<byte>(sa)
-  val status = lint_dir(bv, slen, 16)
+  var none : $B.builder_v = $B.create()
+  val status = lint_root(bv, 0, slen, none, true)
+  val () = $B.builder_free(none)
   val () = $A.drop<byte>(fz, bv)
   val () = $A.free<byte>($A.thaw<byte>(fz))
-in
-  if status < 0 then let
-    val () = prerr! ("error: bats lint: cannot read src (run it in a package)")
-    val () = prerr_newline()
-  in 2 end
-  else status
-end
+in status end
 
 (* ------------------------------------------------------------------ *)
 (* The command line (keyword: lint) *)
@@ -149,7 +181,8 @@ implement lint_main () = let
               val () = prerr_newline()
             in set_exit_code(2) end
             else if total > first then let
-              val () = prerr! ("usage: bats lint (it takes no argument: it lints the package in the current directory)")
+              val () = prerr! ("usage: bats lint (it takes no argument: ")
+              val () = prerr! ("it lints the package in the current directory)")
               val () = prerr_newline()
             in set_exit_code(2) end
             else set_exit_code(lint_package()))
@@ -158,3 +191,97 @@ implement lint_main () = let
   val () = $A.drop<byte>(fz, cmd)
   val () = $A.free<byte>($A.thaw<byte>(fz))
 in handled end
+
+(* ------------------------------------------------------------------ *)
+(* For lint_tests.bats, a module that does not staload helpers.sats (keyword: test dispatch) *)
+
+(* bats lint's status in the package dir, or 9 when its findings differ (keyword: lint tests) *)
+#pub fn lint_fixture {d,e:nat} (dir: string d, expected: string e): int
+
+fun same_as {l:agz}{n:pos}{m:nat | m <= n}{e:nat}{i:nat | i <= e} .<e - i>.
+  (bv: !$A.borrow(byte, l, n), m: int m, expected: string e, e: int e, i: int i): bool =
+  if i >= e then true
+  else if peek(bv, i, m) = char2int0(string_get_at(expected, i))
+    then same_as(bv, m, expected, e, i + 1)
+  else false
+
+implement lint_fixture (dir, expected) = let
+  var root : $B.builder_v = $B.create()
+  val () = bput_v(root, dir)
+  val () = bput_v(root, "/src")
+  val () = put_char_v(root, 0)
+  val @(ra, rl) = $B.into_arr(root)
+  val @(fz_r, bv_r) = $A.freeze<byte>(ra)
+  var out : $B.builder_v = $B.create()
+  val status = lint_root(bv_r, g1u2i(string1_length(dir)) + 1, rl, out, false)
+  val () = $A.drop<byte>(fz_r, bv_r)
+  val () = $A.free<byte>($A.thaw<byte>(fz_r))
+  val @(oa, ol) = $B.into_arr(out)
+  val @(fz_o, bv_o) = $A.freeze<byte>(oa)
+  val el = g1u2i(string1_length(expected))
+  val same = (ol = el && same_as(bv_o, ol, expected, el, 0)): bool
+  val () = $A.drop<byte>(fz_o, bv_o)
+  val () = $A.free<byte>($A.thaw<byte>(fz_o))
+in if same then status else 9 end
+
+(* dir/name: a line of x per width in widths; last_newline ends the last (keyword: lint tests) *)
+#pub fn lint_plant {d,f,w:nat}
+  (dir: string d, name: string f, widths: string w, last_newline: bool): bool
+
+fun plant_xs {k:nat} .<k>. (out: !$B.builder_v >> $B.builder_v, k: int k): void =
+  if k <= 0 then ()
+  else let
+    val () = put_char_v(out, 120)
+  in plant_xs(out, k - 1) end
+
+fun plant_lines {sn:nat}{i:nat | i <= sn} .<sn - i>.
+  (s: string sn, sn: int sn, i: int i, w: int, digits: bool, last_newline: bool,
+   out: !$B.builder_v >> $B.builder_v): void =
+  if i >= sn then
+    (if digits then let
+       val k = g1ofg0(w)
+       val () = (if k >= 0 then plant_xs(out, k) else ())
+     in (if last_newline then put_newline_v(out) else ()) end
+     else ())
+  else let
+    val c = char2int0(string_get_at(s, i))
+  in
+    if c >= 48 && c <= 57 then
+      plant_lines(s, sn, i + 1, (if w < 100000 then w * 10 + c - 48 else w), true, last_newline,
+        out)
+    else let
+      val () = (if digits then let
+          val k = g1ofg0(w)
+          val () = (if k >= 0 then plant_xs(out, k) else ())
+        in put_newline_v(out) end
+        else ())
+    in plant_lines(s, sn, i + 1, 0, false, last_newline, out) end
+  end
+
+fn plant_text {w:nat} (widths: string w, last_newline: bool): $B.builder_v = let
+  var text : $B.builder_v = $B.create()
+  val () = plant_lines(widths, g1u2i(string1_length(widths)), 0, 0, false, last_newline, text)
+in text end
+
+implement lint_plant (dir, name, widths, last_newline) = let
+  var dir_b : $B.builder_v = $B.create()
+  val () = bput_v(dir_b, dir)
+  val made = run_mkdir(dir_b)
+  var path : $B.builder_v = $B.create()
+  val () = bput_v(path, dir)
+  val () = put_char_v(path, 47)
+  val () = bput_v(path, name)
+  val () = put_char_v(path, 0)
+  val @(pa, pl) = $B.into_arr(path)
+  val @(fz, bv) = $A.freeze<byte>(pa)
+  val text = plant_text(widths, last_newline)
+  val written = (if made <> 0 then let
+      val () = $B.builder_free(text)
+    in false end
+    else (case+ write_file_from_builder_m(bv, pl, text) of
+      | ~Wrote() => true
+      | ~NotWritten(_) => false
+      | ~WriteTooLarge() => false)): bool
+  val () = $A.drop<byte>(fz, bv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in written end
