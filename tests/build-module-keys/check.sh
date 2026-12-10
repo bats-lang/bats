@@ -22,7 +22,7 @@
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 . "$(dirname "$0")/../keep-on-fail.sh"
-unset BATS_CACHE_DIR
+export BATS_CACHE_DIR=
 A=$TMP/a
 mkdir -p "$A/src/bin" "$TMP/plain/src" "$TMP/deep/src"
 printf '[package]\nname = "mk"\nkind = "bin"\n\n[dependencies]\n"plain" = { path = "../plain" }\n"deep" = { path = "../deep" }\n' > "$A/bats.toml"

@@ -1,5 +1,5 @@
 #!/bin/sh
-# With BATS_CACHE_DIR, patsopt's C is shared between checkouts of a
+# With BATS_CACHE_DIR (by default the user's cache directory, bats#742), patsopt's C is shared between checkouts of a
 # project (bats-lang/bats#250). The C names the project's files relative
 # to it, so a copy of the project at another path builds every module
 # from the cache, into the same C. A module's entry is keyed by what
@@ -152,4 +152,23 @@ cp -R "$G/bats.toml" "$G/src" "$J/"
 printf '#include "share/atspre_staload.hats"\n\n#pub fn g (): int\n\nimplement g () = 12\n' > "$J/src/n.bats"
 (export BATS_CACHE_DIR="$SC" BATS_CACHE_MAX_MB=banana; build "$J" "$TMP/j.log")
 grep -aq "BATS_CACHE_MAX_MB='banana' is not a whole number" "$TMP/j.log" || { echo "FAIL: a limit that is no number was not said"; cat "$TMP/j.log"; exit 1; }
+# No BATS_CACHE_DIR (bats#742): the cache is in $XDG_CACHE_HOME/bats/patsopt, so a second
+# checkout of a project at another path runs no patsopt, with nothing set
+K=$TMP/k
+L=$TMP/elsewhere/l
+mkdir -p "$K" "$L"
+cp -R "$G/bats.toml" "$G/src" "$K/"
+cp -R "$G/bats.toml" "$G/src" "$L/"
+(unset BATS_CACHE_DIR; export XDG_CACHE_HOME="$TMP/xdg"; build "$K" "$TMP/k.log"; build "$L" "$TMP/l.log")
+[ "$(ran "$TMP/k.log")" -ge 4 ] || { echo "FAIL: the first checkout ran patsopt $(ran "$TMP/k.log") times with no BATS_CACHE_DIR"; cat "$TMP/k.log"; exit 1; }
+[ "$(find "$TMP/xdg/bats/patsopt" -name '*.c' | wc -l)" -ge 4 ] || { echo "FAIL: nothing was kept in XDG_CACHE_HOME/bats/patsopt"; exit 1; }
+[ "$(ran "$TMP/l.log")" = 0 ] || { echo "FAIL: the second checkout ran patsopt with no BATS_CACHE_DIR"; cat "$TMP/l.log"; exit 1; }
+[ "$(hits "$TMP/l.log")" = "$(ran "$TMP/k.log")" ] || { echo "FAIL: the second checkout hit $(hits "$TMP/l.log") of $(ran "$TMP/k.log")"; cat "$TMP/l.log"; exit 1; }
+# set to nothing, it is no cache at all, even where the default holds every entry
+M=$TMP/m
+mkdir -p "$M"
+cp -R "$G/bats.toml" "$G/src" "$M/"
+(export BATS_CACHE_DIR= XDG_CACHE_HOME="$TMP/xdg"; build "$M" "$TMP/m.log")
+[ "$(hits "$TMP/m.log")" = 0 ] || { echo "FAIL: an empty BATS_CACHE_DIR hit the default cache"; cat "$TMP/m.log"; exit 1; }
+"$BATS" --help | grep -a "BATS_CACHE_DIR" | grep -aq 'default $XDG_CACHE_HOME/bats/patsopt, else ~/.cache/bats/patsopt' || { echo "FAIL: --help does not name the default of BATS_CACHE_DIR"; exit 1; }
 echo "shared-cache: ok"
