@@ -244,6 +244,21 @@ canonical_start; set_canonical "$r2" "$r2"
 printf '    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@%s # repository-prototype main %s\n' "$r2" "${r2:0:7}" >> "$TMP/app/.github/workflows/canonical-files.yml"
 prove; expect canonical-files-other-workflow-pin 1 "a changed line is neither the canonical-files-check.yml pin nor its tools-ref: +    uses: bats-lang/repository-prototype/.github/workflows/text-lint-check.yml@"
 
+# any other caller workflow (bats#743): a tools-ref line that moves to the commit of the uses pin it follows is a pin move, in every workflow file, named in no list
+for caller in canonical-files-recheck made-up-caller; do
+  set_caller() { # <uses commit> <tools-ref commit>
+    printf 'name: %s\njobs:\n  caller:\n    uses: bats-lang/repository-prototype/.github/workflows/%s-check.yml@%s # repository-prototype main %s\n    with:\n      tools-ref: %s\n' "$caller" "$caller" "$1" "${1:0:7}" "$2" > "$TMP/app/.github/workflows/$caller.yml"
+  }
+  caller_start() { start; set_caller "$r1" "$r1"; commit_in app "$caller" > /dev/null; git_in app checkout -q -B main; git_in app checkout -q -B pr; }
+  caller_start; set_caller "$r2" "$r2"
+  prove; expect "$caller-pin-move" 0 "OK: main...pr changes only pins"
+  grep -qx "ok   .github/workflows/$caller.yml" "$TMP/out" || fail "$caller-pin-move: no ok line for $caller.yml"
+  caller_start; set_caller "$r2" "$r1"
+  prove; expect "$caller-tools-ref-differs" 1 "NOT OK: .github/workflows/*.yml: the tools-ref is not the commit of the pin of the uses line before it: +      tools-ref: $r1"
+  caller_start; set_caller "$r1" "$r2"
+  prove; expect "$caller-only-tools-ref-moved" 1 "NOT OK: .github/workflows/*.yml: the tools-ref is not the commit of the pin of the uses line before it: +      tools-ref: $r2"
+done
+
 # a pin file that is not a pin, or holds more than one line, or is deleted
 start; echo "main" > "$TMP/app/.github/bats-version"
 prove; expect pin-not-hex 1 "NOT OK: .github/bats-version: the new line is not a pin of 40 hex digits"
