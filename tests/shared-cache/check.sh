@@ -164,7 +164,7 @@ cp -R "$G/bats.toml" "$G/src" "$L/"
 [ "$(find "$TMP/xdg/bats/patsopt" -name '*.c' | wc -l)" -ge 4 ] || { echo "FAIL: nothing was kept in XDG_CACHE_HOME/bats/patsopt"; exit 1; }
 [ "$(ran "$TMP/l.log")" = 0 ] || { echo "FAIL: the second checkout ran patsopt with no BATS_CACHE_DIR"; cat "$TMP/l.log"; exit 1; }
 [ "$(hits "$TMP/l.log")" = "$(ran "$TMP/k.log")" ] || { echo "FAIL: the second checkout hit $(hits "$TMP/l.log") of $(ran "$TMP/k.log")"; cat "$TMP/l.log"; exit 1; }
-# set to nothing, it is no cache at all, even where the default holds every entry
+# set to nothing, it is no cache at all, even where the default holds every entry. The reason: unset now names the default, so an empty value is the one way left to say no cache (a CI job whose home is new each job, or a test that needs a build/ of its own, sets it so; ccache's CCACHE_DISABLE is the same kind of switch)
 M=$TMP/m
 mkdir -p "$M"
 cp -R "$G/bats.toml" "$G/src" "$M/"

@@ -355,7 +355,7 @@ in placed end
 (* The cache's directory appended to dir: BATS_CACHE_DIR, else
    $XDG_CACHE_HOME/bats/patsopt, else $HOME/.cache/bats/patsopt (the shape of
    BATS_MEMO_DIR's default, fixtures.bats); false when BATS_CACHE_DIR is set
-   to nothing (the way to have no cache, shared-cache.md) or when none can be
+   to nothing (no cache: unset now means the default) or when none can be
    named *)
 fn cache_dir (dir: !$B.builder_v >> $B.builder_v): bool = let
   var name_c = @[char][14]('B', 'A', 'T', 'S', '_', 'C', 'A', 'C', 'H', 'E', '_', 'D', 'I', 'R')
