@@ -481,7 +481,7 @@ in mk_arg(b) end
    to put the head's file in it (git makes its directories and touches no index), the file package for the list of changed paths (one line),
    `env -C <repository>` to run the audit in the checkout (the audit reads the templates and the allowlist of its working directory; the
    process package has a spawn with a directory, helpers.bats has no capture that takes it), and `rm -rf` (keyword: pins-check template) *)
-fn template_equal {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc, 4096), path: string sn): int =
+fn template_equal_bytes {lc,lp:agz}{pk:nat | pk <= $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc, 4096), pbv: !$A.borrow(byte, lp, $B.BUILDER_CAP), pk: int pk): int =
   if ~repository_known(!g_repo_at) then 1
   else let
     val probe = $A.alloc<byte>(4096)
@@ -499,7 +499,7 @@ fn template_equal {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, l
         else let
           val put = $A.alloc<byte>(4096)
           val @(restored, _) = tool_output("git", $L.list_vt_cons(text_arg("--work-tree=", dir_bv, named, 4096, ""),
-            word("restore", $L.list_vt_cons(head_text_arg(cmd, "--source="), word("--", word(path, $L.list_vt_nil()))))), put)
+            word("restore", $L.list_vt_cons(head_text_arg(cmd, "--source="), word("--", $L.list_vt_cons(text_arg("", pbv, pk, 524288, ""), $L.list_vt_nil()))))), put)
           val () = $A.free<byte>(put)
           val listed = (if restored <> 0 then false else let
               var where_b : $B.builder_v = $B.create()
@@ -508,7 +508,7 @@ fn template_equal {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, l
               val @(where_arr, where_len) = $B.into_arr(where_b)
               val @(where_fz, where_bv) = $A.freeze<byte>(where_arr)
               var line : $B.builder_v = $B.create()
-              val () = bput_v(line, path)
+              val () = copy_to_builder_v(pbv, 0, pk, 524288, line)
               val () = put_char_v(line, 10)
               val ok = (case+ write_settled(where_bv, where_len, write_file_from_builder_m(where_bv, where_len, line)) of
                 | ~Settled() => true
@@ -539,10 +539,75 @@ fn template_equal {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, l
     in verdict end
   end
 
-(* Said when a file the line rule refused might be a template, and the audit that would say so is not built *)
-fn audit_not_built (path: string): void = let
-  val () = print! ("note: ", path, ": the audit is not built in the package repository (tools/pin-audit/dist/debug/pin_audit), so a file equal to a template is not recognised")
+(* template_equal_bytes of the path a builder holds (the builder is used up) *)
+fn template_equal_builder {lc:agz}(cmd: !$A.borrow(byte, lc, 4096), path: $B.builder_v): int = let
+  val @(arr, len) = $B.to_arr(path)
+  val @(fz, bv) = $A.freeze<byte>(arr)
+  val verdict = template_equal_bytes(cmd, bv, len)
+  val () = $A.drop<byte>(fz, bv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in verdict end
+
+(* Whether the file `path` of the head is a template with its holes filled: 0 yes, 3 the audit is not built, 1 otherwise *)
+fn template_equal {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc, 4096), path: string sn): int = let
+  var b : $B.builder_v = $B.create()
+  val () = bput_v(b, path)
+in template_equal_builder(cmd, b) end
+
+(* The same for the file bv[a, e) of a diff's header *)
+fn template_equal_span {lc,lb:agz}{n:pos}{m:nat | m <= n}{a:nat}
+  (cmd: !$A.borrow(byte, lc, 4096), bv: !$A.borrow(byte, lb, n), a: int a, e: int, m: int m): int = let
+  var b : $B.builder_v = $B.create()
+  val () = copy_to_builder_v(bv, a, e, m, b)
+in template_equal_builder(cmd, b) end
+
+(* Whether the templates of the checkout --repository names (tools/pin-audit/templates, the working tree the audit reads) are shown to be those of the
+   commit the head's .github/repository-version names: true only when `git diff --quiet <commit> -- tools/pin-audit/templates` there says they are
+   the same; false when they differ and when that could not be had (no such file at the head, the commit is not in the checkout), since the audit's
+   templates are then not shown to be the pin's. The relock writes a workflow file from the template of the commit it pins, so an audit of another
+   commit judges another text (bats#743) *)
+fn checkout_has_pin_templates {lc:agz}(cmd: !$A.borrow(byte, lc, 4096)): bool = let
+  val pin = $A.alloc<byte>(4096)
+  val @(shown, kept) = tool_output("git", word("show", $L.list_vt_cons(head_file_arg(cmd, ".github/repository-version"), $L.list_vt_nil())), pin)
+  val @(pin_fz, pin_bv) = $A.freeze<byte>(pin)
+  val verdict = (if shown <> 0 then false
+    else if kept < 40 then false
+    else if kept > 4096 then false
+    else if ~hex_run(pin_bv, 0, 4096, 0, 40) then false
+    else let
+      val diff = $A.alloc<byte>(4096)
+      val @(same, _) = tool_output("git", $L.list_vt_cons(literal_arg("-C"), $L.list_vt_cons(repository_text_arg(cmd, ""),
+        word("diff", word("--quiet", $L.list_vt_cons(commit_arg(pin_bv, 0, 4096, ""), word("--", word("tools/pin-audit/templates", $L.list_vt_nil()))))))), diff)
+      val () = $A.free<byte>(diff)
+    in (if same = 0 then true else false) end): bool
+  val () = $A.drop<byte>(pin_fz, pin_bv)
+  val () = $A.free<byte>($A.thaw<byte>(pin_fz))
+in verdict end
+
+(* Why a refused file may be a template the audit could not judge: 3 the audit is not built in the package repository, 4 its templates are those of
+   another commit than the head's repository-version, 0 neither *)
+fn audit_trouble {lc:agz}(cmd: !$A.borrow(byte, lc, 4096), equal: int): int =
+  if equal = 3 then 3
+  else if equal <> 1 then 0
+  else if checkout_has_pin_templates(cmd) then 0
+  else 4
+
+(* The reason of audit_trouble 3 or 4, after the head of a note *)
+fn audit_reason (trouble: int): void = let
+  val () = (if trouble = 3
+    then print! ("the audit is not built in the package repository (tools/pin-audit/dist/debug/pin_audit), so a file equal to a template is not recognised")
+    else print! ("the templates of the package repository checkout (tools/pin-audit/templates) are not those of the commit of .github/repository-version (or that could not be told), so a file the relock wrote from that commit's template is not recognised: check out that commit there and build tools/pin-audit"))
 in print_newline() end
+
+(* Said when a file the line rule refused might be a template, and the audit that would say so is not built or is of another commit *)
+fn audit_note {lc:agz}(cmd: !$A.borrow(byte, lc, 4096), path: string, equal: int): void = let
+  val trouble = audit_trouble(cmd, equal)
+in
+  if trouble = 0 then ()
+  else let
+    val () = print! ("note: ", path, ": ")
+  in audit_reason(trouble) end
+end
 
 (* ------------------------------------------------------------------ *)
 (* A workflow: every changed line is a pin, and a pin of the compiler or the package repository exists (keyword: pins-check) *)
@@ -604,80 +669,6 @@ fun find_replaced {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m}{q:nat}{len:nat}
     else find_replaced(bv, next_line(bv, p, m), m, q, len)
   end
 
-(* Each changed line of the hunks bv[p, m), a comment line (the first byte that is no space is #) being no code: the sum of the answers of pin_commit for the new lines of the compiler's or the package repository's
-   workflows, in the form 1 when the required commit was looked for *)
-fun workflow_lines {lc,lb:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{p:nat | p <= m}{sn:nat | sn < $B.BUILDER_CAP} .<m - p>.
-  (cmd: !$A.borrow(byte, lc, 4096), path: string sn, strict: bool, tpl: bool, bv: !$A.borrow(byte, lb, n), hunk_at: int h, p: int p, m: int m, resolved: int): int =
-  if p >= m then resolved
-  else let
-    val e = line_end(bv, p, m)
-    val c = peek(bv, p, m)
-    val next = next_line(bv, p, m)
-  in
-    if c <> 43 && c <> 45 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
-    else if e < p + 1 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
-    else if peek(bv, spaces_end(bv, p + 1, e), e) = 35 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
-    else let
-      val t = find_pin_token(bv, p + 1, e)
-    in
-      if t < 0 then
-        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) else let
-          val () = not_ok_head(path)
-          val () = print! ("a changed line holds no pin of 40 hex digits: ")
-          val () = say_line(bv, p, e, m)
-        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) end)
-      else if strict && ~uses_pin_line(bv, p + 1, e, t) then
-        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) else let
-          val () = not_ok_head(path)
-          val () = print! ("a changed line is not a `uses: <owner>/<repo>/<path>@<40 hex> # <comment>` line: ")
-          val () = say_line(bv, p, e, m)
-        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) end)
-      else if c = 45 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved)
-      else let
-        val which = (if contains_text(bv, p + 1, e, "bats-lang/repository-prototype/") then 1
-          else if contains_text(bv, p + 1, e, "bats-lang/bats/") then 0
-          else ~1): int
-        val replaced = (if which >= 0 || ~strict || tpl then true
-          else if t <= p + 1 then false
-          else find_replaced(bv, hunk_at, m, p + 1, t - (p + 1))): bool
-      in
-        if ~replaced then let
-          val () = not_ok_head(path)
-          val () = print! ("the line is not the removed line with another commit and tag: ")
-          val () = say_line(bv, p, e, m)
-        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved) end
-        else let
-          val here = (if which >= 0 then pin_commit(cmd, path, which, bv, t, m) else 0): int
-          val counted = (if here = 2 then 1 else 0): int
-        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved + counted) end
-      end
-    end
-  end
-
-fn workflow_file {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc, 4096), path: string sn, strict: bool): int = let
-  val buf = $A.alloc<byte>(65536)
-  val @(status, kept, longer) = diff_of(cmd, path, buf)
-  val @(fz, bv) = $A.freeze<byte>(buf)
-  val before = !g_failures
-  val equal = template_equal(cmd, path)
-  val resolved = (if status <> 0 then let
-      val () = git_error("git did not answer for the diff of a workflow")
-    in 0 end
-    else if longer then let
-      val () = not_ok(path, "the diff is longer than a pin move is")
-    in 0 end
-    else let
-      val hunks = body_start(bv, 0, kept)
-    in workflow_lines(cmd, path, strict, equal = 0, bv, hunks, hunks, kept, 0) end): int
-  val () = (if !g_failures > before && equal = 3 then audit_not_built(path) else ())
-  val () = (if !g_failures = before && get_exit_code() = 0 then println! ("ok   ", path) else ())
-  val () = $A.drop<byte>(fz, bv)
-  val () = $A.free<byte>($A.thaw<byte>(fz))
-in resolved end
-
-(* ------------------------------------------------------------------ *)
-(* text-lint.yml: its changed lines are the pin of text-lint-check.yml and the tools-ref copy of it, one commit (keyword: pins-check text-lint pin) *)
-
 (* Whether bv[p, e) holds the text s from p on *)
 fn starts_at {l:agz}{n:pos}{e:nat | e <= n}{p:nat}{sn:nat}
   (bv: !$A.borrow(byte, l, n), p: int p, e: int e, s: string sn): bool =
@@ -693,6 +684,123 @@ in
   else if ~hex_run(bv, p + len, e, 0, 40) then ~1
   else p + len
 end
+
+(* The pin of the line bv[p, e) when it is `tools-ref: <40 hex>` and nothing else, else ~1 *)
+fn tools_ref_pin {l:agz}{n:pos}{e:nat | e <= n}{p:nat | p <= e}
+  (bv: !$A.borrow(byte, l, n), p: int p, e: int e): [r:int | r == ~1 || (0 <= r && r + 40 <= e)] int r = let
+  val at = pin_after(bv, spaces_end(bv, p, e), e, "tools-ref: ")
+in
+  if at < 0 then ~1
+  else if at + 40 <> e then ~1
+  else at
+end
+
+(* Each changed line of the hunks bv[p, m), a comment line (the first byte that is no space is #) being no code: the sum of the answers of pin_commit for the new lines of the compiler's or the package repository's
+   workflows, in the form 1 when the required commit was looked for *)
+fun workflow_lines {lc,lb:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{p:nat | p <= m}{sn:nat | sn < $B.BUILDER_CAP}{u:int} .<m - p>.
+  (cmd: !$A.borrow(byte, lc, 4096), path: string sn, strict: bool, tpl: bool, bv: !$A.borrow(byte, lb, n), hunk_at: int h, p: int p, m: int m, resolved: int, use_pin: int u): int =
+  if p >= m then resolved
+  else let
+    val e = line_end(bv, p, m)
+    val c = peek(bv, p, m)
+    val next = next_line(bv, p, m)
+  in
+    if c <> 43 && c <> 45 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin)
+    else if e < p + 1 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin)
+    else if peek(bv, spaces_end(bv, p + 1, e), e) = 35 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin)
+    else let
+      val t = find_pin_token(bv, p + 1, e)
+    in
+      if t < 0 then
+        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) else let
+          val () = not_ok_head(path)
+          val () = print! ("a changed line holds no pin of 40 hex digits: ")
+          val () = say_line(bv, p, e, m)
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) end)
+      else if tools_ref_pin(bv, p + 1, e) >= 0 then
+        (if c = 45 || tpl then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin)
+        else if use_pin >= 0 && span_eq(bv, use_pin, t, m, 40, 0) then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin)
+        else let
+          val () = not_ok_head(path)
+          val () = print! ("the tools-ref is not the commit of the pin of the uses line before it: ")
+          val () = say_line(bv, p, e, m)
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) end)
+      else if strict && ~uses_pin_line(bv, p + 1, e, t) then
+        (if tpl then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) else let
+          val () = not_ok_head(path)
+          val () = print! ("a changed line is not a `uses: <owner>/<repo>/<path>@<40 hex> # <comment>` line: ")
+          val () = say_line(bv, p, e, m)
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) end)
+      else if c = 45 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin)
+      else let
+        val which = (if contains_text(bv, p + 1, e, "bats-lang/repository-prototype/") then 1
+          else if contains_text(bv, p + 1, e, "bats-lang/bats/") then 0
+          else ~1): int
+        val replaced = (if which >= 0 || ~strict || tpl then true
+          else if t <= p + 1 then false
+          else find_replaced(bv, hunk_at, m, p + 1, t - (p + 1))): bool
+      in
+        if ~replaced then let
+          val () = not_ok_head(path)
+          val () = print! ("the line is not the removed line with another commit and tag: ")
+          val () = say_line(bv, p, e, m)
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) end
+        else let
+          val here = (if which >= 0 then pin_commit(cmd, path, which, bv, t, m) else 0): int
+          val counted = (if here = 2 then 1 else 0): int
+          val use_pin_here = (if uses_pin_line(bv, p + 1, e, t) then t else use_pin): [r:int] int r
+        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved + counted, use_pin_here) end
+      end
+    end
+  end
+
+(* How many changed lines of the hunks bv[p, m) start with sign (43 added, 45 removed) and are `tools-ref: <40 hex>` and nothing else *)
+fun count_tools_ref {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m} .<m - p>.
+  (bv: !$A.borrow(byte, l, n), p: int p, m: int m, sign: int): int =
+  if p >= m then 0
+  else let
+    val e = line_end(bv, p, m)
+    val here = (if peek(bv, p, m) <> sign then 0
+      else if e < p + 1 then 0
+      else if tools_ref_pin(bv, p + 1, e) >= 0 then 1
+      else 0): int
+  in here + count_tools_ref(bv, next_line(bv, p, m), m, sign) end
+
+(* The changed lines of one workflow file: its tools-ref lines added are as many as the ones removed (the copy of a pin moves, it is neither dropped nor
+   repeated: the count text-lint.yml's rule makes with exactly one), then each changed line (keyword: pins-check tools-ref) *)
+fn workflow_changes {lc,lb:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{sn:nat | sn < $B.BUILDER_CAP}
+  (cmd: !$A.borrow(byte, lc, 4096), path: string sn, strict: bool, tpl: bool, bv: !$A.borrow(byte, lb, n), hunks: int h, m: int m): int = let
+  val added = count_tools_ref(bv, hunks, m, 43)
+  val removed = count_tools_ref(bv, hunks, m, 45)
+  val () = (if tpl || added = removed then ()
+    else let
+      val () = not_ok_head(path)
+    in println! ("a tools-ref line is added or removed without its pair: ", added, " added, ", removed, " removed") end)
+in workflow_lines(cmd, path, strict, tpl, bv, hunks, hunks, m, 0, ~1) end
+
+fn workflow_file {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc, 4096), path: string sn, strict: bool): int = let
+  val buf = $A.alloc<byte>(65536)
+  val @(status, kept, longer) = diff_of(cmd, path, buf)
+  val @(fz, bv) = $A.freeze<byte>(buf)
+  val before = !g_failures
+  val equal = template_equal(cmd, path)
+  val resolved = (if status <> 0 then let
+      val () = git_error("git did not answer for the diff of a workflow")
+    in 0 end
+    else if longer then let
+      val () = not_ok(path, "the diff is longer than a pin move is")
+    in 0 end
+    else let
+      val hunks = body_start(bv, 0, kept)
+    in workflow_changes(cmd, path, strict, equal = 0, bv, hunks, kept) end): int
+  val () = (if !g_failures > before then audit_note(cmd, path, equal) else ())
+  val () = (if !g_failures = before && get_exit_code() = 0 then println! ("ok   ", path) else ())
+  val () = $A.drop<byte>(fz, bv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in resolved end
+
+(* ------------------------------------------------------------------ *)
+(* text-lint.yml: its changed lines are the pin of text-lint-check.yml and the tools-ref copy of it, one commit (keyword: pins-check text-lint pin) *)
 
 (* The start of the 40 lowercase hex digits of `uses: bats-lang/repository-prototype/.github/workflows/<wf>@<40 hex>` at p, or ~1 *)
 fn pin_after_wf {l:agz}{n:pos}{e:nat | e <= n}{p:nat}{sw:nat}
@@ -718,16 +826,6 @@ in
   if at < 0 then ~1
   else if at + 44 > e then ~1
   else if ~starts_at(bv, at + 40, e, " # ") then ~1
-  else at
-end
-
-(* The pin of the line bv[p, e) when it is `tools-ref: <40 hex>` and nothing else, else ~1 *)
-fn text_lint_tools_ref {l:agz}{n:pos}{e:nat | e <= n}{p:nat | p <= e}
-  (bv: !$A.borrow(byte, l, n), p: int p, e: int e): [r:int | r == ~1 || (0 <= r && r + 40 <= e)] int r = let
-  val at = pin_after(bv, spaces_end(bv, p, e), e, "tools-ref: ")
-in
-  if at < 0 then ~1
-  else if at + 40 <> e then ~1
   else at
 end
 
@@ -763,7 +861,7 @@ fun reusable_lines {lc,lb:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m}{sn:nat | s
     else if e < p + 1 then reusable_lines(cmd, path, wf, tpl, bv, next, m, up, nup, rp, nrp, resolved)
     else let
       val u = reusable_uses(bv, p + 1, e, wf)
-      val r = text_lint_tools_ref(bv, p + 1, e)
+      val r = tools_ref_pin(bv, p + 1, e)
     in
       if u < 0 && r < 0 then
         (if tpl then reusable_lines(cmd, path, wf, tpl, bv, next, m, up, nup, rp, nrp, resolved) else let
@@ -797,7 +895,7 @@ fn reusable_file {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}{sw:nat}
       val () = not_ok(path, "the diff is longer than a pin move is")
     in 0 end
     else reusable_lines(cmd, path, wf, equal = 0, bv, body_start(bv, 0, kept), kept, ~1, 0, ~1, 0, 0)): int
-  val () = (if !g_failures > before && equal = 3 then audit_not_built(path) else ())
+  val () = (if !g_failures > before then audit_note(cmd, path, equal) else ())
   val () = (if !g_failures = before && get_exit_code() = 0 then println! ("ok   ", path) else ())
   val () = $A.drop<byte>(fz, bv)
   val () = $A.free<byte>($A.thaw<byte>(fz))
@@ -1091,8 +1189,9 @@ in
       val skipped = (kind = 0 && own_rule_workflow(bv, na, nt)): bool
       val before = !g_failures
       val hunks = body_start(bv, after, seg_end)
+      val equal = (if skipped || kind <> 0 then 1 else template_equal_span(cmd, bv, na, nt, m)): int
       val resolved = (if skipped then 0
-        else if kind = 0 then workflow_lines(cmd, ".github/workflows/*.yml", true, false, bv, hunks, hunks, seg_end, 0)
+        else if kind = 0 then workflow_changes(cmd, ".github/workflows/*.yml", true, equal = 0, bv, hunks, seg_end)
         else let
           val pins_txt = span_is(bv, na, nt, "tools/android-sdk-pins/pins.txt")
           val balanced = (count_prefix(bv, hunks, seg_end, 43, 0) = count_prefix(bv, hunks, seg_end, 45, 0)): bool
@@ -1106,7 +1205,15 @@ in
         else if !g_failures > before then let
           val () = print! ("note: the lines above are of ")
           val () = print_borrow(bv, na, nt, m)
-        in print_newline() end
+          val () = print_newline()
+          val trouble = (if kind = 0 then audit_trouble(cmd, equal) else 0): int
+          val () = (if trouble = 0 then ()
+            else let
+              val () = print! ("note: ")
+              val () = print_borrow(bv, na, nt, m)
+              val () = print! (": ")
+            in audit_reason(trouble) end)
+        in () end
         else if get_exit_code() = 0 then let
           val () = print! ("ok   ")
           val () = print_borrow(bv, na, nt, m)
