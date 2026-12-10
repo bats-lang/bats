@@ -4,7 +4,7 @@
 # constructor, an element of a tuple) is refused before patsopt runs, with a
 # message naming the datatype; a wildcard over an open type (an int) is
 # accepted, and so is any wildcard in a package that does not ask
-# (closed-cases, .claude/rules/lexer.md).
+# (keyword: closed-cases).
 # usage: tests/closed-cases/check.sh <bats-binary>
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")

@@ -39,8 +39,9 @@ inputs:
       The commit the version names (bats writes its date and short SHA as
       the facts a build is stamped with, from BATS_COMMIT): a pull request's
       own head, not the merge GitHub tests, and a merge group's own commit.
-      The head is the merge's second parent, so the checkout must be two
-      commits deep (fetch-depth: 2) or the commit must be fetched.
+      The head is the merge's second parent, which a checkout at the default
+      depth (1) lacks: the action fetches the commit from origin when it is
+      absent.
     default: ${{ github.event.pull_request.head.sha || github.sha }}
   profile:
     description: >-
@@ -144,8 +145,12 @@ runs:
     # module (bats#263)
     # Each package is tried ATTEMPTS times, because a resolver outage of
     # the runner (bats#651) is over in a minute; a failure names the package
-    # and the attempt on standard output. The program between the markers is
-    # the text tests/setup-action/check.sh runs (keyword: apt-retry).
+    # and the attempt on standard output. Before each attempt after the first
+    # the package lists are updated, because a runner's lists can lack a
+    # package (bats#733: "Unable to locate package lld"), which no wait
+    # fixes; a failed update is named and the attempt is made. The program
+    # between the markers is the text tests/setup-action/check.sh runs
+    # (keyword: apt-retry).
     # install-only (the repository's own jobs) stops after it.
     - name: Install libgmp-dev and lld
       shell: bash
@@ -165,6 +170,9 @@ runs:
             fi
             sleep $((attempt * 15))
             attempt=$((attempt + 1))
+            if ! sudo apt-get update -q; then
+              echo "setup-bats: the update of the package lists failed before attempt $attempt of $ATTEMPTS"
+            fi
           done
         done
         # apt-retry end
@@ -191,12 +199,29 @@ runs:
       env:
         BATS_COMMIT_BUILT: ${{ steps.pins.outputs.bats }}
         PROFILE: ${{ inputs.profile }}
+        ATTEMPTS: '5'
       run: |
         set -eu
         src="$RUNNER_TEMP/bats-src"
         rm -rf "$src"
         git init -q "$src"
-        git -C "$src" fetch -q --depth 1 https://github.com/bats-lang/bats.git "$BATS_COMMIT_BUILT"
+        # The fetch is tried ATTEMPTS times, because a refused request (a 403 of
+        # github.com, bats#708) is over in a minute; a failure names the commit and
+        # the attempt on standard output. The program between the markers is the
+        # text tests/setup-action/check.sh runs (keyword: fetch-retry).
+        # fetch-retry begin
+        attempt=1
+        while :; do
+          if git -C "$src" fetch -q --depth 1 https://github.com/bats-lang/bats.git "$BATS_COMMIT_BUILT"; then break; fi
+          echo "setup-bats: the fetch of bats $BATS_COMMIT_BUILT failed on attempt $attempt of $ATTEMPTS"
+          if [ "$attempt" -ge "$ATTEMPTS" ]; then
+            echo "::error::setup-bats: the fetch of bats $BATS_COMMIT_BUILT failed on every one of $ATTEMPTS attempts"
+            exit 1
+          fi
+          sleep $((attempt * 15))
+          attempt=$((attempt + 1))
+        done
+        # fetch-retry end
         git -C "$src" checkout -q FETCH_HEAD
         [ -f "$src/bootstrap/c/_bats_native_runtime.h" ] \
           || { echo "::error::setup-bats: bats-version $BATS_COMMIT_BUILT predates bats#283: its bootstrap/c has no _bats_native_runtime.h and needs an ATS2 to build. Pin a newer commit of bats-lang/bats"; exit 1; }
@@ -268,16 +293,35 @@ runs:
 
     # The commit the version names (quire#219): bats writes the facts (the
     # commit's date and short SHA, bats#250) from BATS_COMMIT, for every
-    # later step. A pull request's head is the merge's second parent, so the
-    # commit is in the checkout only two commits deep (fetch-depth: 2)
+    # later step. A pull request's head is the merge's second parent, which a
+    # checkout at the default depth (1) lacks, so the commit is fetched from
+    # origin when it is absent, tried ATTEMPTS times as the other fetch is (bats#702). The program between the markers is
+    # the text tests/setup-action/check.sh runs (keyword: fetch-commit).
     - name: Name the commit built from
       if: ${{ inputs.install-only != 'true' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
         COMMIT: ${{ steps.pins.outputs.commit }}
+        ATTEMPTS: '5'
       run: |
         set -eu
+        # fetch-commit begin
+        if ! git cat-file -e "$COMMIT^{commit}" 2>/dev/null; then
+          attempt=1
+          while :; do
+            if git fetch -q --depth 1 origin "$COMMIT"; then break; fi
+            echo "setup-bats: the fetch of commit $COMMIT failed on attempt $attempt of $ATTEMPTS"
+            if [ "$attempt" -ge "$ATTEMPTS" ]; then
+              echo "::error::setup-bats: commit $COMMIT is not in the checkout and could not be fetched from origin in $ATTEMPTS attempts"
+              exit 1
+            fi
+            sleep $((attempt * 15))
+            attempt=$((attempt + 1))
+          done
+          echo "setup-bats: fetched commit $COMMIT from origin, the checkout did not have it"
+        fi
+        # fetch-commit end
         bats record-commit "$COMMIT" > "$RUNNER_TEMP/commit.env"
         # env-line (bats#510, setup-action.md): the program between the markers is run on good
         # and bad lines by tests/setup-action/check.sh; BATS_COMMIT= and 40 lowercase hex digits

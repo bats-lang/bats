@@ -5,7 +5,8 @@
 # logs when each run starts and ends, and which bats ran it, and takes a
 # second.
 #  * One slot, two projects: the second bats says it waits, naming who
-#    took the slot, and no patsopt run of one falls inside the other's.
+#    took the slot, and no patsopt run of one falls inside the other's;
+#    under --quiet too, once (bats#740).
 #  * Two slots: both run at once, and neither waits.
 #  * A bats killed holding the slot leaves it free once what it started
 #    has ended.
@@ -19,7 +20,8 @@ set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 . "$(dirname "$0")/../keep-on-fail.sh"
 . "$(dirname "$0")/../text.sh"
-unset BATS_CACHE_DIR BATS_SLOTS BATS_LOCK_DIR BATS_SLOT_HELD
+unset BATS_SLOTS BATS_LOCK_DIR BATS_SLOT_HELD
+export BATS_CACHE_DIR=
 REAL=$HOME/.bats/ats2
 H=$TMP/home
 mkdir -p "$H/.bats/ats2/bin"
@@ -29,7 +31,7 @@ NESTED=$TMP/nested
 cat > "$H/.bats/ats2/bin/patsopt" <<SH
 #!/bin/sh
 owner=\$PPID
-echo "start \$owner" >> "$LOG"
+echo "start \$owner \$PWD" >> "$LOG"
 # the kill case: a run waits here until the test has killed the bats that
 # started it, so that bats is killed while it still holds the slot
 if [ -f "$TMP/gate" ]; then while [ ! -f "$TMP/gate.open" ]; do sleep 0.1; done; fi
@@ -42,7 +44,7 @@ fi
 sleep 1
 "$REAL/bin/patsopt" "\$@"
 rc=\$?
-echo "end \$owner" >> "$LOG"
+echo "end \$owner \$PWD" >> "$LOG"
 exit \$rc
 SH
 chmod +x "$H/.bats/ats2/bin/patsopt"
@@ -58,9 +60,10 @@ SLOTS=$TMP/slots
 fresh() { rm -rf "$TMP/p1/build" "$TMP/p1/dist" "$TMP/p2/build" "$TMP/p2/dist"; : > "$LOG"; }
 # no run of one bats starts while the other bats's run is going
 apart() {
+  # a bats's runs may overlap each other (--jobs, bats#563: one project directory, $3); two bats's runs may not
   awk '
-    $1 == "start" { if (open != "" && open != $2) { print "overlap: " $2 " started inside " open; bad = 1 } open = $2; n[$2]++ }
-    $1 == "end" { n[$2]--; if (n[$2] == 0) open = "" }
+    $1 == "start" { if (open != "" && open != $3) { print "overlap: " $3 " started inside " open; bad = 1 } open = $3; n[$3]++ }
+    $1 == "end" { n[$3]--; if (n[$3] == 0) open = "" }
     END { exit bad }' "$LOG"
 }
 build() { (cd "$TMP/$1" && HOME="$H" "$BATS" build --only debug --only native); }
@@ -77,7 +80,7 @@ await_started() {
 # Waits, bounded, until every run the stand-in logged for bats $1 has ended
 await_ended() {
   i=0
-  while [ "$(grep -c "^start $1\$" "$LOG")" != "$(grep -c "^end $1\$" "$LOG")" ]; do
+  while [ "$(grep -c "^start $1 " "$LOG")" != "$(grep -c "^end $1 " "$LOG")" ]; do
     i=$((i + 1))
     if [ $i -gt 600 ]; then echo "FAIL: a patsopt of killed bats $1 has not ended in 120 s, so it still holds the slot"; cat "$LOG"; ps -ef | grep "$TMP" | grep -v grep; exit 1; fi
     sleep 0.2
@@ -100,6 +103,31 @@ if grep -q "waiting" "$TMP/a.log"; then echo "FAIL: the first bats waited"; cat 
 apart || { echo "FAIL: one slot, but the two builds ran patsopt at once"; cat "$LOG"; exit 1; }
 # the holder clears its note as it releases the slot
 [ "$(head -n 1 "$SLOTS/slot-0.lock")" = "" ] || { echo "FAIL: a released slot keeps its note"; cat "$SLOTS/slot-0.lock"; exit 1; }
+
+# machine-slots: --quiet too says the wait, once, naming the holder, and says nothing on a free slot (bats#740)
+fresh
+rm -f "$TMP/gate.open"; : > "$TMP/gate"
+quiet_build() { (cd "$TMP/$1" && HOME="$H" "$BATS" --quiet build --only debug --only native); }
+# the holder's patsopt waits at the gate, so it holds the slot until the waiting line is seen
+BATS_SLOTS=1 BATS_LOCK_DIR=$SLOTS quiet_build p1 > "$TMP/qa.log" 2>&1 &
+a=$!
+await_started
+BATS_SLOTS=1 BATS_LOCK_DIR=$SLOTS quiet_build p2 > "$TMP/qb.log" 2>&1 &
+b=$!
+i=0
+until grep -q "waiting for another bats" "$TMP/qb.log"; do
+  i=$((i + 1))
+  if [ $i -gt 600 ]; then rm -f "$TMP/gate"; : > "$TMP/gate.open"; wait $a $b || true; echo "FAIL: a --quiet bats waited for the slot and said nothing in 120 s"; cat "$TMP/qb.log"; exit 1; fi
+  sleep 0.2
+done
+rm -f "$TMP/gate"; : > "$TMP/gate.open"
+wait $a || { echo "FAIL: the first --quiet build"; cat "$TMP/qa.log"; exit 1; }
+wait $b || { echo "FAIL: the second --quiet build"; cat "$TMP/qb.log"; exit 1; }
+rm -f "$TMP/gate.open"
+[ "$(grep -c "waiting for another bats" "$TMP/qb.log")" = 1 ] || { echo "FAIL: the --quiet bats did not say its wait once"; cat "$TMP/qb.log"; exit 1; }
+grep -q "was last taken by bats build in .*/p1)" "$TMP/qb.log" || { echo "FAIL: the --quiet waiting line does not name the holder"; cat "$TMP/qb.log"; exit 1; }
+if grep -q "waiting" "$TMP/qa.log"; then echo "FAIL: a --quiet bats on a free slot spoke of waiting"; cat "$TMP/qa.log"; exit 1; fi
+apart || { echo "FAIL: one slot, but the two --quiet builds ran patsopt at once"; cat "$LOG"; exit 1; }
 
 # two slots: both at once
 fresh

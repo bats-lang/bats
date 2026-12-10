@@ -29,7 +29,45 @@ staload "docs.sats"
 staload "recursion.sats"
 staload "overrides.sats"
 staload "validated.sats"
-staload "cases.sats"
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -3148,6 +3186,7 @@ fn project_kind (): $R.option(package_kind)
 
 
 
+
 fn read_unsafe_flag(): bool
 
 
@@ -3156,6 +3195,162 @@ fn read_unsafe_flag(): bool
 
 
 fn read_seed_flag(): bool
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -4202,15 +4397,6 @@ fn validate_clean (): bool
 
 
 fn resolve_deps {lr:agz} (repo: !$A.borrow(byte, lr, 4096), rplen: int): bool
-
-
-
-
-
-
-
-
-
 
 
 

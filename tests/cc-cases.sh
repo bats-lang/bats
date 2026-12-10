@@ -7,7 +7,7 @@
 # case it runs all of them, reports every one that failed and exits 1 at the end.
 # The stand-in clang (SHIM_* variables) notes each compile of a keyed object in $CC_LOG, runs
 # $REAL_CLANG and plays one variation of clang's output, so a format change of clang is a case.
-unset BATS_CACHE_DIR
+export BATS_CACHE_DIR=
 REAL_CLANG=$(command -v clang)
 export REAL_CLANG
 SHIMDIR=$TMP/shim

@@ -227,9 +227,11 @@ fn run_inherit (program: $B.builder_v, argv: $L.listv($P.arg_entry)): int = let
         val () = $P.pipe_end_close(out_end)
         val () = $P.pipe_end_close(err_end)
       in
-        case+ $P.child_wait(child) of
-        | ~$R.ok(n) => n
-        | ~$R.err(_) => ~1
+        case+ $P.child_wait_outcome(child) of
+        | ~$P.child_exited(n) => n
+        | ~$P.child_signaled(_) => ~1
+        | ~$P.child_wait_failed(_) => ~1
+        | ~$P.child_wait_unexpected(_) => ~1
       end): int
   val () = $A.cborrow_drop(fz, bv)
   val () = $A.barr_free($A.barr_thaw(fz))

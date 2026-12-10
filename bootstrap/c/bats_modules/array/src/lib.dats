@@ -322,11 +322,10 @@ staload BATS_SELF = "./lib.sats"
    has no proof, and arena_create_class does not take it. Powers of 4, from
    65536 to 16777216 elements: a piece above the smallest class fills
    more than a quarter of its arena. For byte arenas that is 64 KiB to
-   16 MiB; quire's page arena is PAGE_BYTES, 4 MiB (src/pages.bats), and
-   its sync file, the largest it holds whole, is SYNC_MAX_BYTES, 16 MiB
-   (src/sync.bats). For another element type the class bounds the count
-   only, and the byte size is the class times the element size, so the
-   byte figures do not hold there. *)
+   16 MiB; quire's page arena is PAGE_BYTES, 4 MiB (src/pages.bats), and its
+   sync file is SYNC_MAX_BYTES, 16 MiB (src/sync.bats). The constructors
+   are the published five and stay five (array#117, keyword: arena-large):
+   a dependent matches them exhaustively. *)
 
 
 
@@ -337,6 +336,23 @@ staload BATS_SELF = "./lib.sats"
 (* The largest class *)
 
 
+(* The classes of ARENA_CLASS and the two above them (arena-large, array#117):
+   its own dataprop, so ARENA_CLASS has no new constructor. 64 MiB and 256 MiB
+   are the bound of quire's pieces (a fetched book, an entry, a backup:
+   BACKUP_MAX_BYTES and the data_size bound of src/book.bats, quire#1277);
+   arena_create_class_large takes it. *)
+
+
+
+
+
+
+
+
+
+(* The largest class of ARENA_CLASS_LARGE *)
+
+
 (* The smallest class that holds n elements, or none: n is over
    ARENA_MOST *)
 
@@ -345,7 +361,22 @@ staload BATS_SELF = "./lib.sats"
 
 
 
+(* arena_class_of over ARENA_CLASS_LARGE: the smallest class that holds n
+   elements, or none when n is over ARENA_MOST_LARGE (arena-large) *)
+
+
+
+
+
+
 (* A region of max elements, max one of the classes (arena class) *)
+
+
+
+
+
+
+(* arena_create_class for a class of ARENA_CLASS_LARGE (arena-large) *)
 
 
 
@@ -769,7 +800,7 @@ _arr_copy_at(void *dst, int off, void *src, int len) {
    are handed out. Pieces are taken in order and never reused. int
    arithmetic (the wasm runtime has no size_t): max <= 2^28 (what the
    deprecated arena_create passes; arena_create_class passes at most
-   ARENA_MOST = 2^24) and sz <= 4 (byte, char, bool, int, uint, Int) keep
+   ARENA_MOST_LARGE = 2^28) and sz <= 4 (byte, char, bool, int, uint, Int) keep
    max * sz and used * sz within int (2^28 * 4 = 2^30). Nothing here relies on
    the class bound. */
 typedef struct { char *base; int used; int sz; } _arr_arena_t;
@@ -1125,6 +1156,17 @@ prfn _arena_class_bounds {max:int} (class: ARENA_CLASS(max)): [0 < max; max <= A
   | Arena4MiB() => ()
   | Arena16MiB() => ()
 
+(* The same for ARENA_CLASS_LARGE and ARENA_MOST_LARGE (arena-large) *)
+prfn _arena_class_large_bounds {max:int} (class: ARENA_CLASS_LARGE(max)): [0 < max; max <= ARENA_MOST_LARGE] void =
+  case+ class of
+  | ArenaLarge64KiB() => ()
+  | ArenaLarge256KiB() => ()
+  | ArenaLarge1MiB() => ()
+  | ArenaLarge4MiB() => ()
+  | ArenaLarge16MiB() => ()
+  | ArenaLarge64MiB() => ()
+  | ArenaLarge256MiB() => ()
+
 implement arena_class_of (n) =
   if n <= 65536 then arena_fits(Arena64KiB() | 65536)
   else if n <= 262144 then arena_fits(Arena256KiB() | 262144)
@@ -1132,6 +1174,16 @@ implement arena_class_of (n) =
   else if n <= 4194304 then arena_fits(Arena4MiB() | 4194304)
   else if n <= 16777216 then arena_fits(Arena16MiB() | 16777216)
   else arena_too_large()
+
+implement arena_class_of_large (n) =
+  if n <= 65536 then arena_fits_large(ArenaLarge64KiB() | 65536)
+  else if n <= 262144 then arena_fits_large(ArenaLarge256KiB() | 262144)
+  else if n <= 1048576 then arena_fits_large(ArenaLarge1MiB() | 1048576)
+  else if n <= 4194304 then arena_fits_large(ArenaLarge4MiB() | 4194304)
+  else if n <= 16777216 then arena_fits_large(ArenaLarge16MiB() | 16777216)
+  else if n <= 67108864 then arena_fits_large(ArenaLarge64MiB() | 67108864)
+  else if n <= 268435456 then arena_fits_large(ArenaLarge256MiB() | 268435456)
+  else arena_too_large_large()
 
 fn{a:t@ype} _arena_create_zeroed {max:pos} (max: int max): arena_made(a, max) = let
   val p = _arena_create_impl(max, sz2i(sizeof<a>))
@@ -1152,6 +1204,19 @@ implement arena_create_class<uint>(class | max) = let
   prval () = _arena_class_bounds(class) in _arena_create_zeroed<uint>(max) end
 implement arena_create_class<Int>(class | max) = let
   prval () = _arena_class_bounds(class) in _arena_create_zeroed<Int>(max) end
+
+implement arena_create_class_large<byte>(class | max) = let
+  prval () = _arena_class_large_bounds(class) in _arena_create_zeroed<byte>(max) end
+implement arena_create_class_large<char>(class | max) = let
+  prval () = _arena_class_large_bounds(class) in _arena_create_zeroed<char>(max) end
+implement arena_create_class_large<bool>(class | max) = let
+  prval () = _arena_class_large_bounds(class) in _arena_create_zeroed<bool>(max) end
+implement arena_create_class_large<int>(class | max) = let
+  prval () = _arena_class_large_bounds(class) in _arena_create_zeroed<int>(max) end
+implement arena_create_class_large<uint>(class | max) = let
+  prval () = _arena_class_large_bounds(class) in _arena_create_zeroed<uint>(max) end
+implement arena_create_class_large<Int>(class | max) = let
+  prval () = _arena_class_large_bounds(class) in _arena_create_zeroed<Int>(max) end
 
 (* Deprecated form (arena class, array#67) *)
 implement arena_create<byte>(max) = _arena_create_zeroed<byte>(max)

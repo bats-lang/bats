@@ -1,4 +1,4 @@
-(* cases -- no wildcard matches a closed datatype, in a package that asks (closed-cases, lexer.md) *)
+(* cases -- no wildcard matches a closed datatype, in a package that asks (keyword: closed-cases) *)
 
 #include "share/atspre_staload.hats"
 
