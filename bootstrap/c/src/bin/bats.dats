@@ -35,7 +35,6 @@ staload "fixtures.sats"
 staload "pins.sats"
 staload "affected.sats"
 staload "merge_proof.sats"
-staload "review_template.sats"
 staload "merge_group_run.sats"
 staload "pins_check.sats"
 staload "check_push.sats"
@@ -141,8 +140,6 @@ fn print_usage(): void = let
   val () = println! ("                               Print OK when the head is the reviewed head plus a merge of main (keyword: merge-proof)")
   val () = println! ("  merge-group-run <owner/repo> <ref> <workflow-file> <artifact-prefix>")
   val () = println! ("                               Print BUILD_RUN_ID=<id> and BUILD_ARTIFACT=<name>: the run and the artifact of the pull request a merge group's ref names (keyword: merge-group-run)")
-  val () = println! ("  review-template <owner/repo> <pr> | --check <file>")
-  val () = println! ("                               Print an adversarial review's form for the head (gh api), or exit 1 naming each rule of the gate the review breaks (keyword: review-template)")
   val () = println! ("  pins-check <base> <head> [--compiler <dir>] [--repository <dir>] [--require-contains <sha>]")
   val () = println! ("                               Print OK when base...head moves only pins that exist, ahead, with the sidecars' sha256 (keyword: pins-check)")
   val () = println! ("  mutate [--list] [--inplace] [--known <file>] [--only <lemma>]... [--repository <dir>] <module.bats>...")
@@ -841,7 +838,7 @@ implement __BATS_main0 () = let
         val () = prerr! ("error: the arguments of _emit are longer than 8192 bytes\n")
       in exit_void (3) end
     | ~EmitNotCalled() =>
-      if with_env_main () then () else if fixtures_main () then () else if pins_main () then () else if affected_main () then () else if merge_proof_main () then () else if review_template_main () then () else if merge_group_run_main () then () else if mutate_main () then () else if pins_check_main () then () else if check_push_main () then () else if prcheck_main () then () else if fixture_shards_main () then () else bats_main ())
+      if with_env_main () then () else if fixtures_main () then () else if pins_main () then () else if affected_main () then () else if merge_proof_main () then () else if merge_group_run_main () then () else if mutate_main () then () else if pins_check_main () then () else if check_push_main () then () else if prcheck_main () then () else if fixture_shards_main () then () else bats_main ())
 in
   if has_build_err () then exit_void (if get_cap_exit () <> 0 then get_cap_exit () else 1)
   else if get_exit_code () <> 0 then exit_void (get_exit_code ())
