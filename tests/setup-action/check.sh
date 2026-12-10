@@ -154,9 +154,11 @@ mutant commit any-letter-allowed '[0-9a-f]' '[0-9a-z]'
 mutant commit no-end-anchor '+$/' '+/'
 mutant commit no-start-anchor '/^BATS_COMMIT' '/BATS_COMMIT'
 
-# The apt step (bats#651, keyword: apt-retry): the text between `# apt-retry begin` and
+# The apt step (bats#651, bats#733, keyword: apt-retry): the text between `# apt-retry begin` and
 # `# apt-retry end` of the action runs here with stand-ins for sudo, sleep and apt-get, the
-# apt-get one failing as a runner that cannot resolve the Ubuntu mirrors does.
+# apt-get one failing as a runner that cannot resolve the Ubuntu mirrors does (FAIL_PACKAGE,
+# which may be `update`), or as one whose package lists lack a package until an
+# `apt-get update` has run (STALE_PACKAGE: "Unable to locate package").
 {
   inside=0
   while IFS= read -r line || [ -n "$line" ]; do
@@ -174,22 +176,30 @@ printf '#!/bin/sh\nexec "$@"\n' > "$TMP/stand-in/sudo"
 printf '#!/bin/sh\necho "$1" >> "$APT_TMP/sleeps"\n' > "$TMP/stand-in/sleep"
 cat > "$TMP/stand-in/apt-get" <<'APT'
 #!/bin/sh
-# apt-get install -y -q <package>: fails FAIL_COUNT times for FAIL_PACKAGE, as a DNS outage does
-for package; do :; done
+# apt-get update -q, or apt-get install -y -q <package>: the call is `update` or the package; it
+# fails FAIL_COUNT times for FAIL_PACKAGE, as a DNS outage does, and an install of STALE_PACKAGE
+# fails until an update has succeeded, as stale package lists do
+if [ "$1" = update ]; then package=update; else for package; do :; done; fi
 echo "$package" >> "$APT_TMP/calls"
 n=$(grep -c -x "$package" "$APT_TMP/calls")
 if [ "$package" = "$FAIL_PACKAGE" ] && [ "$n" -le "$FAIL_COUNT" ]; then
   echo "W: Temporary failure resolving 'azure.archive.ubuntu.com'" >&2
   exit 100
 fi
+if [ "$package" = update ]; then : > "$APT_TMP/updated"; exit 0; fi
+if [ "$package" = "$STALE_PACKAGE" ] && [ ! -f "$APT_TMP/updated" ]; then
+  echo "E: Unable to locate package $package" >&2
+  exit 100
+fi
 APT
 chmod +x "$TMP/stand-in/sudo" "$TMP/stand-in/sleep" "$TMP/stand-in/apt-get"
 
-# apt_run <program> <fail package> <fail count>: the exit status; stdout in $TMP/apt.out, calls in $TMP/apt/calls
+# apt_run <program> <fail package> <fail count> [<stale package>]: the exit status; stdout in
+# $TMP/apt.out, calls in $TMP/apt/calls
 apt_run() {
   rm -rf "$TMP/apt"; mkdir -p "$TMP/apt"
   status=0
-  APT_TMP="$TMP/apt" FAIL_PACKAGE=$2 FAIL_COUNT=$3 ATTEMPTS=5 PATH="$TMP/stand-in:$PATH" \
+  APT_TMP="$TMP/apt" FAIL_PACKAGE=$2 FAIL_COUNT=$3 STALE_PACKAGE=${4:-none} ATTEMPTS=5 PATH="$TMP/stand-in:$PATH" \
     sh "$1" > "$TMP/apt.out" 2> "$TMP/apt.err" || status=$?
   [ -f "$TMP/apt/calls" ] || : > "$TMP/apt/calls"
 }
@@ -197,21 +207,27 @@ apt_calls() { tr '\n' ' ' < "$TMP/apt/calls"; }
 apt_cases() { # <program> <label>: 0 when every case has its verdict; the first wrong one is named
   apt_run "$1" none 0
   [ "$status" -eq 0 ] && [ "$(apt_calls)" = "libgmp-dev lld " ] || { echo "$2: a clean run"; return 1; }
+  apt_run "$1" none 0 lld
+  [ "$status" -eq 0 ] && [ "$(apt_calls)" = "libgmp-dev lld update lld " ] \
+    && grep -qx "setup-bats: the install of lld failed on attempt 1 of 5" "$TMP/apt.out" || { echo "$2: lld is not in the package lists until an update"; return 1; }
+  apt_run "$1" update 1 lld
+  [ "$status" -eq 0 ] && [ "$(apt_calls)" = "libgmp-dev lld update lld update lld " ] \
+    && grep -qx "setup-bats: the update of the package lists failed before attempt 2 of 5" "$TMP/apt.out" || { echo "$2: lld is not in the package lists and the first update fails"; return 1; }
   apt_run "$1" libgmp-dev 1
-  [ "$status" -eq 0 ] && [ "$(apt_calls)" = "libgmp-dev libgmp-dev lld " ] \
+  [ "$status" -eq 0 ] && [ "$(apt_calls)" = "libgmp-dev update libgmp-dev lld " ] \
     && grep -qx "setup-bats: the install of libgmp-dev failed on attempt 1 of 5" "$TMP/apt.out" || { echo "$2: libgmp-dev fails on the first attempt"; return 1; }
   apt_run "$1" lld 4
-  [ "$status" -eq 0 ] && [ "$(apt_calls)" = "libgmp-dev lld lld lld lld lld " ] || { echo "$2: lld fails four times"; return 1; }
+  [ "$status" -eq 0 ] && [ "$(apt_calls)" = "libgmp-dev lld update lld update lld update lld update lld " ] || { echo "$2: lld fails four times"; return 1; }
   apt_run "$1" lld 99
-  [ "$status" -eq 1 ] && [ "$(apt_calls)" = "libgmp-dev lld lld lld lld lld " ] \
+  [ "$status" -eq 1 ] && [ "$(apt_calls)" = "libgmp-dev lld update lld update lld update lld update lld " ] \
     && grep -qx "setup-bats: the install of lld failed on attempt 5 of 5" "$TMP/apt.out" \
     && grep -qx "::error::setup-bats: the install of lld failed on every one of 5 attempts" "$TMP/apt.out" || { echo "$2: lld fails every attempt"; return 1; }
   apt_run "$1" libgmp-dev 99
-  [ "$status" -eq 1 ] && [ "$(apt_calls)" = "libgmp-dev libgmp-dev libgmp-dev libgmp-dev libgmp-dev " ] \
+  [ "$status" -eq 1 ] && [ "$(apt_calls)" = "libgmp-dev update libgmp-dev update libgmp-dev update libgmp-dev update libgmp-dev " ] \
     && grep -qx "setup-bats: the install of libgmp-dev failed on attempt 3 of 5" "$TMP/apt.out" || { echo "$2: libgmp-dev fails every attempt"; return 1; }
 }
 apt_cases "$TMP/apt.sh" apt-retry || fail "the apt program gives a wrong answer"
-echo "ok   the apt program: a mirror that fails the first attempt, four attempts, every attempt"
+echo "ok   the apt program: lists that lack lld until an update, a failed update, a mirror that fails the first attempt, four attempts, every attempt"
 apt_mutant() { # <label> <old> <new>
   text_replace "$2" "$3" < "$TMP/apt.sh" > "$TMP/apt-mutant.sh"
   if cmp -s "$TMP/apt.sh" "$TMP/apt-mutant.sh"; then fail "apt mutant $1 changed nothing"; fi
@@ -223,6 +239,8 @@ apt_mutant one-more-attempt '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -gt "$ATTEM
 apt_mutant only-first-package 'libgmp-dev lld; do' 'libgmp-dev; do'
 apt_mutant no-package-name 'the install of $package failed on attempt' 'the install failed on attempt'
 apt_mutant no-attempt-number 'on attempt $attempt of' 'on attempt of'
+apt_mutant no-update 'if ! sudo apt-get update -q; then' 'if false; then'
+apt_mutant failed-update-stops 'if ! sudo apt-get update -q; then' 'sudo apt-get update -q; if false; then'
 
 # The fetch of the pinned bats commit (bats#708, keyword: fetch-retry): the text between `# fetch-retry begin` and
 # `# fetch-retry end` of the action runs here with stand-ins for sleep and git, the git one refusing as a runner
@@ -288,5 +306,91 @@ fetch_mutant no-commit-name 'the fetch of bats $BATS_COMMIT_BUILT failed on atte
 fetch_mutant no-sleep 'sleep $((attempt * 15))' ':'
 fetch_mutant flat-wait 'sleep $((attempt * 15))' 'sleep 15'
 fetch_mutant no-attempt-number 'on attempt $attempt of' 'on attempt of'
+
+# The commit the version names (bats#702, keyword: fetch-commit): the text between `# fetch-commit begin` and
+# `# fetch-commit end` of the action runs here in a depth-1 clone of a merge whose second parent is
+# the commit, as a pull request's checkout is, with a local repository as origin.
+{
+  inside=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    trimmed=${line#"${line%%[![:space:]]*}"}
+    case $trimmed in
+      "# fetch-commit begin") inside=1; continue ;;
+      "# fetch-commit end") inside=0; continue ;;
+    esac
+    if [ "$inside" -eq 1 ]; then printf '%s\n' "${line#        }"; fi
+  done < "$ACTION"
+} > "$TMP/fetch-commit.sh"
+[ -s "$TMP/fetch-commit.sh" ] || fail "the action holds no fetch-commit program"
+gitq() { git -c user.name=t -c user.email=t@example.com -c init.defaultBranch=main "$@"; }
+SRC="$TMP/commit-origin"
+gitq init -q "$SRC"
+gitq -C "$SRC" config uploadpack.allowAnySHA1InWant true
+gitq -C "$SRC" commit -q --allow-empty -m base
+gitq -C "$SRC" checkout -q -b head
+gitq -C "$SRC" commit -q --allow-empty -m head
+PR_HEAD=$(git -C "$SRC" rev-parse HEAD)
+gitq -C "$SRC" checkout -q main
+gitq -C "$SRC" commit -q --allow-empty -m moved
+gitq -C "$SRC" merge -q --no-ff -m merge head
+# a git that refuses its first FAIL_COUNT fetches, as a 403 of github.com does, and is the real one otherwise;
+# a sleep that records its argument
+mkdir -p "$TMP/commit-stand-in"
+REAL_GIT=$(command -v git)
+cat > "$TMP/commit-stand-in/git" <<GIT
+#!/bin/sh
+if [ "\$1" = fetch ]; then
+  echo fetch >> "\$COMMIT_RUN/calls"
+  if [ "\$(grep -c -x fetch "\$COMMIT_RUN/calls")" -le "\$FAIL_COUNT" ]; then
+    echo "fatal: unable to access 'https://github.com/': The requested URL returned error: 403" >&2
+    exit 128
+  fi
+fi
+exec $REAL_GIT "\$@"
+GIT
+printf '#!/bin/sh\necho "$1" >> "$COMMIT_RUN/sleeps"\n' > "$TMP/commit-stand-in/sleep"
+chmod +x "$TMP/commit-stand-in/git" "$TMP/commit-stand-in/sleep"
+# fetch_commit_run <program> <commit> [<fail count>]: the exit status; stdout in $TMP/fetch-commit.out, in a new depth-1 clone
+fetch_commit_run() {
+  rm -rf "$TMP/commit-clone" "$TMP/commit-run"; mkdir -p "$TMP/commit-run"
+  git clone -q --depth 1 "file://$SRC" "$TMP/commit-clone"
+  status=0
+  (cd "$TMP/commit-clone" && COMMIT=$2 ATTEMPTS=5 FAIL_COUNT=${3:-0} COMMIT_RUN="$TMP/commit-run" PATH="$TMP/commit-stand-in:$PATH" sh -eu "$1") > "$TMP/fetch-commit.out" 2> "$TMP/fetch-commit.err" || status=$?
+}
+commit_sleeps() { [ -f "$TMP/commit-run/sleeps" ] && tr '\n' ' ' < "$TMP/commit-run/sleeps" || true; }
+fetch_commit_cases() { # <program> <label>: 0 when every case has its verdict; the first wrong one is named
+  fetch_commit_run "$1" "$PR_HEAD"
+  [ "$status" -eq 0 ] && git -C "$TMP/commit-clone" cat-file -e "$PR_HEAD^{commit}" && [ -z "$(commit_sleeps)" ] \
+    && grep -qx "setup-bats: fetched commit $PR_HEAD from origin, the checkout did not have it" "$TMP/fetch-commit.out" || { echo "$2: a head the depth-1 checkout lacks"; return 1; }
+  fetch_commit_run "$1" "$(git -C "$SRC" rev-parse main)"
+  [ "$status" -eq 0 ] && [ ! -s "$TMP/fetch-commit.out" ] || { echo "$2: a commit the checkout has is fetched"; return 1; }
+  fetch_commit_run "$1" "$PR_HEAD" 1
+  [ "$status" -eq 0 ] && [ "$(commit_sleeps)" = "15 " ] && git -C "$TMP/commit-clone" cat-file -e "$PR_HEAD^{commit}" \
+    && grep -qx "setup-bats: the fetch of commit $PR_HEAD failed on attempt 1 of 5" "$TMP/fetch-commit.out" || { echo "$2: the first fetch is refused"; return 1; }
+  fetch_commit_run "$1" "$PR_HEAD" 4
+  [ "$status" -eq 0 ] && [ "$(commit_sleeps)" = "15 30 45 60 " ] || { echo "$2: four fetches are refused"; return 1; }
+  fetch_commit_run "$1" "$PR_HEAD" 99
+  [ "$status" -eq 1 ] && [ "$(commit_sleeps)" = "15 30 45 60 " ] \
+    && grep -qx "::error::setup-bats: commit $PR_HEAD is not in the checkout and could not be fetched from origin in 5 attempts" "$TMP/fetch-commit.out" || { echo "$2: every fetch is refused"; return 1; }
+  fetch_commit_run "$1" 0000000000000000000000000000000000000001
+  [ "$status" -eq 1 ] \
+    && grep -qx "::error::setup-bats: commit 0000000000000000000000000000000000000001 is not in the checkout and could not be fetched from origin in 5 attempts" "$TMP/fetch-commit.out" || { echo "$2: a commit origin does not have"; return 1; }
+}
+fetch_commit_cases "$TMP/fetch-commit.sh" fetch-commit || fail "the fetch-commit program gives a wrong answer"
+echo "ok   the fetch-commit program: a head a depth-1 checkout lacks, a commit it has, a first fetch refused, four, every fetch, a commit origin lacks"
+fetch_commit_mutant() { # <label> <old> <new>
+  text_replace "$2" "$3" < "$TMP/fetch-commit.sh" > "$TMP/fetch-commit-mutant.sh"
+  if cmp -s "$TMP/fetch-commit.sh" "$TMP/fetch-commit-mutant.sh"; then fail "fetch-commit mutant $1 changed nothing"; fi
+  if fetch_commit_cases "$TMP/fetch-commit-mutant.sh" "$1" > "$TMP/fetch-commit-mutant.log"; then fail "fetch-commit mutant $1 passed every case"; fi
+  echo "ok   fetch-commit mutant $1 is caught by '$(cat "$TMP/fetch-commit-mutant.log")'"
+}
+fetch_commit_mutant no-fetch 'git fetch -q --depth 1 origin "$COMMIT"' 'false'
+fetch_commit_mutant always-fetch 'if ! git cat-file -e' 'if git cat-file -e'
+fetch_commit_mutant failed-fetch-ignored 'exit 1' ':'
+fetch_commit_mutant no-retry '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -ge 1'
+fetch_commit_mutant one-more-attempt '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -gt "$ATTEMPTS"'
+fetch_commit_mutant no-sleep 'sleep $((attempt * 15))' ':'
+fetch_commit_mutant no-attempt-number 'on attempt $attempt of' 'on attempt of'
+fetch_commit_mutant no-commit-name 'commit $COMMIT is not in the checkout' 'the commit is not in the checkout'
 
 echo "setup-action: ok"

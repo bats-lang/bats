@@ -1197,6 +1197,24 @@ fun names_has_other_workflow {l:agz}{m:nat | m <= 65536}{p:nat | p <= m} .<m - p
     else names_has_other_workflow(names, next_line(names, p, m), m)
   end
 
+(* Whether the path names[p, e) is the file `name`, at the root or in a directory: a file the relock's npm and Gradle steps move (bats-lang/repository-prototype#826) *)
+fn dependency_file {l:agz}{e:nat | e <= 65536}{p:nat | p <= e}{name_size:nat}
+  (names: !$A.borrow(byte, l, 65536), p: int p, e: int e, name: string name_size): bool = let
+  val name_length = g1u2i(string1_length(name))
+in
+  if span_is(names, p, e, name) then true
+  else if e - p < name_length + 1 then false
+  else if ~lit_here(names, e - name_length, e, name, name_length, 0) then false
+  else peek(names, e - name_length - 1, e) = 47
+end
+
+(* Whether the path names[p, e) is a file of the npm dependencies or of the Gradle wrapper, which the relock moves in its one pull request (#392, #415, #416) *)
+fn in_dependencies {l:agz}{e:nat | e <= 65536}{p:nat | p <= e}
+  (names: !$A.borrow(byte, l, 65536), p: int p, e: int e): bool =
+  dependency_file(names, p, e, "package.json") || dependency_file(names, p, e, "pnpm-lock.yaml")
+    || dependency_file(names, p, e, "gradle/wrapper/gradle-wrapper.properties") || dependency_file(names, p, e, "gradle/wrapper/gradle-wrapper.jar")
+    || dependency_file(names, p, e, "gradlew") || dependency_file(names, p, e, "gradlew.bat")
+
 (* Each changed path that is not a pin file is said; a path under bootstrap/c/ is one when bats.lock moved (lock) *)
 fun names_check {l:agz}{m:nat | m <= 65536}{p:nat | p <= m} .<m - p>.
   (names: !$A.borrow(byte, l, 65536), p: int p, m: int m, lock: bool): void =
@@ -1212,11 +1230,11 @@ fun names_check {l:agz}{m:nat | m <= 65536}{p:nat | p <= m} .<m - p>.
       || span_is(names, p, e, ".github/workflows/text-lint.yml")
       || span_is(names, p, e, ".github/workflows/canonical-files.yml")
       || directory_file(names, p, e, ".github/workflows/", ".yml") || directory_file(names, p, e, "tools/android-sdk-pins/", ".xml")
-      || span_is(names, p, e, "tools/android-sdk-pins/pins.txt")): bool
+      || span_is(names, p, e, "tools/android-sdk-pins/pins.txt") || in_dependencies(names, p, e)): bool
     val () = (if allowed then () else let
         val () = not_ok_head("the diff")
         val () = print_borrow(names, p, e, m)
-      in println! (" is not a pin file (only .github/bats-version, .github/repository-version, bats.lock, .github/workflows/relock.yml, .github/workflows/publish.yml, .github/workflows/check.yml, .github/workflows/deploy.yml, .github/workflows/mutation.yml, .github/workflows/text-lint.yml and .github/workflows/canonical-files.yml are, any other .github/workflows/*.yml whose changed lines are all `uses:` pins, tools/android-sdk-pins/pins.txt and tools/android-sdk-pins/*.xml, and the files of bootstrap/c/ when bats.lock moves too)") end)
+      in println! (" is not a pin file (only .github/bats-version, .github/repository-version, bats.lock, .github/workflows/relock.yml, .github/workflows/publish.yml, .github/workflows/check.yml, .github/workflows/deploy.yml, .github/workflows/mutation.yml, .github/workflows/text-lint.yml and .github/workflows/canonical-files.yml are, any other .github/workflows/*.yml whose changed lines are all `uses:` pins, tools/android-sdk-pins/pins.txt and tools/android-sdk-pins/*.xml, package.json, pnpm-lock.yaml and the Gradle wrapper's gradle-wrapper.properties, gradle-wrapper.jar, gradlew and gradlew.bat, which the relock moves, and the files of bootstrap/c/ when bats.lock moves too)") end)
   in names_check(names, next_line(names, p, m), m, lock) end
 
 (* ------------------------------------------------------------------ *)

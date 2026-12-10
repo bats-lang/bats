@@ -220,12 +220,22 @@ fn emit_dep_stld_sats {ls:agz}{ns:pos}
   val () = rput(out, 10)   (* \n *)
 in end
 
+(* Whose module is emitted: the project's, or a dependency's under bats_modules/ (keyword: dependency tests) *)
+#pub datatype module_owner = ProjectModule | DependencyModule
+
+(* Whether the $UNITTEST blocks of a module are code: the project's in check and test mode, a
+   dependency's never, its tests being its own check's and test's (keyword: dependency tests) *)
+fn keeps_unittest (owner: module_owner): bool =
+  case+ owner of
+  | ProjectModule() => is_test_mode()
+  | DependencyModule() => false
+
 (* The target state inside a $UNITTEST block entered at target_state:
-   its contents are code in check and test mode, and blanked otherwise
-   (as in a non-matching #target block) *)
-fn unittest_enter (target_state: int): int =
+   its contents are code when the module keeps its tests, and blanked
+   otherwise (as in a non-matching #target block) *)
+fn unittest_enter (target_state: int, owner: module_owner): int =
   if target_state > 0 then target_state + 1
-  else if is_test_mode() then 0
+  else if keeps_unittest(owner) then 0
   else 1
 
 (* ============================================================
@@ -317,13 +327,13 @@ fn emit_code_span {ls:agz}{ns:pos}
     in 0 end
 
 (* The target state after sp: entering a #target block for another
-   target, or a $UNITTEST block outside check and test mode, blanks
-   what is in it *)
-fn next_state {n:int} (sp: !span(n), ts: int, build_target: target): int =
+   target, or a $UNITTEST block the module does not keep, blanks what
+   is in it *)
+fn next_state {n:int} (sp: !span(n), ts: int, build_target: target, owner: module_owner): int =
   case+ sp of
   | STargetBegin(_, _, t) =>
     if ts > 0 then ts + 1 else if same_target(t, build_target) then 0 else 1
-  | SUnittestBegin(_, _, _, _) => unittest_enter(ts)
+  | SUnittestBegin(_, _, _, _) => unittest_enter(ts, owner)
   | STargetEnd(_, _) => (if ts > 0 then ts - 1 else 0)
   | SUnittestEnd(_, _) => (if ts > 0 then ts - 1 else 0)
   | _ => ts
@@ -378,35 +388,35 @@ fn prelude_line {ls:agz}{ns:pos}
 fun emit_spans {ls:agz}{ns:pos}{k:nat} .<k>.
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
    sats: !$B.rope, dats: !$B.rope,
-   build_target: target, is_unsafe: bool, errors: int, ts: int): int =
+   build_target: target, owner: module_owner, is_unsafe: bool, errors: int, ts: int): int =
   case+ xs of
   | spans_nil() => errors
   | spans_cons(sp, tl) => let
       val e1 = emit_one(src, src_max, sp, sats, dats, is_unsafe, ts)
-    in emit_spans(src, src_max, tl, sats, dats, build_target, is_unsafe, errors + e1,
-                  next_state(sp, ts, build_target)) end
+    in emit_spans(src, src_max, tl, sats, dats, build_target, owner, is_unsafe, errors + e1,
+                  next_state(sp, ts, build_target, owner)) end
 
 (* Build dats prelude: a staload of each #use dependency, not in a
    blanked block; the number of them *)
 fun build_prelude {ls:agz}{ns:pos}{k:nat} .<k>.
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   prelude: !$B.rope, build_target: target, ts: int): int =
+   prelude: !$B.rope, build_target: target, owner: module_owner, ts: int): int =
   case+ xs of
   | spans_nil() => 0
   | spans_cons(sp, tl) => let
       val c = prelude_line(src, src_max, sp, prelude, ts, false)
-    in c + build_prelude(src, src_max, tl, prelude, build_target, next_state(sp, ts, build_target)) end
+    in c + build_prelude(src, src_max, tl, prelude, build_target, owner, next_state(sp, ts, build_target, owner)) end
 
 (* Build sats prelude: staload ALIAS = "pkg/src/lib.sats" for each #use
    not in a blanked block *)
 fun build_prelude_sats {ls:agz}{ns:pos}{k:nat} .<k>.
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   prelude: !$B.rope, build_target: target, ts: int): void =
+   prelude: !$B.rope, build_target: target, owner: module_owner, ts: int): void =
   case+ xs of
   | spans_nil() => ()
   | spans_cons(sp, tl) => let
       val _ = prelude_line(src, src_max, sp, prelude, ts, true)
-    in build_prelude_sats(src, src_max, tl, prelude, build_target, next_state(sp, ts, build_target)) end
+    in build_prelude_sats(src, src_max, tl, prelude, build_target, owner, next_state(sp, ts, build_target, owner)) end
 
 (* ============================================================
    Test functions: each "fn <name> ()" of a $UNITTEST.run block
@@ -550,13 +560,13 @@ fn put_dispatch_decl {l:agz}{nt:pos}{tlen:nat | tlen <= nt}
     val () = put_dispatch(t, tlen, 0, tlen, 0, dats)
   in rbput(dats, "false\n") end
 
-(* In check and test mode, a module with tests declares
+(* A module that keeps its tests (keeps_unittest) declares
    __bats_test (i: int): bool, which runs its i-th test (in source
    order), for bats test's runner to call *)
 fn put_test_dispatch {ls:agz}{ns:pos}{k:nat}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   sats: !$B.rope, dats: !$B.rope): void =
-  if ~is_test_mode() then () else let
+   owner: module_owner, sats: !$B.rope, dats: !$B.rope): void =
+  if ~keeps_unittest(owner) then () else let
   var tb : $B.builder_v = $B.create()
   val k = collect_tests(src, src_max, xs, tb)
   val @(ta, tlen) = $B.into_arr(tb)
@@ -570,17 +580,94 @@ in $A.free<byte>($A.thaw<byte>(fz_t)) end
    dats prelude, both self-staloads included, the number of errors) *)
 #pub fn do_emit {ls:agz}{ns:pos}{k:nat}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   build_target: target, is_unsafe: bool, sats: !$B.rope, dats: !$B.rope
+   build_target: target, owner: module_owner, is_unsafe: bool, sats: !$B.rope, dats: !$B.rope
   ): @(int, int)
 
-implement do_emit (src, src_max, xs, build_target, is_unsafe, sats, dats) = let
+implement do_emit (src, src_max, xs, build_target, owner, is_unsafe, sats, dats) = let
   (* The staload of each dependency, to the dats (after its self-staload
      line) and, with its alias, to the sats *)
-  val dep_count = build_prelude(src, src_max, xs, dats, build_target, 0)
-  val () = build_prelude_sats(src, src_max, xs, sats, build_target, 0)
+  val dep_count = build_prelude(src, src_max, xs, dats, build_target, owner, 0)
+  val () = build_prelude_sats(src, src_max, xs, sats, build_target, owner, 0)
   val () = !g_main0_renamed := false
-  val emit_errors = emit_spans(src, src_max, xs, sats, dats, build_target, is_unsafe, 0, 0)
+  val emit_errors = emit_spans(src, src_max, xs, sats, dats, build_target, owner, is_unsafe, 0, 0)
   (* The entry point was renamed in the dats (emit_code_v); declare it *)
   val () = put_main0_decl(sats)
-  val () = put_test_dispatch(src, src_max, xs, sats, dats)
+  val () = put_test_dispatch(src, src_max, xs, owner, sats, dats)
 in @(dep_count + 2, emit_errors) end
+
+$UNITTEST.run(native) begin
+
+(* dependency tests: whether a[i, i + len) is the bytes of needle *)
+fun needle_at {l:agz}{cap:pos}{sn:pos}{i:nat | i + sn <= cap}{j:nat | j <= sn} .<sn - j>.
+  (a: !$A.arr(byte, l, cap), i: int i, needle: string sn, len: int sn, j: int j): bool =
+  if j >= len then true
+  else if byte2int0($A.get<byte>(a, i + j)) <> char2int0(string_get_at(needle, j)) then false
+  else needle_at(a, i, needle, len, j + 1)
+
+(* dependency tests: whether a[i, n) holds needle *)
+fun holds_needle {l:agz}{cap:pos}{n:nat | n <= cap}{sn:pos}{i:nat | i <= n} .<n - i>.
+  (a: !$A.arr(byte, l, cap), n: int n, needle: string sn, len: int sn, i: int i): bool =
+  if i + len > n then false
+  else if needle_at(a, i, needle, len, 0) then true
+  else holds_needle(a, n, needle, len, i + 1)
+
+(* dependency tests: whether a chunk of the text holds needle; the chunks are freed *)
+fun chunks_hold {k:nat}{sn:pos} .<k>. (chunks: text_list(k), needle: string sn, len: int sn): bool =
+  case+ chunks of
+  | ~text_nil() => false
+  | ~text_cons(a, n, rest) => let
+      val here = holds_needle(a, n, needle, len, 0)
+      val () = $A.free<byte>(a)
+      val later = chunks_hold(rest, needle, len)
+    in here || later end
+
+(* dependency tests: the text emitted in check mode, as owner's, from a module whose test block uses file *)
+datatype emitted_text = EmittedDats | EmittedSats
+
+(* dependency tests: whether the .dats or .sats emitted in check mode, as owner's, from a module whose
+   $UNITTEST.run block has a #use of file and a test, holds needle *)
+fn emitted_holds {sn:pos} (owner: module_owner, text: emitted_text, needle: string sn): bool = let
+  val source = $A.alloc<byte>(124)
+  val () = $A.write_text(source, 0, $A.text_lit("#pub fn one (): int\n\nimplement one () = 1\n\n$UNITTEST.run(native) begin\n#use file as F\nfn test_kept (): bool = one() = 1\nend\n"), 124)
+  val @(frozen, borrowed) = $A.freeze<byte>(source)
+  val xs = lex_spans(borrowed, 124, 124)
+  val sats = $B.rope_create()
+  val dats = $B.rope_create()
+  val mode = is_test_mode()
+  val () = set_test_mode(true)
+  val _ = do_emit(borrowed, 124, xs, Native(), owner, false, sats, dats)
+  val () = set_test_mode(mode)
+  val () = spans_free(xs)
+  val () = $A.drop<byte>(frozen, borrowed)
+  val () = $A.free<byte>($A.thaw<byte>(frozen))
+  val len = g1u2i(string1_length(needle))
+in
+  case+ text of
+  | EmittedDats() => let
+      val () = text_list_free(rope_text(sats))
+    in chunks_hold(rope_text(dats), needle, len) end
+  | EmittedSats() => let
+      val () = text_list_free(rope_text(dats))
+    in chunks_hold(rope_text(sats), needle, len) end
+end
+
+(* the block and the test dispatch name the test *)
+fn test_dependency_module_emits_no_test (): bool = ~emitted_holds(DependencyModule(), EmittedDats(), "test_kept")
+
+fn test_project_module_emits_its_test (): bool = emitted_holds(ProjectModule(), EmittedDats(), "test_kept")
+
+(* the .dats prelude (build_prelude) staloads the used package's .dats *)
+fn test_dependency_module_dats_prelude_staloads_no_test_package (): bool =
+  ~emitted_holds(DependencyModule(), EmittedDats(), "\"file/src/lib.dats\"")
+
+fn test_project_module_dats_prelude_staloads_its_test_package (): bool =
+  emitted_holds(ProjectModule(), EmittedDats(), "\"file/src/lib.dats\"")
+
+(* the .sats prelude (build_prelude_sats) staloads the used package's .sats *)
+fn test_dependency_module_sats_prelude_staloads_no_test_package (): bool =
+  ~emitted_holds(DependencyModule(), EmittedSats(), "file/src/lib.sats")
+
+fn test_project_module_sats_prelude_staloads_its_test_package (): bool =
+  emitted_holds(ProjectModule(), EmittedSats(), "file/src/lib.sats")
+
+end

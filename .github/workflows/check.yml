@@ -11,6 +11,17 @@ on:
   # request opened with GITHUB_TOKEN starts no workflow by itself
   workflow_dispatch:
 
+# A push to a pull request cancels the run of the head it replaces, queued or running
+# (bats-lang/bats#722, keyword: superseded head), in the form of check-quire.yml less its
+# merge_group parts (this workflow has no merge_group trigger): the group has the event
+# name, a `draft-` marker and the pull request number, so only a pull_request run is ever
+# cancelled, by a newer pull_request run of the same pull request in the same draft state
+# (a draft run, which runs no job, never cancels a ready run of the head, nor the reverse);
+# a run on main (push) and a dispatch are keyed on their own sha and are never cancelled
+concurrency:
+  group: check-${{ github.event_name }}-${{ github.event.pull_request.draft && 'draft-' || '' }}${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # A draft pull request runs no job (draft-ci, bats#552, repository-prototype#525): every
 # job carries "github.event_name != 'pull_request' || !github.event.pull_request.draft",
 # so push, workflow_dispatch and any other event run unchanged, and the required `check`
@@ -87,6 +98,10 @@ jobs:
     needs: affected
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.affected.result != 'success' || needs.affected.outputs.inert != 'true') }}
     runs-on: ubuntu-24.04
+    # patsopt's C is kept between runs (bats#725, keyword: patsopt cache): bats's shared cache,
+    # which keys an entry by what patsopt read and judges a hit itself (.claude/rules/shared-cache.md)
+    env:
+      BATS_CACHE_DIR: /home/runner/bats-cache
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -130,6 +145,16 @@ jobs:
             unzip -o ~/repository/"$name"/"${name}_${version}.bats" -d "$dir"
           done
 
+      # A locator, not a judge: the newest earlier cache of this repository, whose entries bats
+      # keys and judges itself, so a stale restore is a miss and never a wrong answer. The
+      # action saves it after the last step, only when every step passed
+      - name: Patsopt's C of the earlier runs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.BATS_CACHE_DIR }}
+          key: bats-patsopt-c@${{ github.sha }}
+          restore-keys: bats-patsopt-c@
+
       - name: bats check
         run: |
           export PATH=~/bats-bin:$PATH
@@ -172,6 +197,15 @@ jobs:
         working-directory: tests/proved-sha256
         run: dist/debug/proved_sha256 ${{ github.workspace }}/dist/debug/bats
 
+      # The dependency-tests test is written in bats (bats#726): built, then run on the compiler under test
+      - name: Build the dependency-tests test
+        working-directory: tests/dependency-tests
+        run: ~/bats-bin/bats build --repository ~/repository
+
+      - name: Fixture test dependency-tests
+        working-directory: tests/dependency-tests
+        run: dist/debug/dependency_tests ${{ github.workspace }}/dist/debug/bats ~/repository
+
       - name: Verify bootstrap/c matches sources
         id: verify-bootstrap
         run: |
@@ -213,6 +247,7 @@ jobs:
             tests/toml-fields/work
             tests/build-jobs/work
             tests/proved-sha256/work
+            tests/dependency-tests/work
           include-hidden-files: true
           if-no-files-found: ignore
 
@@ -315,7 +350,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Every job passed
-        uses: bats-lang/repository-prototype/.github/actions/check-aggregate@3438ddc2090438515c50fa12a55cdeb032e69350 # repository-prototype main 3438ddc
+        uses: bats-lang/repository-prototype/.github/actions/check-aggregate@67627cf51189f3032dff49d1431892733e523f23 # repository-prototype main 67627cf
         with:
           jobs: affected plan build fixtures
           results: ${{ toJSON(needs) }}
