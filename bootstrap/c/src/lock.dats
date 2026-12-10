@@ -31,6 +31,7 @@ staload "docs.sats"
 staload "recursion.sats"
 staload "overrides.sats"
 staload "validated.sats"
+staload "cases.sats"
 
 (* ============================================================
    Package names
@@ -3984,6 +3985,91 @@ fn check_deprecated {lf:agz}{nf:pos}{fm:nat | fm <= nf; fm <= VMAX}
   val () = $A.free<byte>($A.thaw<byte>(fz_n))
 in c end
 
+(* Whether the project's bats.toml sets closed-cases = true: no wildcard matches a closed datatype
+   of the package (keyword: closed-cases) *)
+fn read_closed_cases_flag (): bool = let
+  val @(toml_path, toml_path_len) = str_into_arr("bats.toml")
+  var key_c = @[char][12]('c', 'l', 'o', 's', 'e', 'd', '-', 'c', 'a', 's', 'e', 's')
+  val @(fz_k, bv_k) = $A.freeze<byte>($S.from_char_array(key_c, 12))
+  val yes = toml_package_true(toml_path, toml_path_len, bv_k, 12)
+  val () = $A.drop<byte>(fz_k, bv_k)
+  val () = $A.free<byte>($A.thaw<byte>(fz_k))
+in yes end
+
+(* The datatypes the files files[off, len) declare, onto acc (closed-cases) *)
+fun closed_types {lf:agz}{nf:pos}{fm:nat | fm <= nf; fm <= VMAX}{off:nat | off <= fm}{k:nat} .<fm - off>.
+  (files: !$A.borrow(byte, lf, nf), fm: int fm, off: int off, len: int, acc: ctors(k)): [k2:nat] ctors(k2) =
+  if off >= len then acc
+  else let
+    val e = nul_in(files, off, fm)
+    var pb : $B.builder_v = $B.create()
+    val () = copy_to_builder_v(files, off, e + 1, fm, pb)
+    val @(pa, pal) = $B.into_arr(pb)
+    val @(fz_p, bv_p) = $A.freeze<byte>(pa)
+    val acc2 = closed_types_of_file(bv_p, pal, acc)
+    val () = $A.drop<byte>(fz_p, bv_p)
+    val () = $A.free<byte>($A.thaw<byte>(fz_p))
+  in if e >= fm then acc2 else closed_types(files, fm, e + 1, len, acc2) end
+
+(* cnt, with an error for each finding, at its offset of the file src[0, n), labeled p[b0, pl) *)
+fun closed_errors {pn:pos}{pm:nat | pm <= pn; pm <= 524288}{lp,ls:agz}{ns:pos}{k:nat} .<k>.
+  (p: !$A.borrow(byte, lp, pn), pm: int pm, b0: pos_t, pl: pos_t, src: !$A.borrow(byte, ls, ns), sm: int ns, n: pos_t,
+   fs: findings(k), cnt: int, errs: !$B.builder_v >> $B.builder_v): int =
+  case+ fs of
+  | ~findings_nil() => cnt
+  | ~findings_cons(at, d, tl) => let
+      var m : $B.builder_v = $B.create()
+      val () = bput_v(m, "a wildcard matches the closed datatype '")
+      val () = put_name_bytes(d, m)
+      val () = bput_v(m, "'; name each of its constructors (closed-cases = true in bats.toml)")
+      val () = name_bytes_free(d)
+      var fy : $B.builder_v = $B.create()
+      val () = put_fancy(false, p, pm, b0, pl, src, sm, n, at, m, fy)
+      val c = add_error(cnt, fy, errs)
+    in closed_errors(p, pm, b0, pl, src, sm, n, tl, c, errs) end
+
+(* cnt, with the errors of the wildcards of the file at the NUL-terminated path p[0, pl) (closed-cases) *)
+fn closed_file {pn:pos}{pm:nat | pm <= pn; pm <= 524288}{lp:agz}{k:nat}
+  (p: !$A.borrow(byte, lp, pn), pm: int pm, pl: pos_t, table: !ctors(k), cnt: int, errs: !$B.builder_v >> $B.builder_v): int =
+  case+ wildcards_of_file(p, pm, table) of
+  | ~findings_nil() => cnt
+  | ~findings_cons(at, d, tl) => (case+ read_whole_m(p, pm) of
+      | ~whole_err(_) => let val () = findings_free(findings_cons(at, d, tl)) in cnt end
+      | ~whole_ok(ar, piece, sm, n) => let
+          val @(fz_s, bv_s) = $A.freeze<byte>(piece)
+          val b0 = base_start(p, pm, pl)
+          val c = closed_errors(p, pm, b0, pl, bv_s, sm, n, findings_cons(at, d, tl), cnt, errs)
+          val () = $A.drop<byte>(fz_s, bv_s)
+          val () = whole_free(ar, $A.thaw<byte>(fz_s))
+        in c end)
+
+fun closed_files {lf:agz}{nf:pos}{fm:nat | fm <= nf; fm <= VMAX}{off:nat | off <= fm}{k:nat} .<fm - off>.
+  (files: !$A.borrow(byte, lf, nf), fm: int fm, off: int off, len: int, table: !ctors(k),
+   cnt: int, errs: !$B.builder_v >> $B.builder_v): int =
+  if off >= len then cnt
+  else let
+    val e = nul_in(files, off, fm)
+    var pb : $B.builder_v = $B.create()
+    val () = copy_to_builder_v(files, off, e + 1, fm, pb)
+    val pl = e - off
+    val @(pa, pal) = $B.into_arr(pb)
+    val @(fz_p, bv_p) = $A.freeze<byte>(pa)
+    val c = closed_file(bv_p, pal, pl, table, cnt, errs)
+    val () = $A.drop<byte>(fz_p, bv_p)
+    val () = $A.free<byte>($A.thaw<byte>(fz_p))
+  in if e >= fm then c else closed_files(files, fm, e + 1, len, table, c, errs) end
+
+(* cnt, with an error for each wildcard in the package's files sfiles[0, fm) that matches a datatype the
+   package declares, when its bats.toml asks (keyword: closed-cases) *)
+fn check_closed_cases {lf:agz}{nf:pos}{fm:nat | fm <= nf; fm <= VMAX}
+  (sfiles: !$A.borrow(byte, lf, nf), fm: int fm, cnt: int, errs: !$B.builder_v >> $B.builder_v): int =
+  if ~read_closed_cases_flag() then cnt
+  else let
+    val table = closed_types(sfiles, fm, 0, fm, ctors_nil())
+    val c = closed_files(sfiles, fm, 0, fm, table, cnt, errs)
+    val () = ctors_free(table)
+  in c end
+
 (* Prints cnt errors as Rust does; whether there were none *)
 fn report_errors (cnt: int, errs: $B.builder_v): bool =
   if cnt <= 0 then let val () = $B.builder_free(errs) in true end
@@ -4034,6 +4120,7 @@ fn validate_collect (errs: !$B.builder_v >> $B.builder_v, warns: !$B.builder_v >
   val c7 = check_foreign(reuse, bv_s, slen, bv_d, dlen, c6, errs, warns)
   (* deprecated: not recorded as passed or failed, since the flag is not in the records' key *)
   val c8 = (if is_deny_deprecated() then check_deprecated(bv_s, slen, c7, errs) else c7): int
+  val c9 = check_closed_cases(bv_s, slen, c8, errs)
   val () = $A.drop<byte>(fz_d, bv_d)
   val () = $A.free<byte>($A.thaw<byte>(fz_d))
   val () = $A.drop<byte>(fz_s, bv_s)
@@ -4041,7 +4128,7 @@ fn validate_collect (errs: !$B.builder_v >> $B.builder_v, warns: !$B.builder_v >
   val () = $A.drop<byte>(fz_x, bv_x)
   val () = $A.free<byte>($A.thaw<byte>(fz_x))
   val () = record_passed(c7 = 0, pend)
-in c8 end
+in c9 end
 
 (* Before check, build or test: the errors Rust's preprocess_all finds in
    the package's modules, its dependencies, src/lib.bats and its binaries,
