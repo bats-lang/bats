@@ -4,7 +4,6 @@ paths:
   - src/built.bats
   - tests/check-push/**
   - scripts/bootstrap-c.sh
-  - src/bootstrap.bats
 ---
 
 # bats check-push: the first-minute checks of a push (bats#575, from quire#973)

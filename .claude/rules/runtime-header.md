@@ -2,7 +2,6 @@
 paths:
   - src/build.bats
   - bootstrap/c/Makefile
-  - src/bootstrap.bats
 ---
 
 # The C runtime header and bootstrap/c

@@ -3,7 +3,6 @@ paths:
   - tests/keep-on-fail.sh
   - tests/keep-on-fail/**
   - scripts/bootstrap-c.sh
-  - src/bootstrap.bats
   - .github/workflows/check.yml
 ---
 
@@ -11,9 +10,8 @@ paths:
 
 A failure that leaves nothing to read cannot be root-caused, so a failing test keeps its
 directory, logs and memo. Every script under `tests/` sources `tests/keep-on-fail.sh` in place
-of its own `mktemp` and trap; `bats _bootstrap` (`src/bootstrap.bats`) does the same in bats: its
-`bats-tmp.XXXXXX` under the same base is removed after a success and kept after a failure, with
-the line `kept: <dir> (bats _bootstrap)`.
+of its own `mktemp` and trap; `bats _bootstrap` keeps its `bats-tmp.XXXXXX` the same way
+(`kept: <dir> (bats _bootstrap)`).
 
 * The directory's name is neutral and carries no word of the test's name: a test that
   matches words in bats's output (`grep -qi slot`) would meet its own name in a path bats
