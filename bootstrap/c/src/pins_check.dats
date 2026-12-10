@@ -489,7 +489,7 @@ in mk_arg(b) end
    to put the head's file in it (git makes its directories and touches no index), the file package for the list of changed paths (one line),
    `env -C <repository>` to run the audit in the checkout (the audit reads the templates and the allowlist of its working directory; the
    process package has a spawn with a directory, helpers.bats has no capture that takes it), and `rm -rf` (keyword: pins-check template) *)
-fn template_equal {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc, 4096), path: string sn): int =
+fn template_equal_bytes {lc,lp:agz}{pk:nat | pk <= $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc, 4096), pbv: !$A.borrow(byte, lp, $B.BUILDER_CAP), pk: int pk): int =
   if ~repository_known(!g_repo_at) then 1
   else let
     val probe = $A.alloc<byte>(4096)
@@ -507,7 +507,7 @@ fn template_equal {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, l
         else let
           val put = $A.alloc<byte>(4096)
           val @(restored, _) = tool_output("git", $L.list_vt_cons(text_arg("--work-tree=", dir_bv, named, 4096, ""),
-            word("restore", $L.list_vt_cons(head_text_arg(cmd, "--source="), word("--", word(path, $L.list_vt_nil()))))), put)
+            word("restore", $L.list_vt_cons(head_text_arg(cmd, "--source="), word("--", $L.list_vt_cons(text_arg("", pbv, pk, 524288, ""), $L.list_vt_nil()))))), put)
           val () = $A.free<byte>(put)
           val listed = (if restored <> 0 then false else let
               var where_b : $B.builder_v = $B.create()
@@ -516,7 +516,7 @@ fn template_equal {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, l
               val @(where_arr, where_len) = $B.into_arr(where_b)
               val @(where_fz, where_bv) = $A.freeze<byte>(where_arr)
               var line : $B.builder_v = $B.create()
-              val () = bput_v(line, path)
+              val () = copy_to_builder_v(pbv, 0, pk, 524288, line)
               val () = put_char_v(line, 10)
               val ok = (case+ write_settled(where_bv, where_len, write_file_from_builder_m(where_bv, where_len, line)) of
                 | ~Settled() => true
@@ -547,10 +547,74 @@ fn template_equal {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, l
     in verdict end
   end
 
-(* Said when a file the line rule refused might be a template, and the audit that would say so is not built *)
-fn audit_not_built (path: string): void = let
-  val () = print! ("note: ", path, ": the audit is not built in the package repository (tools/pin-audit/dist/debug/pin_audit), so a file equal to a template is not recognised")
+(* template_equal_bytes of the path a builder holds (the builder is used up) *)
+fn template_equal_builder {lc:agz}(cmd: !$A.borrow(byte, lc, 4096), path: $B.builder_v): int = let
+  val @(arr, len) = $B.to_arr(path)
+  val @(fz, bv) = $A.freeze<byte>(arr)
+  val verdict = template_equal_bytes(cmd, bv, len)
+  val () = $A.drop<byte>(fz, bv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in verdict end
+
+(* Whether the file `path` of the head is a template with its holes filled: 0 yes, 3 the audit is not built, 1 otherwise *)
+fn template_equal {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc, 4096), path: string sn): int = let
+  var b : $B.builder_v = $B.create()
+  val () = bput_v(b, path)
+in template_equal_builder(cmd, b) end
+
+(* The same for the file bv[a, e) of a diff's header *)
+fn template_equal_span {lc,lb:agz}{n:pos}{m:nat | m <= n}{a:nat}
+  (cmd: !$A.borrow(byte, lc, 4096), bv: !$A.borrow(byte, lb, n), a: int a, e: int, m: int m): int = let
+  var b : $B.builder_v = $B.create()
+  val () = copy_to_builder_v(bv, a, e, m, b)
+in template_equal_builder(cmd, b) end
+
+(* Whether the templates of the checkout --repository names (tools/pin-audit/templates, the working tree the audit reads) are those of the commit
+   the head's .github/repository-version names; true when that cannot be told (no such file at the head, or the commit is not in the checkout:
+   the pin check says so on its own). The relock writes a workflow file from the template of the commit it pins, so an audit of another
+   commit judges another text (bats#743) *)
+fn checkout_has_pin_templates {lc:agz}(cmd: !$A.borrow(byte, lc, 4096)): bool = let
+  val pin = $A.alloc<byte>(4096)
+  val @(shown, kept) = tool_output("git", word("show", $L.list_vt_cons(head_file_arg(cmd, ".github/repository-version"), $L.list_vt_nil())), pin)
+  val @(pin_fz, pin_bv) = $A.freeze<byte>(pin)
+  val verdict = (if shown <> 0 then true
+    else if kept < 40 then true
+    else if kept > 4096 then true
+    else if ~hex_run(pin_bv, 0, 4096, 0, 40) then true
+    else let
+      val diff = $A.alloc<byte>(4096)
+      val @(same, _) = tool_output("git", $L.list_vt_cons(literal_arg("-C"), $L.list_vt_cons(repository_text_arg(cmd, ""),
+        word("diff", word("--quiet", $L.list_vt_cons(commit_arg(pin_bv, 0, 4096, ""), word("--", word("tools/pin-audit/templates", $L.list_vt_nil()))))))), diff)
+      val () = $A.free<byte>(diff)
+    in (if same = 1 then false else true) end): bool
+  val () = $A.drop<byte>(pin_fz, pin_bv)
+  val () = $A.free<byte>($A.thaw<byte>(pin_fz))
+in verdict end
+
+(* Why a refused file may be a template the audit could not judge: 3 the audit is not built in the package repository, 4 its templates are those of
+   another commit than the head's repository-version, 0 neither *)
+fn audit_trouble {lc:agz}(cmd: !$A.borrow(byte, lc, 4096), equal: int): int =
+  if equal = 3 then 3
+  else if equal <> 1 then 0
+  else if checkout_has_pin_templates(cmd) then 0
+  else 4
+
+(* The reason of audit_trouble 3 or 4, after the head of a note *)
+fn audit_reason (trouble: int): void = let
+  val () = (if trouble = 3
+    then print! ("the audit is not built in the package repository (tools/pin-audit/dist/debug/pin_audit), so a file equal to a template is not recognised")
+    else print! ("the templates of the package repository checkout (tools/pin-audit/templates) are not those of the commit of .github/repository-version, so a file the relock wrote from that commit's template is not recognised: check out that commit there and build tools/pin-audit"))
 in print_newline() end
+
+(* Said when a file the line rule refused might be a template, and the audit that would say so is not built or is of another commit *)
+fn audit_note {lc:agz}(cmd: !$A.borrow(byte, lc, 4096), path: string, equal: int): void = let
+  val trouble = audit_trouble(cmd, equal)
+in
+  if trouble = 0 then ()
+  else let
+    val () = print! ("note: ", path, ": ")
+  in audit_reason(trouble) end
+end
 
 (* ------------------------------------------------------------------ *)
 (* A workflow: every changed line is a pin, and a pin of the compiler or the package repository exists (keyword: pins-check) *)
@@ -712,7 +776,7 @@ fn workflow_file {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}(cmd: !$A.borrow(byte, lc
     else let
       val hunks = body_start(bv, 0, kept)
     in workflow_lines(cmd, path, strict, equal = 0, bv, hunks, hunks, kept, 0, ~1) end): int
-  val () = (if !g_failures > before && equal = 3 then audit_not_built(path) else ())
+  val () = (if !g_failures > before then audit_note(cmd, path, equal) else ())
   val () = (if !g_failures = before && get_exit_code() = 0 then println! ("ok   ", path) else ())
   val () = $A.drop<byte>(fz, bv)
   val () = $A.free<byte>($A.thaw<byte>(fz))
@@ -814,7 +878,7 @@ fn reusable_file {lc:agz}{sn:nat | sn < $B.BUILDER_CAP}{sw:nat}
       val () = not_ok(path, "the diff is longer than a pin move is")
     in 0 end
     else reusable_lines(cmd, path, wf, equal = 0, bv, body_start(bv, 0, kept), kept, ~1, 0, ~1, 0, 0)): int
-  val () = (if !g_failures > before && equal = 3 then audit_not_built(path) else ())
+  val () = (if !g_failures > before then audit_note(cmd, path, equal) else ())
   val () = (if !g_failures = before && get_exit_code() = 0 then println! ("ok   ", path) else ())
   val () = $A.drop<byte>(fz, bv)
   val () = $A.free<byte>($A.thaw<byte>(fz))
@@ -1108,8 +1172,9 @@ in
       val skipped = (kind = 0 && own_rule_workflow(bv, na, nt)): bool
       val before = !g_failures
       val hunks = body_start(bv, after, seg_end)
+      val equal = (if skipped || kind <> 0 then 1 else template_equal_span(cmd, bv, na, nt, m)): int
       val resolved = (if skipped then 0
-        else if kind = 0 then workflow_lines(cmd, ".github/workflows/*.yml", true, false, bv, hunks, hunks, seg_end, 0, ~1)
+        else if kind = 0 then workflow_lines(cmd, ".github/workflows/*.yml", true, equal = 0, bv, hunks, hunks, seg_end, 0, ~1)
         else let
           val pins_txt = span_is(bv, na, nt, "tools/android-sdk-pins/pins.txt")
           val balanced = (count_prefix(bv, hunks, seg_end, 43, 0) = count_prefix(bv, hunks, seg_end, 45, 0)): bool
@@ -1123,7 +1188,15 @@ in
         else if !g_failures > before then let
           val () = print! ("note: the lines above are of ")
           val () = print_borrow(bv, na, nt, m)
-        in print_newline() end
+          val () = print_newline()
+          val trouble = (if kind = 0 then audit_trouble(cmd, equal) else 0): int
+          val () = (if trouble = 0 then ()
+            else let
+              val () = print! ("note: ")
+              val () = print_borrow(bv, na, nt, m)
+              val () = print! (": ")
+            in audit_reason(trouble) end)
+        in () end
         else if get_exit_code() = 0 then let
           val () = print! ("ok   ")
           val () = print_borrow(bv, na, nt, m)
