@@ -4,7 +4,8 @@
 #   check-push's check 2 (the binary knows P: built with BATS_COMMIT=P, src/built.bats)
 #   quire's pre-push check 3 (bats.pin beside the binary on PATH reads "<P> <sha256 of the binary>")
 # and refuses a working tree that differs from P, a directory git names no commit in, and unknown arguments.
-# Detail: .claude/rules/check-push.md, "Building a named compiler".
+# build-named runs argv[0]: bats has no portable way to name its own binary (no /proc/self/exe), as merge-proof passes itself.
+# build-named avenue: no bats subcommand built a compiler at a commit (clone-repository, record-commit do other things).
 # usage: tests/build-named/check.sh <bats-binary> <repository-dir>
 set -u
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
