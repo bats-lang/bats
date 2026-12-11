@@ -20,7 +20,8 @@
    and only a run that passed is kept, so a hit never lets through what
    a cold build rejects. Entries are written to a temporary file and
    renamed into place, so checkouts and processes share the cache with
-   no lock; an entry not used for 7 days is removed, and the least recently
+   no lock (the first store of a process also leaves README.md beside patsopt-1,
+   shared-cache: README); an entry not used for 7 days is removed, and the least recently
    used go first when the cache is over BATS_CACHE_MAX_MB (shared-cache:
    size bound). *)
 
@@ -1032,6 +1033,17 @@ fn patsopt_after {lph,lo,li,ln,ls,le:agz}{no,ni,nn,ns,ne:pos}{om:nat | om <= no;
         else if !g_cache_pruned then ()
         else let
           val () = !g_cache_pruned := true
+          (* shared-cache: README; written beside its place and renamed, only when its text differs, never counted or pruned *)
+          var r1 : $B.builder_v = $B.create()
+          val () = copy_to_builder_v(bv_sa, 0, sl, sl, r1)
+          var r2 : $B.builder_v = $B.create()
+          val () = bput_v(r2, bats_inputs_sha256())
+          var r3 : $B.builder_v = $B.create()
+          val _ = toolchain_digest(ph, phlen, r3)
+          val wrote = sh_script("d=$(dirname \"$1\"); r=\"$d/README.md\"; max=${BATS_CACHE_MAX_MB:-}\nif [ -z \"$max\" ]; then max=2048; why='the default, since BATS_CACHE_MAX_MB is not set'\nelse case $max in *[!0-9]*) why=\"the default, since BATS_CACHE_MAX_MB='$max' is not a whole number of megabytes\"; max=2048 ;; *) why='BATS_CACHE_MAX_MB, as set' ;; esac; fi\nt=$(mktemp \"$1/.tmp.XXXXXX\") || exit 1\n{ cat <<'EOF'\n# The bats cache\n\nThis directory is the shared cache of bats (https://github.com/bats-lang/bats), the build tool for ATS2 projects. bats writes this file and the entries below it; nothing else does.\n\nWhat it holds: patsopt's C, one file for each module, in the directory patsopt-1. An entry is kept under a key of what patsopt read (the toolchain, patsopt's arguments, and the module's source with every file it includes or staloads, each by its sha256), so a build in any checkout of a project whose files have the same bytes gets the C back and does not run patsopt.\n\nIs it safe to delete? Yes. Delete this directory, or any file in it: a removed entry is only a miss, the next build runs patsopt and keeps the C again. Nothing else in it needs keeping.\n\nHow entries leave it: an entry not used for 7 days is removed (at most once a day, after a store), and when the entries are over the size limit below, the least recently used go first (a hit counts as a use) until the entries are at nine tenths of the limit. This file is not an entry: it is not counted toward the limit and neither rule removes it.\n\nWhere it is: BATS_CACHE_DIR when that is set, else $XDG_CACHE_HOME/bats/patsopt, else ~/.cache/bats/patsopt. BATS_CACHE_DIR set to nothing means no cache.\n\nTo change the limit, set BATS_CACHE_MAX_MB to a whole number of megabytes in the environment of bats.\n\nEOF\nprintf 'The limit in effect when this file was written: %s MB, from %s.\\n\\n' \"$max\" \"$why\"\nprintf 'Written by bats with the digest of its own inputs %s and the ATS2 toolchain with the digest %s.\\n\\n' \"$2\" \"$3\"\nprintf 'The full note is .claude/rules/shared-cache.md in the bats repository.\\n'; } > \"$t\" || { rm -f \"$t\"; exit 1; }\nchmod 644 \"$t\"\nif cmp -s \"$t\" \"$r\"; then rm -f \"$t\"; else mv -f \"$t\" \"$r\" || { rm -f \"$t\"; exit 1; }; fi\n",
+            $L.list_vt_cons(mk_arg(r1), $L.list_vt_cons(mk_arg(r2), $L.list_vt_cons(mk_arg(r3), $L.list_vt_nil()))))
+          val () = (if wrote = 0 then ()
+            else prerr! ("warning: the README.md of BATS_CACHE_DIR could not be written\n"))
           var s3 : $B.builder_v = $B.create()
           val () = copy_to_builder_v(bv_sa, 0, sl, sl, s3)
           val pruned = sh_script("cd \"$1\" || exit 1; bad=0; max=${BATS_CACHE_MAX_MB:-2048}; case $max in ''|*[!0-9]*) echo \"warning: BATS_CACHE_MAX_MB='$max' is not a whole number of megabytes; 2048 is used\" >&2; max=2048; bad=4 ;; esac; limit=$((max * 1048576)); target=$((limit / 10 * 9)); l=$(mktemp \".tmp.XXXXXX\") || exit 1; trap 'rm -f \"$l\"' EXIT; if stat -c '%Y %s' . >/dev/null 2>&1; then find . -type f -name '*.c' -exec stat -c '%Y %s %n' {} + > \"$l\" 2>/dev/null; else find . -type f -name '*.c' -exec stat -f '%m %z %N' {} + > \"$l\" 2>/dev/null; fi; total=$(awk '{ s += $2 } END { print s + 0 }' \"$l\"); if [ \"$total\" -gt \"$limit\" ]; then LC_ALL=C sort -n \"$l\" | awk -v over=$((total - target)) 'freed < over { print $3; freed += $2 }' | xargs rm -f; fi; exit $bad",
