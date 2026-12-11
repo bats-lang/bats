@@ -2065,16 +2065,18 @@ in
       val @(kept, mebi, rest, ended) = capture_read(out_fd, outbuf, cap, chunk, 0, 0, 0)
       val () = $A.free<byte>(chunk)
       val () = $R.discard<int><$F.io_error>($F.file_close(out_fd))
-      val waited = $P.child_wait(child)
+      val waited = $P.child_wait_outcome(child)
     in
       case+ ended of
       | ~CaptureEndFailed(e) => let
-          val () = $R.discard<int><int>(waited)
+          val () = wait_outcome_drop(waited)
         in ShownReadFailed(e) end
       | ~CaptureEnded() =>
         (case+ waited of
-        | ~$R.err(_) => ShownWaitFailed()
-        | ~$R.ok(status) =>
+        | ~$P.child_signaled(_) => ShownWaitFailed()
+        | ~$P.child_wait_failed(_) => ShownWaitFailed()
+        | ~$P.child_wait_unexpected(_) => ShownWaitFailed()
+        | ~$P.child_exited(status) =>
           if mebi > 0 || rest > cap then ShownLonger(status)
           else if status = 0 then ShownFits(kept)
           else ShownFailed(status))
