@@ -203,18 +203,20 @@ fn dir_arg {l:agz} (out: !$A.borrow(byte, l, 4096), n: int): $B.builder_v = let
   val () = copy_to_builder_v(out, 0, n, 4096, b)
 in b end
 
-(* write_marker: the marker, written by bats through write_settle inside ats2-temp, before the rename (ats2 made whole, ats2-install.md) *)
-fn write_marker (): int = let
+(* write_marker: the marker, written by bats through write_settled inside ats2-temp, before the rename (ats2 made whole, ats2-install.md) *)
+fn write_marker (): bool = let
   var marker_text : $B.builder_v = marker_arg()
   val () = put_char_v(marker_text, 10)
   var marker_path : $B.builder_v = base_arg()
   val () = bput_v(marker_path, "/ats2-temp/.bats-ats2")
   val @(marker_array, marker_length) = $B.into_arr(marker_path)
   val @(marker_frozen, marker_view) = $A.freeze<byte>(marker_array)
-  val marker_status = write_settle(marker_view, marker_length, write_file_from_builder_m(marker_view, marker_length, marker_text))
+  val marker_kept = (case+ write_settled(marker_view, marker_length, write_file_from_builder_m(marker_view, marker_length, marker_text)) of
+    | ~Settled() => true
+    | ~Failed() => false): bool
   val () = $A.drop<byte>(marker_frozen, marker_view)
   val () = $A.free<byte>($A.thaw<byte>(marker_frozen))
-in marker_status end
+in marker_kept end
 
 (* The install itself, under the lock: false (said) when it fails; ForcedInstall replaces what is at ats2 after ats2-temp is whole *)
 fn install_now (mode: ats2_install_mode): bool = let
@@ -273,7 +275,7 @@ in
         val () = $A.free<byte>($A.thaw<byte>(fz_o))
         val marked = write_marker()
       in
-        if marked <> 0 then let
+        if ~marked then let
           val _ = sh_exec(CLEAR, base_arg(), empty_arg(), empty_arg())
         in false end
         else let

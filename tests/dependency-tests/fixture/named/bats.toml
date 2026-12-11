@@ -1,0 +1,7 @@
+[package]
+name = "utnamed"
+kind = "lib"
+
+[dependencies]
+"array" = ""
+"file" = ""

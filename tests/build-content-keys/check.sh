@@ -1,9 +1,8 @@
 #!/bin/sh
 # Freshness is by content, never by time (bats-lang/bats#254): a module's
 # C is made again only when the key beside it (<C>.key: the sizes and
-# sha256 of the files patsopt read for it, and in a build of
-# build/.sats_changed) differs from the one its inputs give, and an object
-# when the key of its C does. This plays the cases a time gets wrong, with a native and a wasm bin, a dependency under
+# sha256 of the files patsopt read for it) differs from the one its inputs
+# give, and an object when the key of its C does. This plays the cases a time gets wrong, with a native and a wasm bin, a dependency under
 # a namespace (bats_modules/<namespace>/<name>, as bridge and dom) and a
 # plain one, each of two modules:
 #  * the very next no-change check and build, after a cold one, run no
@@ -12,12 +11,12 @@
 #    ago, changes nothing (touch -d);
 #  * a source whose bytes change with its size kept, and its time put
 #    back, is made again, and only its module (its .sats is the same);
-#  * a changed .sats makes every module made again;
+#  * a changed .sats makes the modules whose closure holds it made again, in a
+#    build as in a check (bats#716; tests/build-module-keys has the cases);
 #  * a template body changed in a dependency's .dats (its .sats the same)
 #    makes the C and object of a bin that instantiates it again in a build
 #    (bats-lang/bats#323), and a dependency file it does not staload does not;
-#  * a key that is missing or garbled makes its output made again, and a
-#    key whose append of build/.sats_changed failed is not written (#333);
+#  * a key that is missing or garbled makes its output made again;
 #  * a build of the other profile (release over debug, and the reverse)
 #    makes a native object again, since the profile is in its key
 #    (bats-lang/bats#320), and its debug info is the profile's;
@@ -27,7 +26,7 @@
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 . "$(dirname "$0")/../keep-on-fail.sh"
-unset BATS_CACHE_DIR
+export BATS_CACHE_DIR=
 mkdir -p "$TMP/app/src/bin" "$TMP/mine/src" "$TMP/plain/src"
 printf '[package]\nname = "app"\nkind = "bin"\n\n[dependencies]\n"ns.example/mine" = { path = "../mine" }\n"plain" = { path = "../plain" }\n' > "$TMP/app/bats.toml"
 printf '[package]\nname = "mine"\nkind = "lib"\n' > "$TMP/mine/bats.toml"
@@ -148,9 +147,9 @@ grep -aq 'plain/src/lib_dats.c' k2.log || { echo "FAIL: not plain's lib"; cat k2
 run k3.log check
 quiet k3.log "the check after an interrupted run"
 # The stamp ahead of the .sats (bats killed after touching it, before it
-# wrote the .sats; it touches the stamp first): a check does not read it
-# any more, its modules' keys name the files they were checked from
-# (bats#267); a build does, and makes every module again (below)
+# wrote the .sats; it touches the stamp first): neither a check nor a build
+# reads it, the modules' keys name the files they were made from (bats#267,
+# bats#716)
 printf 'x' >> build/.sats_changed
 run s1.log check
 quiet s1.log "a check with the .sats stamp ahead"
@@ -164,12 +163,11 @@ quiet b2.log "the second no-change build"
 find build -type f -exec touch -d '2040-01-01 00:00:00' {} +
 run b3.log build --only debug --only native
 quiet b3.log "a build with every file of build/ in the future"
-# the stamp ahead of the .sats: every C is made again by a build
+# the stamp ahead of the .sats: a module's key names the files its closure
+# holds (bats#716), not the stamp, so no C is made again by a build
 printf 'x' >> build/.sats_changed
 run b4.log build --only debug --only native
-cold b4.log "a build with the stamp ahead of the .sats" 3
-run b5.log build --only debug --only native
-quiet b5.log "the build after it"
+quiet b4.log "a build with the stamp ahead of the .sats"
 # A dependency's .dats is staloaded by its dependents, so a template body
 # changed in it (its .sats the same) is instantiated again in their C
 # (bats-lang/bats#323): the dependent's C and object were kept, with the
@@ -230,25 +228,6 @@ run t8.log build --only debug --only native
 [ "$(ran_on t8.log 'mine/src/util_dats.c')" = 1 ] || { echo "FAIL: a module with no key was not made again"; cat t8.log; exit 1; }
 run t9.log build --only debug --only native
 quiet t9.log "the build after it"
-# a build whose append of build/.sats_changed to a module's key fails
-# (bats#333) writes no key for it, which -v says, so a later change to a
-# .sats cannot leave its C fresh; the shell that appends is a stand-in that
-# fails that one script while a flag file is there, else the real sh
-APPEND_FLAG=$TMP/append-flag
-REAL_SH=$(command -v sh)
-mkdir -p "$TMP/shsim"
-printf '#!%s\nif [ -f "%s" ]; then case "$2" in *">> build/.bats_depgen"*) exit 1;; esac; fi\nexec "%s" "$@"\n' "$REAL_SH" "$APPEND_FLAG" "$REAL_SH" > "$TMP/shsim/sh"
-chmod +x "$TMP/shsim/sh"
-printf '#pub fun g (): int\n\nimplement g () = 20\n' > "$TMP/mine/src/util.bats"
-: > "$APPEND_FLAG"
-PATH="$TMP/shsim:$PATH" run a0.log build --only debug --only native
-rm -f "$APPEND_FLAG"
-grep -aq 'no key for build/bats_modules/ns.example/mine/src/util_dats.c (appending build/.sats_changed failed)' a0.log || { echo "FAIL: a failed append was not said"; cat a0.log; exit 1; }
-[ ! -f build/bats_modules/ns.example/mine/src/util_dats.c.key ] || { echo "FAIL: a key was written after a failed append"; exit 1; }
-run a1.log build --only debug --only native
-[ "$(ran_on a1.log 'mine/src/util_dats.c')" = 1 ] || { echo "FAIL: a module whose key could not be completed was not made again"; cat a1.log; exit 1; }
-run a2.log build --only debug --only native
-quiet a2.log "the build after it"
 # The profile is in a native object's key (bats-lang/bats#320): the two
 # profiles share build/, and the release object was reused by a debug build
 # (and the other way round). Each switch makes the bin's object again, the

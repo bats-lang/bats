@@ -99,6 +99,17 @@ static int _file_open(const char *path, int access, int opening, int mode) {
   fd = open(path, f, mode);
   return fd >= 0 ? fd : _file_failed(errno);
 }
+/* open(2) with O_CREAT | O_EXCL (keyword: create-new): the descriptor of
+   a file this call made, or the failure (EEXIST when any name, a dangling
+   symlink included, is at path: O_EXCL follows no link). EINTR is
+   retried: an interrupted open made nothing. */
+static int _file_create_new(const char *path, int access, int mode) {
+  int f = access == 0 ? O_RDONLY : access == 1 ? O_WRONLY : O_RDWR;
+  int fd;
+  do fd = open(path, f | O_CREAT | O_EXCL, (mode_t)mode);
+  while (fd < 0 && errno == EINTR);
+  return fd >= 0 ? fd : _file_failed(errno);
+}
 /* Reads until len bytes or EOF; a failure before any byte is -errno,
    after some bytes those bytes: the next read reports it. EINTR is
    retried, as the readers of Rust do. */
@@ -126,6 +137,22 @@ static int _file_write(int fd, const void *buf, int len) {
   }
   return total;
 }
+/* write-outcome (#60): writes as _file_write does, but answers what went:
+   len (all), the bytes before a write that failed or wrote nothing (the
+   next write reports the failure, as _file_read does), 0 when none went
+   and no write failed (len 0, or a write of 0), or -errno when the first
+   write failed. EINTR is retried. */
+static int _file_write_some(int fd, const void *buf, int len) {
+  int total = 0;
+  while (total < len) {
+    int n = (int)write(fd, (const char *)buf + total, (unsigned int)(len - total));
+    if (n < 0 && errno == EINTR) continue;
+    if (n < 0) return total > 0 ? total : _file_failed(errno);
+    if (n == 0) break;
+    total += n;
+  }
+  return total;
+}
 static int _file_close(int fd) {
   return close(fd) == 0 ? 0 : _file_failed(errno);
 }
@@ -142,6 +169,19 @@ static int _file_stat_size(const char *path) {
 /* The next read of fd is at offset off from the start */
 static int _file_seek(int fd, int off) {
   return lseek(fd, (off_t)off, SEEK_SET) < 0 ? _file_failed(errno) : 0;
+}
+/* pread(2) at the 64-bit offset high * 2^31 + low (keyword: read-at): the
+   bytes read (0 at the end of the file), or the failure. EINTR is retried:
+   an interrupted pread read nothing. The offset is built in a 64-bit
+   integer, never an int; off_t must be 64 bits (a build where it is not is
+   refused here, at compile time). The position of fd is not used or moved. */
+typedef char _file_off_t_is_64_bits[sizeof(off_t) >= 8 ? 1 : -1];
+static int _file_read_at(int fd, void *buf, int len, int high, int low) {
+  off_t off = (off_t)(((long long)high << 31) | (long long)low);
+  ssize_t n;
+  do n = pread(fd, buf, (size_t)len, off);
+  while (n < 0 && errno == EINTR);
+  return n >= 0 ? (int)n : _file_failed(errno);
 }
 static int _file_fd_size(int fd) {
   struct stat st;
@@ -296,6 +336,355 @@ static int _file_unlock(int fd) {
   }
   return 0;
 }
+/* ---- Renaming, removing, links and status (keyword: remove-rename) ---- */
+
+/* rename(2): atomic when both paths are on one file system; 0, or the
+   failure (EXDEV across file systems, ENOTEMPTY, ...). */
+static int _file_rename(const char *from, const char *to) {
+  return rename(from, to) == 0 ? 0 : _file_failed(errno);
+}
+/* Removes the file or empty directory at path and never follows a
+   symlink (a link is unlinked, not its target): 1 for a file or link,
+   2 for an empty directory, or the failure. */
+static int _file_remove(const char *path) {
+  struct stat st;
+  if (lstat(path, &st) != 0) return _file_failed(errno);
+  if (S_ISDIR(st.st_mode)) return rmdir(path) == 0 ? 2 : _file_failed(errno);
+  return unlink(path) == 0 ? 1 : _file_failed(errno);
+}
+static int _file_symlink(const char *target, const char *path) {
+  return symlink(target, path) == 0 ? 0 : _file_failed(errno);
+}
+/* The target of the symlink at path in buf[0, cap): the number of bytes
+   (less than cap), cap when the target has cap bytes or more (it may be
+   cut), -100 when path is not a symlink (readlink's EINVAL), or the
+   failure. */
+static int _file_readlink(const char *path, char *buf, int cap) {
+  ssize_t n = readlink(path, buf, (size_t)cap);
+  if (n < 0) return errno == EINVAL ? -100 : _file_failed(errno);
+  return (int)n;
+}
+/* What lstat(2) says of path (a symlink is not followed): 0 with the
+   kind (0 regular file, 1 directory, 2 symlink, 3 anything else), the
+   size, the permission bits (st_mode & 07777) and the owner's user id in
+   the four outputs, or the failure; EFBIG/EOVERFLOW when the size or the
+   owner does not fit an int. */
+static int _file_lstat(const char *path, int *kind, int *size, int *mode, int *owner) {
+  struct stat st;
+  if (lstat(path, &st) != 0) return _file_failed(errno);
+  if (st.st_size < 0 || st.st_size > 2147483647) return _file_failed(EFBIG);
+  if ((unsigned long long)st.st_uid > 2147483647ULL) return _file_failed(EOVERFLOW);
+  *kind = S_ISREG(st.st_mode) ? 0 : S_ISDIR(st.st_mode) ? 1 : S_ISLNK(st.st_mode) ? 2 : 3;
+  *size = (int)st.st_size;
+  *mode = (int)(st.st_mode & 07777);
+  *owner = (int)st.st_uid;
+  return 0;
+}
+/* ---- file_info_ext (keyword: info-ext, bats-lang/file#115): lstat plus the
+   inode and the birth time. ---- */
+#include <sys/syscall.h>
+struct _file_ext {
+  int kind, size, mode, owner;
+  int ino[4];      /* the inode, 16 bits each, the most significant first */
+  int btime;       /* 0 made, 1 not reported, 2 platform has none, 3 before the epoch */
+  int sec[4];      /* birth seconds since the epoch, as ino */
+  int nsec;
+};
+static void _file_limbs(unsigned long long v, int *out) {
+  out[0] = (int)((v >> 48) & 0xffffULL);
+  out[1] = (int)((v >> 32) & 0xffffULL);
+  out[2] = (int)((v >> 16) & 0xffffULL);
+  out[3] = (int)(v & 0xffffULL);
+}
+/* The part every platform shares: the kind, size, permission bits and
+   owner of the old _file_lstat (EFBIG/EOVERFLOW when they do not fit an
+   int) and the inode as four limbs. */
+static int _file_ext_basics(struct _file_ext *o, mode_t mode, long long size,
+                            unsigned long long uid, unsigned long long ino) {
+  if (size < 0 || size > 2147483647LL) return _file_failed(EFBIG);
+  if (uid > 2147483647ULL) return _file_failed(EOVERFLOW);
+  o->kind = S_ISREG(mode) ? 0 : S_ISDIR(mode) ? 1 : S_ISLNK(mode) ? 2 : 3;
+  o->size = (int)size;
+  o->mode = (int)(mode & 07777);
+  o->owner = (int)uid;
+  _file_limbs(ino, o->ino);
+  return 0;
+}
+static void _file_ext_birth(struct _file_ext *o, long long sec, long nsec) {
+  if (sec < 0) { o->btime = 3; return; }
+  o->btime = 0;
+  _file_limbs((unsigned long long)sec, o->sec);
+  o->nsec = (int)nsec;
+}
+#if defined(__linux__) && defined(SYS_statx)
+/* statx(2)'s struct as the kernel lays it out (linux/stat.h, 256 bytes):
+   glibc declares statx only under _GNU_SOURCE, which this block cannot
+   set (it is not the first thing the C file includes), so the call is
+   made by number. */
+struct _file_statx_time { long long sec; unsigned int nsec; int reserved; };
+struct _file_statx {
+  unsigned int mask, blksize;
+  unsigned long long attributes;
+  unsigned int nlink, uid, gid;
+  unsigned short mode, spare0;
+  unsigned long long ino, size, blocks, attributes_mask;
+  struct _file_statx_time atime, btime, ctime, mtime;
+  unsigned int rdev_major, rdev_minor, dev_major, dev_minor;
+  unsigned long long spare2[14];
+};
+typedef char _file_statx_is_256_bytes[sizeof(struct _file_statx) == 256 ? 1 : -1];
+static int _file_ext_stat(const char *path, struct _file_ext *o) {
+  struct _file_statx sx;
+  struct stat st;
+  int r;
+  /* STATX_BASIC_STATS | STATX_BTIME, without following a symlink */
+  if (syscall(SYS_statx, AT_FDCWD, path, AT_SYMLINK_NOFOLLOW, 0xfffU, &sx) == 0) {
+    r = _file_ext_basics(o, (mode_t)sx.mode, (long long)sx.size, sx.uid, sx.ino);
+    if (r != 0) return r;
+    if ((sx.mask & 0x800U) != 0) _file_ext_birth(o, sx.btime.sec, (long)sx.btime.nsec);
+    else o->btime = 1;
+    return 0;
+  }
+  /* Kernels before 4.11 (ENOSYS) and sandboxes that filter the call
+     (EPERM) have no statx: lstat answers all but the birth time. */
+  if (errno != ENOSYS && errno != EPERM) return _file_failed(errno);
+  if (lstat(path, &st) != 0) return _file_failed(errno);
+  r = _file_ext_basics(o, st.st_mode, (long long)st.st_size, (unsigned long long)st.st_uid,
+                       (unsigned long long)st.st_ino);
+  if (r != 0) return r;
+  o->btime = 1;
+  return 0;
+}
+#else
+static int _file_ext_stat(const char *path, struct _file_ext *o) {
+  struct stat st;
+  int r;
+  if (lstat(path, &st) != 0) return _file_failed(errno);
+  r = _file_ext_basics(o, st.st_mode, (long long)st.st_size, (unsigned long long)st.st_uid,
+                       (unsigned long long)st.st_ino);
+  if (r != 0) return r;
+#if defined(__APPLE__)
+  _file_ext_birth(o, (long long)st.st_birthtimespec.tv_sec, (long)st.st_birthtimespec.tv_nsec);
+#elif defined(__FreeBSD__) || defined(__NetBSD__)
+  _file_ext_birth(o, (long long)st.st_birthtim.tv_sec, (long)st.st_birthtim.tv_nsec);
+#else
+  o->btime = 2;
+#endif
+  return 0;
+}
+#endif
+/* lstat(2) as _file_lstat, plus the inode (four 16-bit limbs, the most
+   significant first) and the birth time: 0 or the failure, the birth
+   time in btime (0 made, 1 the system or file system did not report it,
+   2 the platform has none, 3 before the epoch), its seconds as four
+   limbs and its nanoseconds (under 10^9). */
+static int _file_info_ext(const char *path, int *kind, int *size, int *mode, int *owner,
+                          int *i3, int *i2, int *i1, int *i0,
+                          int *btime, int *s3, int *s2, int *s1, int *s0, int *nsec) {
+  struct _file_ext o;
+  int r;
+  memset(&o, 0, sizeof o);
+  r = _file_ext_stat(path, &o);
+  if (r != 0) return r;
+  *kind = o.kind; *size = o.size; *mode = o.mode; *owner = o.owner;
+  *i3 = o.ino[0]; *i2 = o.ino[1]; *i1 = o.ino[2]; *i0 = o.ino[3];
+  *btime = o.btime;
+  *s3 = o.sec[0]; *s2 = o.sec[1]; *s1 = o.sec[2]; *s0 = o.sec[3];
+  *nsec = o.nsec;
+  return 0;
+}
+/* Whether the directory at path (not a symlink to one) has no entry
+   but . and ..: 1 empty, 0 has entries, 2 not a directory, or the
+   failure. */
+static int _file_dir_empty(const char *path) {
+  struct stat st;
+  DIR *d;
+  struct dirent *e;
+  int empty = 1;
+  if (lstat(path, &st) != 0) return _file_failed(errno);
+  if (!S_ISDIR(st.st_mode)) return 2;
+  d = opendir(path);
+  if (!d) return _file_failed(errno);
+  for (;;) {
+    errno = 0;
+    e = readdir(d);
+    if (!e) break;
+    if (strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0) { empty = 0; break; }
+  }
+  if (e == (struct dirent *)0 && errno != 0) {
+    int saved = errno;
+    closedir(d);
+    return _file_failed(saved);
+  }
+  closedir(d);
+  return empty;
+}
+/* mkdir -p: every missing directory of path is made, the last with
+   mode and the ones before it with mode | 0300 (as mkdir -p, so the
+   walk can go on); one that exists as a directory is left as it is. 0
+   with the number made in *created, or the failure (the directories
+   made before it stay). EEXIST when a name is there and is not a
+   directory. */
+static int _file_mkdir_one(char *path, int mode, int *created) {
+  struct stat st;
+  if (mkdir(path, (mode_t)mode) == 0) { (*created)++; return 0; }
+  if (errno == EEXIST && stat(path, &st) == 0 && S_ISDIR(st.st_mode)) return 0;
+  return _file_failed(errno);
+}
+static int _file_mkdirs(const char *path, int mode, int *created) {
+  size_t len = strlen(path);
+  char *copy = (char *)malloc(len + 1);
+  size_t i = 0;
+  int r = 0;
+  *created = 0;
+  if (!copy) return _file_failed(ENOMEM);
+  memcpy(copy, path, len + 1);
+  while (i < len && copy[i] == '/') i++;
+  for (; i < len; i++) {
+    if (copy[i] == '/') {
+      copy[i] = '\0';
+      r = _file_mkdir_one(copy, mode | 0300, created);
+      copy[i] = '/';
+      if (r != 0) { free(copy); return r; }
+    }
+  }
+  r = _file_mkdir_one(copy, mode, created);
+  free(copy);
+  return r;
+}
+/* mkdtemp(3) on prefix (n bytes) followed by XXXXXX: the directory is
+   made with mode 0700 and its path, n + 6 bytes, is copied to out. 0, or
+   the failure. */
+static int _file_mkdtemp(const char *prefix, int n, char *out) {
+  char *t = (char *)malloc((size_t)n + 7);
+  if (!t) return _file_failed(ENOMEM);
+  memcpy(t, prefix, (size_t)n);
+  memcpy(t + n, "XXXXXX", 7);
+  if (!mkdtemp(t)) { int saved = errno; free(t); return _file_failed(saved); }
+  memcpy(out, t, (size_t)n + 6);
+  free(t);
+  return 0;
+}
+
+/* remove_tree (keyword: remove-tree). The walk uses descriptors
+   (openat, fstatat, unlinkat with O_NOFOLLOW and AT_SYMLINK_NOFOLLOW), so
+   a symlink is unlinked and never entered, and a directory swapped for
+   a link during the walk is not followed. A directory on another
+   device than the top's is a mount point: it is neither entered nor
+   removed. Failures do not stop the walk: each is counted, the first is
+   kept. A directory is passed again while a pass removes something, and
+   only its last pass counts failures and mounts, so none is counted twice. */
+typedef struct { int removed; int kept; int mounts; int first; dev_t dev; } _file_tree_t;
+#define _FILE_TREE_DEPTH 256
+static void _file_tree_count(int *n) { if (*n < 2147483647) (*n)++; }
+static void _file_tree_failed(_file_tree_t *t, int e) {
+  _file_tree_count(&t->kept);
+  if (t->first == 0) t->first = _file_error_code(e);
+}
+/* Removes what is inside the directory dfd names; takes dfd (closes it). */
+static void _file_tree_empty(_file_tree_t *t, int dfd, int depth) {
+  DIR *d = fdopendir(dfd);
+  int progress;
+  int kept0 = t->kept, mounts0 = t->mounts, first0 = t->first;
+  if (!d) { _file_tree_failed(t, errno); close(dfd); return; }
+  do {
+    struct dirent *e;
+    progress = 0;
+    /* a pass counts afresh: what failed or was a mount in the last pass is what is left */
+    t->kept = kept0; t->mounts = mounts0; t->first = first0;
+    rewinddir(d);
+    for (;;) {
+      struct stat st;
+      errno = 0;
+      e = readdir(d);
+      if (!e) {
+        if (errno != 0) _file_tree_failed(t, errno);
+        break;
+      }
+      if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+      if (fstatat(dirfd(d), e->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+        if (errno != ENOENT) _file_tree_failed(t, errno);
+        continue;
+      }
+      if (S_ISDIR(st.st_mode)) {
+        int cfd;
+        struct stat cst;
+        int clean;
+        if (st.st_dev != t->dev) { _file_tree_count(&t->mounts); continue; }
+        if (depth >= _FILE_TREE_DEPTH) { _file_tree_failed(t, ENAMETOOLONG); continue; }
+        cfd = openat(dirfd(d), e->d_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+        if (cfd < 0) { if (errno != ENOENT) _file_tree_failed(t, errno); continue; }
+        if (fstat(cfd, &cst) != 0) { _file_tree_failed(t, errno); close(cfd); continue; }
+        if (cst.st_dev != t->dev) { _file_tree_count(&t->mounts); close(cfd); continue; }
+        {
+          int kept_before = t->kept, mounts_before = t->mounts;
+          _file_tree_empty(t, cfd, depth + 1);
+          clean = (t->kept == kept_before && t->mounts == mounts_before);
+        }
+        if (clean) {
+          if (unlinkat(dirfd(d), e->d_name, AT_REMOVEDIR) == 0) { _file_tree_count(&t->removed); progress = 1; }
+          else if (errno != ENOENT) _file_tree_failed(t, errno);
+        }
+      } else {
+        if (unlinkat(dirfd(d), e->d_name, 0) == 0) { _file_tree_count(&t->removed); progress = 1; }
+        else if (errno != ENOENT) _file_tree_failed(t, errno);
+      }
+    }
+  } while (progress);
+  closedir(d);
+}
+/* 1 when path (trailing slashes ignored) names the root or nothing,
+   2 when its last name is . or .., else 0: remove_tree refuses these. */
+static int _file_tree_refused(const char *path) {
+  size_t len = strlen(path);
+  size_t start;
+  while (len > 0 && path[len - 1] == '/') len--;
+  if (len == 0) return 1;
+  start = len;
+  while (start > 0 && path[start - 1] != '/') start--;
+  if (len - start == 1 && path[start] == '.') return 2;
+  if (len - start == 2 && path[start] == '.' && path[start + 1] == '.') return 2;
+  return 0;
+}
+/* 0 with the counts (the top included) in the outputs, 1 nothing at
+   path, 2 or 3 refused (_file_tree_refused's 1 and 2), or the failure. */
+static int _file_remove_tree(const char *path, int *removed, int *kept, int *mounts, int *first) {
+  _file_tree_t t;
+  struct stat st, up;
+  int fd;
+  int refused = _file_tree_refused(path);
+  t.removed = 0; t.kept = 0; t.mounts = 0; t.first = 0;
+  *removed = 0; *kept = 0; *mounts = 0; *first = 0;
+  if (refused != 0) return refused + 1;
+  if (lstat(path, &st) != 0) return errno == ENOENT ? 1 : _file_failed(errno);
+  if (!S_ISDIR(st.st_mode)) {
+    if (unlink(path) == 0) t.removed = 1; else _file_tree_failed(&t, errno);
+  } else {
+    t.dev = st.st_dev;
+    fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    if (fd < 0) _file_tree_failed(&t, errno);
+    else if (fstatat(fd, "..", &up, 0) == 0 && up.st_dev != st.st_dev) {
+      /* the top is itself a mount point: left alone */
+      _file_tree_count(&t.mounts);
+      close(fd);
+    } else {
+      _file_tree_empty(&t, fd, 0);
+      if (t.kept == 0 && t.mounts == 0) {
+        if (rmdir(path) == 0) _file_tree_count(&t.removed); else _file_tree_failed(&t, errno);
+      }
+    }
+  }
+  *removed = t.removed; *kept = t.kept; *mounts = t.mounts; *first = t.first;
+  return 0;
+}
+/* chown(2) (keyword: chown): 0, or the failure. A flag of 0 leaves that
+   id as it is (chown's (uid_t)-1, which the caller never writes as a
+   number), else the id given is set. The path's symlink is followed. */
+static int _file_chown(const char *path, int set_owner, int owner, int set_group, int group) {
+  uid_t u = set_owner ? (uid_t)owner : (uid_t)-1;
+  gid_t g = set_group ? (gid_t)group : (gid_t)-1;
+  return chown(path, u, g) == 0 ? 0 : _file_failed(errno);
+}
 #endif
 %}
 
@@ -382,6 +771,23 @@ static int _file_unlock(int fd) {
 
 
 
+(* How an exclusive create ended (keyword: create-new) *)
+
+
+
+
+
+(* open(2) with O_CREAT and O_EXCL: makes the file at path, with the
+   permission bits mode (less the umask), and opens it for access, only
+   when no name is at path; the check and the making are one step, so of
+   many processes that try the same path at once exactly one is answered
+   CreatedNew (a lock file). A symlink at path is not followed, so it is
+   CreateNewExists. *)
+
+
+
+
+
 (* Bytes read into buf[0, k), at most len (read(2)'s contract), or
    why a read failed before any byte. *)
 
@@ -390,6 +796,24 @@ static int _file_unlock(int fd) {
 
 (* Writes all n bytes of buf, retrying short writes (as Rust's
    write_all), or fails with why the write that failed did. *)
+(* Deprecated, write-outcome: file_write_outcome is beside it; removed by #121 *)
+
+
+
+
+(* What a write of `wanted` bytes did (keyword: write-outcome, #60): all
+   of them; some, then a write that failed or wrote nothing (the next write
+   reports the failure); none and no failure (a zero-length request, or a
+   write of 0); or none, because the first write failed, with why. Linear,
+   so a caller matches it with case+ and cannot drop it. *)
+
+
+
+
+
+
+(* write-outcome (#60): writes the n bytes of buf, retrying short writes
+   and EINTR, as file_write; answers what went, as write_outcome says *)
 
 
 
@@ -408,6 +832,26 @@ static int _file_unlock(int fd) {
 (* Copies the bytes of src, from its position to the size it has when
    the copy starts (fd_size), to dst; the number copied (less when src
    ends early), or why a read or write failed. *)
+
+
+(* How a positional read ended (keyword: read-at) *)
+
+
+
+
+
+(* pread(2): at most len bytes of f from the offset high * 2^31 + low
+   (each half under 2^31, so the offset is under 2^62 and no int holds it),
+   into buf[0, k), k at most len as read(2) (a short read is not the end:
+   ReadAtEnd is only a read of no byte). The position of f is not used and
+   not moved, so reads at different offsets of one descriptor do not
+   disturb each other. It is the read of a file that is not a stream: a
+   regular file, a block device, and /proc/<pid>/mem on Linux (where the
+   offset is the address read in the process). A descriptor that cannot
+   seek (a pipe, a socket) answers ReadAtFailed. *)
+
+
+
 
 
 (* ============================================================
@@ -507,6 +951,204 @@ static int _file_unlock(int fd) {
 
 
 (* ============================================================
+   Renaming, removing, links and status (keyword: remove-rename)
+   ============================================================ *)
+
+(* None of these follows a symlink at the end of its path (a link is
+   itself renamed, removed or read), and each answers with a constructor
+   for every outcome; the reasons are io_error's, so Unrecognized is the
+   errno none of the others names. A path is n bytes, 1 or more (an empty
+   path is a type error), without a NUL. *)
+
+(* How a rename ended *)
+
+
+
+
+(* rename(2): source becomes destination in one step, replacing a file
+   (or an empty directory) already there, so a reader sees one or the
+   other and never a half. Both paths must be on one file system, else
+   CrossesDevices. *)
+
+
+
+
+
+(* What remove took away *)
+
+
+
+
+
+(* Removes the file, the symlink or the empty directory at path
+   (unlink or rmdir), never a directory's contents. *)
+
+
+
+
+(* Why remove_tree would not start: the path names the root of the file
+   system (or nothing: only slashes), or its last name is . or .. *)
+
+
+
+
+(* How a recursive removal ended. The counts include the top. A
+   directory on another device than the top (a mount point) is neither
+   entered nor removed; a directory that still holds one is left. *)
+
+
+
+
+
+
+
+
+(* Removes the file, symlink or directory at path with everything under
+   it. It never follows a symlink (a link is unlinked, not entered), does
+   not cross onto another device, refuses the root and a path ending in .
+   or .., and does not stop at a failure: it removes what it can, counts
+   what it could not and says the first reason. A descent deeper than 256
+   directories is a failure (InvalidFilename) for the directory at that
+   depth. A directory that gains entries during the walk is passed again
+   until a pass removes nothing. *)
+
+
+
+
+(* What mkdir -p did *)
+
+
+
+
+
+(* Makes the directory at path and every missing one before it, as mkdir
+   -p: the last has the permission bits mode (less the umask), the ones
+   before it mode with the owner's write and search bits (0300) added. *)
+
+
+
+
+(* The temporary directory made, the length of its path being n + 6 *)
+
+
+
+
+(* mkdtemp(3): makes a new directory, mode 0700, named prefix and six
+   characters of its own choosing, and writes its path to out[0, n + 6)
+   (no NUL). Nothing is written when it fails. *)
+
+
+
+
+
+(* How a symlink was made *)
+
+
+
+
+(* symlink(2): makes a link at path holding target, which need not exist *)
+
+
+
+
+
+(* What a symlink holds, for a buffer of m bytes *)
+
+
+
+
+
+
+(* readlink(2): the target of the symlink at path, in out[0, k) (no NUL) *)
+
+
+
+
+
+(* What a name is, as lstat(2) says (a symlink is a Symlink, not what it
+   points to) *)
+
+
+
+
+
+
+(* A path's kind, size in bytes (of a symlink, its target's length),
+   permission bits (0 to 07777) and owner's user id *)
+
+
+
+
+
+
+
+
+(* ---- file_info_ext (keyword: info-ext, bats-lang/file#115) ---- *)
+
+(* An unsigned 64-bit number as four 16-bit limbs, the most significant
+   first (an int holds 31 bits) *)
+
+
+
+
+(* When a file was made. Each case a platform or a file system gives is
+   a constructor of its own: no time is ever 0 for "unknown". *)
+
+
+
+
+
+
+(* file_info and the file's inode (stat's st_ino, with the device the
+   number of a file on this system) and birth time (statx's btime on
+   Linux, st_birthtime on macOS, FreeBSD and NetBSD) *)
+
+
+
+
+
+
+
+
+(* An id (a user's or a group's) for chown to set, or to leave as it is
+   (keyword: chown): what chown(2) writes as -1 is KeepId, not a number.
+   Linear, as every constructor with data is here: file_chown consumes it. *)
+
+
+
+
+(* How a chown ended (keyword: chown) *)
+
+
+
+
+(* chown(2): sets the owner (a user id) and the group (a group id) of the
+   file at path, each as KeepId leaves it. A symlink is followed, so the
+   file it names changes. An id is 0 to 2147483647 in the type (file_info's owner
+   is in the same range), so a negative one, which chown(2) reads as
+   "keep", cannot be written. Giving the file its own owner
+   and group is always allowed; any other change is for the superuser
+   (PermissionDenied otherwise), as the system decides. *)
+
+
+
+
+
+(* Whether a mode has an execute bit (owner, group or others) *)
+
+
+(* Whether a directory has any entry but . and .. *)
+
+
+
+
+
+
+
+
+
+
+(* ============================================================
    Buffered reader
    ============================================================ *)
 
@@ -550,15 +1192,34 @@ static int _file_unlock(int fd) {
 (* Deprecated, content-io: removed by #80 *)
 
 
-(* Deprecated, content-io: removed by #80 *)
+(* Deprecated, content-io: removed by #80; write-outcome: removed by #121 *)
 
 
 
 
-(* Deprecated, content-io: removed by #80 *)
+(* Deprecated, content-io: removed by #80; write-outcome: removed by #121 *)
 
 
-(* Deprecated, content-io: removed by #80 *)
+(* Deprecated, content-io: removed by #80; write-outcome: removed by #121 *)
+
+
+(* write-outcome (#60): the bytes of data the writer took (into its buffer
+   or the file). A buffer write that went in part keeps the rest pending,
+   so no byte is lost; one that failed or wrote nothing stops the call,
+   with what was taken before it (PartialWrite), or as it ended when
+   nothing was. Deprecated with buf_writer, content-io: removed by #80 *)
+
+
+
+
+(* write-outcome (#60): FullWrite(1) when the writer took the byte; when
+   the buffer it fills is not written, the byte is not taken. Deprecated
+   with buf_writer, content-io: removed by #80 *)
+
+
+(* write-outcome (#60): writes the pending bytes, p of them; what was not
+   written stays pending. EmptyWrite when none were pending. Deprecated
+   with buf_writer, content-io: removed by #80 *)
 
 
 (* Deprecated, buffered-writer close (#61): drops the flush error; removed by #74 *)
@@ -804,6 +1465,18 @@ in
   else $R.err(_io_error(rawfd))
 end
 
+implement file_create_new {lb}{n}{m} (path, path_len, access, mode) = let
+  val cpath = _with_cpath(path, path_len)
+  val rawfd =  $extfcall(int, "_file_create_new",
+    $UNSAFE.castvwtp1{ptr}(cpath), _access_code(access), mode) 
+  val () = $A.free<byte>(cpath)
+in
+  if rawfd >= 0 then CreatedNew(fd_mk(rawfd))
+  else (case+ _io_error(rawfd) of
+    | AlreadyExists() => CreateNewExists()
+    | e => CreateNewFailed(e))
+end
+
 implement file_read {l}{n}{o} (f, buf, len) = let
   val+ @fd_mk(rawfd) = f
   val r =  $extfcall([k:int | k <= n] int k, "_file_read", rawfd,
@@ -823,6 +1496,32 @@ implement file_write {lb}{n} (f, buf, len) = let
 in
   if r >= 0 then $R.ok(r)
   else $R.err(_io_error(r))
+end
+
+(* write-outcome: what _file_write_some answered for a write of n bytes, as
+   a write_outcome: the one place the count is read *)
+fn _write_outcome_of {n:nat} (r: [k:int | k <= n] int k, n: int n): write_outcome(n) =
+  if r < 0 then FailedWrite(_io_error(r))
+  else if r = 0 then EmptyWrite()
+  else if r < n then PartialWrite(r, n)
+  else FullWrite(n)
+
+implement file_write_outcome {lb}{n} (f, buf, len) = let
+  val+ @fd_mk(rawfd) = f
+  val r =  $extfcall([k:int | k <= n] int k, "_file_write_some", rawfd,
+    $UNSAFE.castvwtp1{ptr}(buf), len) 
+  prval () = fold@(f)
+in _write_outcome_of(r, len) end
+
+implement file_read_at {l}{n}{o}{high,low} (f, buf, len, high, low) = let
+  val+ @fd_mk(rawfd) = f
+  val r =  $extfcall([k:int | k <= n] int k, "_file_read_at", rawfd,
+    $UNSAFE.castvwtp1{ptr}(buf), len, high, low) 
+  prval () = fold@(f)
+in
+  if r > 0 then ReadAtSome(r)
+  else if r = 0 then ReadAtEnd()
+  else ReadAtFailed(_io_error(r))
 end
 
 implement file_close(f) = let
@@ -1020,6 +1719,191 @@ implement file_mkdir {lb}{n} (path, path_len, mode) = let
 in
   if r >= 0 then $R.ok(0)
   else $R.err(_io_error(r))
+end
+
+(* ============================================================
+   Renaming, removing, links and status implementations
+   ============================================================ *)
+
+implement file_rename {ls,ld}{ns,nd} (source, source_len, destination, destination_len) = let
+  val csource = _with_cpath(source, source_len)
+  val cdestination = _with_cpath(destination, destination_len)
+  val r =  $extfcall(int, "_file_rename",
+    $UNSAFE.castvwtp1{ptr}(csource), $UNSAFE.castvwtp1{ptr}(cdestination)) 
+  val () = $A.free<byte>(csource)
+  val () = $A.free<byte>(cdestination)
+in
+  if r >= 0 then Renamed() else RenameFailed(_io_error(r))
+end
+
+implement file_remove {lb}{n} (path, path_len) = let
+  val cpath = _with_cpath(path, path_len)
+  val r =  $extfcall(int, "_file_remove",
+    $UNSAFE.castvwtp1{ptr}(cpath)) 
+  val () = $A.free<byte>(cpath)
+in
+  if r = 1 then RemovedFile()
+  else if r = 2 then RemovedEmptyDirectory()
+  else if r < 0 then RemoveFailed(_io_error(r))
+  else RemoveFailed(Unrecognized())
+end
+
+implement file_remove_tree {lb}{n} (path, path_len) = let
+  val cpath = _with_cpath(path, path_len)
+  var removed: [r:nat] int r = 0
+  var kept: [k:nat] int k = 0
+  var mounts: [m:nat] int m = 0
+  var first: int = 0
+  val r =  $extfcall(int, "_file_remove_tree",
+    $UNSAFE.castvwtp1{ptr}(cpath), addr@removed, addr@kept, addr@mounts, addr@first) 
+  val () = $A.free<byte>(cpath)
+in
+  if r = 0 then
+    (if kept > 0 then TreeLeftSome(removed, kept, mounts, _io_error(~first))
+     else if mounts > 0 then TreeLeftMounts(removed, mounts)
+     else TreeRemoved(removed))
+  else if r = 1 then TreeAbsent()
+  else if r = 2 then TreeRefused(RefusedRoot())
+  else if r = 3 then TreeRefused(RefusedDotName())
+  else if r < 0 then TreeFailed(_io_error(r))
+  else TreeFailed(Unrecognized())
+end
+
+implement file_make_directories {lb}{n}{m} (path, path_len, mode) = let
+  val cpath = _with_cpath(path, path_len)
+  var created: [c:nat] int c = 0
+  val r =  $extfcall(int, "_file_mkdirs",
+    $UNSAFE.castvwtp1{ptr}(cpath), mode, addr@created) 
+  val () = $A.free<byte>(cpath)
+in
+  if r < 0 then MakeDirectoriesFailed(_io_error(r))
+  else if created > 0 then DirectoriesCreated(created)
+  else DirectoryExisted()
+end
+
+implement file_make_temp_directory {lb}{n}{lo}{m} (name_prefix, name_prefix_len, out, out_size) = let
+  val cprefix = _with_cpath(name_prefix, name_prefix_len)
+  val r =  $extfcall(int, "_file_mkdtemp",
+    $UNSAFE.castvwtp1{ptr}(cprefix), name_prefix_len, $UNSAFE.castvwtp1{ptr}(out)) 
+  val () = $A.free<byte>(cprefix)
+in
+  if r >= 0 then TempDirectoryMade()
+  else TempDirectoryFailed(_io_error(r))
+end
+
+implement file_symlink {lt,lp}{nt,np} (target, target_len, path, path_len) = let
+  val ctarget = _with_cpath(target, target_len)
+  val cpath = _with_cpath(path, path_len)
+  val r =  $extfcall(int, "_file_symlink",
+    $UNSAFE.castvwtp1{ptr}(ctarget), $UNSAFE.castvwtp1{ptr}(cpath)) 
+  val () = $A.free<byte>(ctarget)
+  val () = $A.free<byte>(cpath)
+in
+  if r >= 0 then SymlinkMade() else SymlinkFailed(_io_error(r))
+end
+
+implement file_read_link {lb}{n}{lo}{m} (path, path_len, out, out_size) = let
+  val cpath = _with_cpath(path, path_len)
+  val r =  $extfcall([k:int] int k, "_file_readlink",
+    $UNSAFE.castvwtp1{ptr}(cpath), $UNSAFE.castvwtp1{ptr}(out), out_size) 
+  val () = $A.free<byte>(cpath)
+in
+  if r = ~100 then NotASymlink()
+  else if r < 0 then ReadLinkFailed(_io_error(r))
+  else if r >= out_size then LinkTargetTooLong()
+  else LinkTarget(r)
+end
+
+implement file_info {lb}{n} (path, path_len) = let
+  val cpath = _with_cpath(path, path_len)
+  var kind: int = 0
+  var size: [s:nat] int s = 0
+  var mode: [m:nat | m <= 4095] int m = 0
+  var owner: [o:nat] int o = 0
+  val r =  $extfcall(int, "_file_lstat",
+    $UNSAFE.castvwtp1{ptr}(cpath), addr@kind, addr@size, addr@mode, addr@owner) 
+  val () = $A.free<byte>(cpath)
+in
+  if r < 0 then FileInfoFailed(_io_error(r))
+  else FileInfo(
+    (if kind = 0 then RegularFile() else if kind = 1 then Directory()
+     else if kind = 2 then Symlink() else OtherFile()), size, mode, owner)
+end
+
+fn _birth_of {a,b,c,d:nat | a < 65536; b < 65536; c < 65536; d < 65536}{ns:nat | ns < 1000000000}
+  (code: int, s3: int a, s2: int b, s1: int c, s0: int d, nsec: int ns): file_birth =
+  case+ code of
+  | 0 => BirthTime(FileU64(s3, s2, s1, s0), nsec)
+  | 1 => BirthNotReported()
+  | 2 => BirthNotOnPlatform()
+  | _ => BirthBeforeEpoch()
+
+implement file_info_ext {lb}{n} (path, path_len) = let
+  val cpath = _with_cpath(path, path_len)
+  var kind: int = 0
+  var size: [s:nat] int s = 0
+  var mode: [m:nat | m <= 4095] int m = 0
+  var owner: [o:nat] int o = 0
+  var i3: [a:nat | a < 65536] int a = 0
+  var i2: [a:nat | a < 65536] int a = 0
+  var i1: [a:nat | a < 65536] int a = 0
+  var i0: [a:nat | a < 65536] int a = 0
+  var btime: int = 0
+  var s3: [a:nat | a < 65536] int a = 0
+  var s2: [a:nat | a < 65536] int a = 0
+  var s1: [a:nat | a < 65536] int a = 0
+  var s0: [a:nat | a < 65536] int a = 0
+  var nsec: [ns:nat | ns < 1000000000] int ns = 0
+  val r =  $extfcall(int, "_file_info_ext",
+    $UNSAFE.castvwtp1{ptr}(cpath), addr@kind, addr@size, addr@mode, addr@owner,
+    addr@i3, addr@i2, addr@i1, addr@i0,
+    addr@btime, addr@s3, addr@s2, addr@s1, addr@s0, addr@nsec) 
+  val () = $A.free<byte>(cpath)
+  val birth = _birth_of(btime, s3, s2, s1, s0, nsec)
+in
+  if r < 0 then let
+    val () = (case+ birth of
+      | ~BirthTime(t, _) => (case+ t of ~FileU64(_, _, _, _) => ())
+      | ~BirthNotReported() => ()
+      | ~BirthNotOnPlatform() => ()
+      | ~BirthBeforeEpoch() => ())
+  in FileInfoExtFailed(_io_error(r)) end
+  else FileInfoExt(
+    (if kind = 0 then RegularFile() else if kind = 1 then Directory()
+     else if kind = 2 then Symlink() else OtherFile()), size, mode, owner,
+    FileU64(i3, i2, i1, i0), birth)
+end
+
+fn _id_take (c: id_change): @(int, int) =
+  case+ c of
+  | ~KeepId() => @(0, 0)
+  | ~SetId(u) => @(1, u)
+
+implement file_chown {lb}{n} (path, path_len, owner, group) = let
+  val cpath = _with_cpath(path, path_len)
+  val @(set_owner, owner_id) = _id_take(owner)
+  val @(set_group, group_id) = _id_take(group)
+  val r =  $extfcall(int, "_file_chown",
+    $UNSAFE.castvwtp1{ptr}(cpath), set_owner, owner_id, set_group, group_id) 
+  val () = $A.free<byte>(cpath)
+in
+  if r >= 0 then Chowned() else ChownFailed(_io_error(r))
+end
+
+implement mode_is_executable {m} (mode) =
+  (mode / 64) % 2 = 1 || (mode / 8) % 2 = 1 || mode % 2 = 1
+
+implement directory_emptiness {lb}{n} (path, path_len) = let
+  val cpath = _with_cpath(path, path_len)
+  val r =  $extfcall(int, "_file_dir_empty",
+    $UNSAFE.castvwtp1{ptr}(cpath)) 
+  val () = $A.free<byte>(cpath)
+in
+  if r = 1 then DirectoryIsEmpty()
+  else if r = 0 then DirectoryHasEntries()
+  else if r = 2 then PathIsNotADirectory()
+  else if r < 0 then EmptinessFailed(_io_error(r))
+  else EmptinessFailed(Unrecognized())
 end
 
 (* ============================================================
@@ -1257,6 +2141,140 @@ in
     | ~$R.err(e) => $R.err(e)
   end
 end
+
+(* write-outcome: buf[0, c) written to f by _file_write_some: what went *)
+fn _write_prefix_some {lb:agz}{c:pos | c <= BUF_SIZE}
+  (f: !fd, buf: $A.arr(byte, lb, BUF_SIZE), c: int c)
+  : @($A.arr(byte, lb, BUF_SIZE), [k:int | k <= c] int k) = let
+  val @(fz, bv) = $A.freeze<byte>(buf)
+  val+ @fd_mk(rawfd) = f
+  val written =  $extfcall([k:int | k <= c] int k, "_file_write_some", rawfd,
+    $UNSAFE.castvwtp1{ptr}(bv), c) 
+  prval () = fold@(f)
+  val () = $A.drop<byte>(fz, bv)
+in @($A.thaw<byte>(fz), written) end
+
+(* write-outcome: buf[0, p - w) := buf[w, p), the bytes a write left *)
+fun _shift_down {lb:agz}{w,p:pos | w < p; p <= BUF_SIZE}{i:nat | i <= p - w} .<p - w - i>.
+  (buf: !$A.arr(byte, lb, BUF_SIZE), w: int w, p: int p, i: int i): void =
+  if i >= p - w then ()
+  else let
+    val () = $A.set<byte>(buf, i, $A.get<byte>(buf, w + i))
+  in _shift_down(buf, w, p, i + 1) end
+
+(* write-outcome: buf[p, p + c) := src[s, s + c) *)
+fun _copy_span {ld,ls:agz}{n:pos}{p,s,c:nat | p + c <= BUF_SIZE; s + c <= n}{i:nat | i <= c} .<c - i>.
+  (dst: !$A.arr(byte, ld, BUF_SIZE), src: !$A.borrow(byte, ls, n),
+   p: int p, s: int s, c: int c, i: int i): void =
+  if i >= c then ()
+  else let
+    val () = $A.set<byte>(dst, p + i, $A.read<byte>(src, s + i))
+  in _copy_span(dst, src, p, s, c, i + 1) end
+
+(* write-outcome: the outcomes that hold no count, at the count wanted *)
+fn _empty_write {n:nat} (n: int n): write_outcome(n) = EmptyWrite()
+fn _failed_write {n:nat} (n: int n, e: io_error): write_outcome(n) = FailedWrite(e)
+
+implement buf_flush_outcome(w) = let
+  val+ @buf_writer_mk(f, buf, pos) = w
+  val p = pos
+in
+  if p <= 0 then let
+    prval () = fold@(w)
+  in _empty_write(0) end
+  else let
+    val @(buf2, r) = _write_prefix_some(f, buf, p)
+    val () = buf := buf2
+  in
+    if r < 0 then let
+      prval () = fold@(w)
+    in _failed_write(p, _io_error(r)) end
+    else if r = 0 then let
+      prval () = fold@(w)
+    in _empty_write(p) end
+    else if r < p then let
+      val () = _shift_down(buf, r, p, 0)
+      val () = pos := p - r
+      prval () = fold@(w)
+    in PartialWrite(r, p) end
+    else let
+      val () = pos := 0
+      prval () = fold@(w)
+    in FullWrite(p) end
+  end
+end
+
+(* The byte is stored at pos; a buffer it fills is written, and when none
+   of it went, pos is left as it was, so the byte is not taken. *)
+implement buf_write_byte_outcome(w, b) = let
+  val+ @buf_writer_mk(f, buf, pos) = w
+  val () = $A.set<byte>(buf, pos, $A.int2byte($AR.low_byte(b)))
+  val np = pos + 1
+in
+  if np < 4096 then let
+    val () = pos := np
+    prval () = fold@(w)
+  in FullWrite(1) end
+  else let
+    val @(buf2, r) = _write_prefix_some(f, buf, 4096)
+    val () = buf := buf2
+  in
+    if r < 0 then let
+      prval () = fold@(w)
+    in FailedWrite(_io_error(r)) end
+    else if r = 0 then let
+      prval () = fold@(w)
+    in EmptyWrite() end
+    else if r < 4096 then let
+      val () = _shift_down(buf, r, 4096, 0)
+      val () = pos := 4096 - r
+      prval () = fold@(w)
+    in FullWrite(1) end
+    else let
+      val () = pos := 0
+      prval () = fold@(w)
+    in FullWrite(1) end
+  end
+end
+
+(* data[k, n) into the writer: what fits goes into the buffer; a buffer it
+   fills is written, and the call goes on while some of it went *)
+fun _buf_write_from {lb:agz}{n:pos}{k:nat | k < n} .<n - k>.
+  (w: !buf_writer, data: !$A.borrow(byte, lb, n), len: int n, k: int k): write_outcome(n) = let
+  val+ @buf_writer_mk(f, buf, pos) = w
+  val rem = len - k
+  val room = 4096 - pos
+in
+  if rem < room then let
+    val () = _copy_span(buf, data, pos, k, rem, 0)
+    val () = pos := pos + rem
+    prval () = fold@(w)
+  in FullWrite(len) end
+  else let
+    val () = _copy_span(buf, data, pos, k, room, 0)
+    val @(buf2, r) = _write_prefix_some(f, buf, 4096)
+    val () = buf := buf2
+  in
+    if r <= 0 then let
+      prval () = fold@(w)
+    in
+      if k > 0 then PartialWrite(k, len)
+      else if r < 0 then FailedWrite(_io_error(r))
+      else EmptyWrite()
+    end
+    else let
+      val () = (if r < 4096 then _shift_down(buf, r, 4096, 0))
+      val () = pos := 4096 - r
+      prval () = fold@(w)
+      val k2 = k + room
+    in
+      if k2 >= len then FullWrite(len)
+      else _buf_write_from(w, data, len, k2)
+    end
+  end
+end
+
+implement buf_write_outcome {lb}{n} (w, data, len) = _buf_write_from(w, data, len, 0)
 
 (* Flush, then close: the flush's answer and the close's, both kept *)
 fn _buf_close_both(w: buf_writer)
