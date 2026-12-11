@@ -38,15 +38,18 @@ staload F = "file/src/lib.sats"
 #include <string.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <sys/resource.h>
 #include <fcntl.h>
 #include <errno.h>
 #include <string.h>
+#include <signal.h>
 
 typedef struct {
   int pid;
   int stdin_parent_fd;
   int stdout_parent_fd;
   int stderr_parent_fd;
+  int directory_failed;
 } _spawn_result_t;
 
 extern char **environ;
@@ -121,18 +124,34 @@ static int _proc_exec(const char *path, const char *argv_buf, int argv_count,
 /* Global to pass result back (avoids returning struct by value issues) */
 static _spawn_result_t _spawn_res;
 
+/* address-limit: RLIMIT_AS, soft and hard, as ulimit -v sets both; 0 or -1 with errno. */
+static int _set_address_limit(int bytes) {
+  struct rlimit rl;
+  rl.rlim_cur = (rlim_t)bytes;
+  rl.rlim_max = (rlim_t)bytes;
+  return setrlimit(RLIMIT_AS, &rl);
+}
+
+/* spawn-directory: dir is the child's working directory, or NULL to keep the
+   parent's; a chdir that fails is reported apart from an exec that fails
+   (_spawn_res.directory_failed is 1, the errno is returned as for exec).
+   address-limit: address_limit < 0 is no limit; else the child's RLIMIT_AS in
+   bytes, set between fork and exec (a failure is reported as an exec's is). */
 static int _proc_spawn(
   const char *path,
+  const char *dir,
   const char *argv_buf, int argv_count,
   const char *envp_buf, int envp_count,
   int stdin_mode, int stdin_fd,
   int stdout_mode, int stdout_fd,
-  int stderr_mode, int stderr_fd
+  int stderr_mode, int stderr_fd,
+  int address_limit
 ) {
   _spawn_res.pid = -1;
   _spawn_res.stdin_parent_fd = -1;
   _spawn_res.stdout_parent_fd = -1;
   _spawn_res.stderr_parent_fd = -1;
+  _spawn_res.directory_failed = 0;
 
   int stdin_pipe[2] = {-1, -1};
   int stdout_pipe[2] = {-1, -1};
@@ -157,9 +176,9 @@ static int _proc_spawn(
     }
   }
 
-  /* The child writes errno here when exec fails; close-on-exec, so a
-     successful exec closes it and the parent reads nothing (as Rust's
-     Command::spawn does) */
+  /* The child writes which step failed (0 exec, 1 chdir) and its errno
+     here; close-on-exec, so a successful exec closes it and the parent
+     reads nothing (as Rust's Command::spawn does) */
   int exec_err[2] = {-1, -1};
   if (pipe(exec_err) < 0
       || fcntl(exec_err[0], F_SETFD, FD_CLOEXEC) < 0
@@ -251,12 +270,16 @@ static int _proc_spawn(
     } else if (stderr_mode == 2) {
       int dn = open("/dev/null", O_WRONLY); if (dn >= 0) { dup2(dn, 2); close(dn); }
     }
-    _exec_search(path, (char *const *)argv_ptrs,
-           inherit ? envv : (char *const *)envp_ptrs);
     {
-      int e = errno;
+      int report[2] = {0, 0};
       ssize_t w;
-      do { w = write(exec_err[1], &e, sizeof e); } while (w < 0 && errno == EINTR);
+      if (address_limit < 0 || _set_address_limit(address_limit) == 0) {
+        if (dir && chdir(dir) < 0) report[0] = 1;
+        else _exec_search(path, (char *const *)argv_ptrs,
+               inherit ? envv : (char *const *)envp_ptrs);
+      }
+      report[1] = errno;
+      do { w = write(exec_err[1], report, sizeof report); } while (w < 0 && errno == EINTR);
     }
     _exit(127);
   }
@@ -264,11 +287,14 @@ static int _proc_spawn(
   free(envv); free(argv_ptrs); free(envp_ptrs);
   close(exec_err[1]);
   {
-    int e = 0;
+    int report[2] = {0, 0};
+    int e;
     ssize_t r;
-    do { r = read(exec_err[0], &e, sizeof e); } while (r < 0 && errno == EINTR);
+    do { r = read(exec_err[0], report, sizeof report); } while (r < 0 && errno == EINTR);
     close(exec_err[0]);
-    if (r == (ssize_t)sizeof e) {
+    e = report[1];
+    if (r == (ssize_t)sizeof report) {
+      _spawn_res.directory_failed = report[0];
       int st;
       while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
       if (stdin_pipe[0] >= 0) { close(stdin_pipe[0]); close(stdin_pipe[1]); }
@@ -302,6 +328,7 @@ static int _proc_error_text(int code, char *buf, int max) {
 static int _spawn_get_stdin_fd(void) { return _spawn_res.stdin_parent_fd; }
 static int _spawn_get_stdout_fd(void) { return _spawn_res.stdout_parent_fd; }
 static int _spawn_get_stderr_fd(void) { return _spawn_res.stderr_parent_fd; }
+static int _spawn_get_directory_failed(void) { return _spawn_res.directory_failed; }
 
 static int _proc_wait(int pid) {
   int status;
@@ -336,6 +363,21 @@ static int _proc_wait_outcome(int pid, int nohang, int *number) {
   *number = status;
   return 3;
 }
+
+/* signal-send (process#116): kill(2) of one process (pid > 0 by the
+   bats type) with the signal named by which, 0 to 8 by the bats type,
+   mapped to the platform's own number. kind 0 sent, 1 ESRCH, 2 EPERM,
+   3 any other errno (written to *number). */
+static const int _proc_signals[9] =
+  { SIGHUP, SIGINT, SIGQUIT, SIGKILL, SIGTERM, SIGUSR1, SIGUSR2, SIGSTOP, SIGCONT };
+static int _proc_signal(int pid, int which, int *number) {
+  *number = 0;
+  if (kill((pid_t)pid, _proc_signals[which]) == 0) return 0;
+  *number = errno;
+  if (*number == ESRCH) return 1;
+  if (*number == EPERM) return 2;
+  return 3;
+}
 #endif
 %}
 
@@ -367,6 +409,33 @@ static int _proc_wait_outcome(int pid, int nohang, int *number) {
 
 
 
+
+
+
+
+
+(* unreaped-child (process#121): a linear child handle whose pid is positive
+   in its type, so it never names a process group or every process. Made by
+   the _unreaped spawns; consumed by unreaped_wait, and by unreaped_try_wait
+   once the child has ended, so no handle outlives the reap. *)
+
+
+
+(* unreaped-child: spawn_pipes with an unreaped_child for the child *)
+
+
+
+
+
+
+
+
+(* spawn-directory: how a spawn in a directory ended, each outcome its own
+   constructor. spawn_started: the child runs, in the directory. spawn_failed:
+   the errno (> 0) of a pipe, a fork, an exec that could not run (ENOENT for a
+   command found nowhere) or a list too long (E2BIG), as spawn's err.
+   spawn_directory_failed: the child could not enter the directory, with
+   chdir's errno (ENOENT for a missing one, ENOTDIR for a file); nothing ran. *)
 
 
 
@@ -426,6 +495,56 @@ static int _proc_wait_outcome(int pid, int nohang, int *number) {
 
 (* Asks without blocking whether the child has ended; an ended child is
    reaped, as child_try_wait does. *)
+
+
+(* signal-send (process#116): the signals a process can be sent, by name;
+   each is the platform's own number (SIGUSR1 is 10 on Linux, 30 on macOS). *)
+
+
+
+
+
+
+
+
+
+
+
+(* signal-send: what kill(2) answered. signal_sent: the signal was sent.
+   signal_no_process: no such process (ESRCH). signal_not_permitted: this
+   process may not signal it (EPERM). signal_unexpected: any other errno,
+   which kill does not document for a valid signal and a pid > 0. *)
+
+
+
+
+
+
+(* signal-send: sends the signal to the child, which stays the caller's to
+   wait for (a stopped or killed child is still reaped by a wait). The child
+   is an unreaped_child (unreaped-child): its pid is positive, and the handle
+   a spawn made no longer exists once a wait has reaped the child. *)
+
+
+(* unreaped-child: the answer of unreaped_try_wait. unreaped_running gives the
+   handle back; unreaped_ended has reaped the child, so there is no handle. *)
+
+
+
+
+(* unreaped-child: waits for the child and says how it ended, as
+   child_wait_outcome does; the handle is spent. *)
+
+
+(* unreaped-child: asks without blocking whether the child has ended, as
+   child_try_wait_outcome does; the handle comes back only while it runs. *)
+
+
+(* unreaped-child: the child's pid, positive in its type *)
+
+
+(* signal-send: sends the signal to the process pid; pid > 0 in the type, so
+   a process group (0, -n) or every process (-1) cannot be named. *)
 
 
 (* Deprecated, kept for compatibility: wait/signal folds a signal into a failed wait, process#81 removes it; use child_wait_outcome. *)
@@ -540,6 +659,78 @@ static int _proc_wait_outcome(int pid, int nohang, int *number) {
 
 
 
+(* unreaped-child: spawn_proved, with the child as an unreaped_child *)
+
+
+
+
+
+
+
+
+
+
+
+(* unreaped-child: spawn_inherit_env_with_proved, with the child as an
+   unreaped_child *)
+
+
+
+
+
+
+
+
+
+
+
+(* unreaped-child: spawn_inherit_env_proved, with the child as an
+   unreaped_child *)
+
+
+
+
+
+
+
+
+
+
+(* address-limit: as spawn_inherit_env_with_proved, with the child's address
+   space (RLIMIT_AS, soft and hard) limited to address_limit_bytes, set in the
+   child between fork and exec; a limit the system refuses fails the spawn with
+   its errno, as an exec that could not run does. Detail in CLAUDE.md. *)
+
+
+
+
+
+
+
+
+
+
+
+
+(* spawn-directory: as spawn_inherit_env_with_proved, with the child started in
+   directory, whose NUL (directory_nul) is proved in its own cells as the
+   path's is. A relative directory is taken from this process's working
+   directory; the child enters it before the exec, so a relative path or PATH
+   entry is then taken from directory. This process's directory is unchanged. *)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 (* exec-replace: replaces this process, returns only an errno; detail in CLAUDE.md. *)
 
 
@@ -631,18 +822,18 @@ in @(b, count, fits) end
    Implementations
    ============================================================ *)
 
-fn _spawn_raw
-  {lp:agz}
-  {la:agz}{na:pos}
-  {le:agz}{ne:pos}
+(* The C spawn on raw pointers: path and directory (null: the parent's) are
+   C strings, argv and envp the joined lists. Every typed spawn comes here. *)
+fn _spawn_ptrs
   {sin:bool}{sout:bool}{serr:bool}
-  (path: !$A.borrow(byte, lp, 524288),
-   argv: !$A.borrow(byte, la, na), argv_count: int,
-   envp: !$A.borrow(byte, le, ne), envp_count: int,
+  (path: ptr, directory: ptr,
+   argv: ptr, argv_count: int,
+   envp: ptr, envp_count: int,
+   address_limit: int,
    stdin_cfg: stream_config(sin),
    stdout_cfg: stream_config(sout),
    stderr_cfg: stream_config(serr))
-  : $R.result(spawn_pipes(sin, sout, serr), int) = let
+  : spawn_outcome(sin, sout, serr) = let
   val sin_mode = _cfg_mode(stdin_cfg)
   val sin_fd = _cfg_fd(stdin_cfg)
   val sout_mode = _cfg_mode(stdout_cfg)
@@ -650,10 +841,8 @@ fn _spawn_raw
   val serr_mode = _cfg_mode(stderr_cfg)
   val serr_fd = _cfg_fd(stderr_cfg)
   val pid =  $extfcall(int, "_proc_spawn",
-    $UNSAFE.castvwtp1{ptr}(path),
-    $UNSAFE.castvwtp1{ptr}(argv), argv_count,
-    $UNSAFE.castvwtp1{ptr}(envp), envp_count,
-    sin_mode, sin_fd, sout_mode, sout_fd, serr_mode, serr_fd) 
+    path, directory, argv, argv_count, envp, envp_count,
+    sin_mode, sin_fd, sout_mode, sout_fd, serr_mode, serr_fd, address_limit) 
 in
   if pid >= 0 then let
     val stdin_pfd =  $extfcall(int, "_spawn_get_stdin_fd") 
@@ -666,14 +855,45 @@ in
     val () = _consume_cfg(stdout_cfg)
     val () = _consume_cfg(stderr_cfg)
   in
-    $R.ok(spawn_pipes_mk(child_mk(pid), sin_end, sout_end, serr_end))
+    spawn_started(spawn_pipes_mk(child_mk(pid), sin_end, sout_end, serr_end))
   end
   else let
     val () = _consume_cfg(stdin_cfg)
     val () = _consume_cfg(stdout_cfg)
     val () = _consume_cfg(stderr_cfg)
-  in $R.err(0 - pid) end
+    val in_directory =  $extfcall(int, "_spawn_get_directory_failed") 
+  in
+    if in_directory = 1 then spawn_directory_failed(0 - pid)
+    else spawn_failed(0 - pid)
+  end
 end
+
+(* The forms without a directory: the C is given none, so a chdir cannot
+   fail and spawn_directory_failed does not come; its errno is kept all the same. *)
+fn _result_of_outcome {sin,sout,serr:bool}
+  (o: spawn_outcome(sin, sout, serr)): $R.result(spawn_pipes(sin, sout, serr), int) =
+  case+ o of
+  | ~spawn_started(sp) => $R.ok(sp)
+  | ~spawn_failed(e) => $R.err(e)
+  | ~spawn_directory_failed(e) => $R.err(e)
+
+fn _spawn_raw
+  {lp:agz}
+  {la:agz}{na:pos}
+  {le:agz}{ne:pos}
+  {sin:bool}{sout:bool}{serr:bool}
+  (path: !$A.borrow(byte, lp, 524288),
+   argv: !$A.borrow(byte, la, na), argv_count: int,
+   envp: !$A.borrow(byte, le, ne), envp_count: int,
+   stdin_cfg: stream_config(sin),
+   stdout_cfg: stream_config(sout),
+   stderr_cfg: stream_config(serr))
+  : $R.result(spawn_pipes(sin, sout, serr), int) =
+  _result_of_outcome(_spawn_ptrs(
+     $UNSAFE.castvwtp1{ptr}(path) , the_null_ptr,
+     $UNSAFE.castvwtp1{ptr}(argv) , argv_count,
+     $UNSAFE.castvwtp1{ptr}(envp) , envp_count, ~1,
+    stdin_cfg, stdout_cfg, stderr_cfg))
 
 implement child_wait(c) = let
   val+ ~child_mk(pid) = c
@@ -715,6 +935,76 @@ in
   else if kind = 2 then child_ended(child_wait_failed(number))
   else child_ended(child_wait_unexpected(number))
 end
+
+(* signal-send: the index of a signal in _proc_signals *)
+fn _signal_index (s: signal_name): [w:nat | w < 9] int w =
+  case+ s of
+  | signal_hangup() => 0
+  | signal_interrupt() => 1
+  | signal_quit() => 2
+  | signal_kill() => 3
+  | signal_terminate() => 4
+  | signal_user1() => 5
+  | signal_user2() => 6
+  | signal_stop() => 7
+  | signal_continue() => 8
+
+fn _signal_send (pid: int, s: signal_name): signal_outcome = let
+  var number: int = 0
+  val kind =  $extfcall(int, "_proc_signal", pid, _signal_index(s), addr@number) 
+in
+  if kind = 0 then signal_sent()
+  else if kind = 1 then signal_no_process()
+  else if kind = 2 then signal_not_permitted()
+  else signal_unexpected(number)
+end
+
+implement child_signal(c, s) = let
+  val+ @unreaped_child_mk(pid) = c
+  val p = pid
+  prval () = fold@(c)
+in _signal_send(p, s) end
+
+implement unreaped_wait(c) = let
+  val+ ~unreaped_child_mk(pid) = c
+  var number: int = 0
+  val kind =  $extfcall(int, "_proc_wait_outcome", pid, 0, addr@number) 
+in
+  if kind = 0 then child_exited(number)
+  else if kind = 1 then child_signaled(number)
+  else if kind = 2 then child_wait_failed(number)
+  else child_wait_unexpected(number)
+end
+
+implement unreaped_try_wait(c) = let
+  val+ ~unreaped_child_mk(pid) = c
+  var number: int = 0
+  val kind =  $extfcall(int, "_proc_wait_outcome", pid, 1, addr@number) 
+in
+  if kind = 4 then unreaped_running(unreaped_child_mk(pid))
+  else if kind = 0 then unreaped_ended(child_exited(number))
+  else if kind = 1 then unreaped_ended(child_signaled(number))
+  else if kind = 2 then unreaped_ended(child_wait_failed(number))
+  else unreaped_ended(child_wait_unexpected(number))
+end
+
+implement unreaped_pid(c) = let
+  val+ @unreaped_child_mk(pid) = c
+  val p = pid
+  prval () = fold@(c)
+in p end
+
+(* unreaped-child: a spawned as the published spawn_pipes *)
+fn _spawned_as_pipes {sin,sout,serr:bool}
+  (r: $R.result(spawned(sin, sout, serr), int)): $R.result(spawn_pipes(sin, sout, serr), int) =
+  case+ r of
+  | ~$R.ok(sp) => let
+      val+ ~spawned_mk(c, i, o, e) = sp
+      val+ ~unreaped_child_mk(pid) = c
+    in $R.ok(spawn_pipes_mk(child_mk(pid), i, o, e)) end
+  | ~$R.err(n) => $R.err(n)
+
+implement pid_signal {p} (pid, s) = _signal_send(pid, s)
 
 implement child_pid(c) = let
   val+ @child_mk(pid) = c
@@ -802,23 +1092,26 @@ fn _spawn_raw_proved
   (nul: NUL_AT(cs, np, k) | path: !$A.cborrow(lp, np, cs),
    argv: !$A.borrow(byte, la, na), argv_count: int,
    envp: !$A.borrow(byte, le, ne), envp_count: int,
+   address_limit: int,
    stdin_cfg: stream_config(sin),
    stdout_cfg: stream_config(sout),
    stderr_cfg: stream_config(serr))
-  : $R.result(spawn_pipes(sin, sout, serr), int) = let
+  : $R.result(spawned(sin, sout, serr), int) = let
   val sin_mode = _cfg_mode(stdin_cfg)
   val sin_fd = _cfg_fd(stdin_cfg)
   val sout_mode = _cfg_mode(stdout_cfg)
   val sout_fd = _cfg_fd(stdout_cfg)
   val serr_mode = _cfg_mode(stderr_cfg)
   val serr_fd = _cfg_fd(stderr_cfg)
-  val pid =  $extfcall(int, "_proc_spawn",
-    $UNSAFE.castvwtp1{ptr}(path),
+  (* unreaped-child: _proc_spawn returns the child's pid (> 0) or minus an
+     errno; the branch on it below is what proves the pid positive *)
+  val pid =  $extfcall([r:int] int r, "_proc_spawn",
+    $UNSAFE.castvwtp1{ptr}(path), the_null_ptr,
     $UNSAFE.castvwtp1{ptr}(argv), argv_count,
     $UNSAFE.castvwtp1{ptr}(envp), envp_count,
-    sin_mode, sin_fd, sout_mode, sout_fd, serr_mode, serr_fd) 
+    sin_mode, sin_fd, sout_mode, sout_fd, serr_mode, serr_fd, address_limit) 
 in
-  if pid >= 0 then let
+  if pid > 0 then let
     val stdin_pfd =  $extfcall(int, "_spawn_get_stdin_fd") 
     val stdout_pfd =  $extfcall(int, "_spawn_get_stdout_fd") 
     val stderr_pfd =  $extfcall(int, "_spawn_get_stderr_fd") 
@@ -829,7 +1122,7 @@ in
     val () = _consume_cfg(stdout_cfg)
     val () = _consume_cfg(stderr_cfg)
   in
-    $R.ok(spawn_pipes_mk(child_mk(pid), sin_end, sout_end, serr_end))
+    $R.ok(spawned_mk(unreaped_child_mk(pid), sin_end, sout_end, serr_end))
   end
   else let
     val () = _consume_cfg(stdin_cfg)
@@ -850,7 +1143,16 @@ implement path_of_string_proved {sn} (s) = let
   prval nul = NUL_mk(len_ok, nul_ok)
 in (nul | a) end
 
-implement spawn_proved {sin}{sout}{serr}{lp}{np}{cs}{k}
+(* E2BIG, as _too_big, for the unreaped spawns *)
+fn _spawned_too_big {sin,sout,serr:bool}
+  (stdin_cfg: stream_config(sin), stdout_cfg: stream_config(sout), stderr_cfg: stream_config(serr))
+  : $R.result(spawned(sin, sout, serr), int) = let
+  val () = _consume_cfg(stdin_cfg)
+  val () = _consume_cfg(stdout_cfg)
+  val () = _consume_cfg(stderr_cfg)
+in $R.err(E2BIG) end
+
+implement spawn_unreaped {sin}{sout}{serr}{lp}{np}{cs}{k}
   (nul | path, argv, envp, stdin_cfg, stdout_cfg, stderr_cfg) = let
   val @(argv_b, argc, argv_fits) = _build_from_list(argv)
   val @(argv_arr, _) = $B.into_arr(argv_b)
@@ -859,20 +1161,30 @@ implement spawn_proved {sin}{sout}{serr}{lp}{np}{cs}{k}
   val @(envp_arr, _) = $B.into_arr(envp_b)
   val @(fz_e, bv_e) = $A.freeze<byte>(envp_arr)
   val r = (if argv_fits && envp_fits then
-    _spawn_raw_proved(nul | path, bv_a, argc, bv_e, envp_c, stdin_cfg, stdout_cfg, stderr_cfg)
-    else _too_big(stdin_cfg, stdout_cfg, stderr_cfg)): $R.result(spawn_pipes(sin, sout, serr), int)
+    _spawn_raw_proved(nul | path, bv_a, argc, bv_e, envp_c, ~1, stdin_cfg, stdout_cfg, stderr_cfg)
+    else _spawned_too_big(stdin_cfg, stdout_cfg, stderr_cfg)): $R.result(spawned(sin, sout, serr), int)
   val () = $A.drop<byte>(fz_a, bv_a)
   val () = $A.free<byte>($A.thaw<byte>(fz_a))
   val () = $A.drop<byte>(fz_e, bv_e)
   val () = $A.free<byte>($A.thaw<byte>(fz_e))
 in r end
 
-implement spawn_inherit_env_proved {sin}{sout}{serr}{lp}{np}{cs}{k}
+implement spawn_inherit_env_unreaped {sin}{sout}{serr}{lp}{np}{cs}{k}
   (nul | path, argv, stdin_cfg, stdout_cfg, stderr_cfg) =
-  spawn_inherit_env_with_proved(nul | path, argv, $L.list_vt_nil(), stdin_cfg, stdout_cfg, stderr_cfg)
+  spawn_inherit_env_with_unreaped(nul | path, argv, $L.list_vt_nil(), stdin_cfg, stdout_cfg, stderr_cfg)
 
-implement spawn_inherit_env_with_proved {sin}{sout}{serr}{lp}{np}{cs}{k}
-  (nul | path, argv, extra, stdin_cfg, stdout_cfg, stderr_cfg) = let
+(* The parent's environment plus extra; address_limit < 0 is no limit (address-limit) *)
+fn _spawn_env_with
+  {sin:bool}{sout:bool}{serr:bool}
+  {lp:agz}{np:pos}{cs:$A.cells}{k:nat | k < np}
+  (nul: NUL_AT(cs, np, k) | path: !$A.cborrow(lp, np, cs),
+   argv: $L.listv(arg_entry),
+   extra: $L.listv(arg_entry),
+   address_limit: int,
+   stdin_cfg: stream_config(sin),
+   stdout_cfg: stream_config(sout),
+   stderr_cfg: stream_config(serr))
+  : $R.result(spawned(sin, sout, serr), int) = let
   val @(argv_b, argc, argv_fits) = _build_from_list(argv)
   val @(argv_arr, _) = $B.into_arr(argv_b)
   val @(fz_a, bv_a) = $A.freeze<byte>(argv_arr)
@@ -880,8 +1192,57 @@ implement spawn_inherit_env_with_proved {sin}{sout}{serr}{lp}{np}{cs}{k}
   val @(envp_arr, _) = $B.into_arr(envp_b)
   val @(fz_e, bv_e) = $A.freeze<byte>(envp_arr)
   val r = (if argv_fits && extra_fits then
-    _spawn_raw_proved(nul | path, bv_a, argc, bv_e, ~(extra_c + 1), stdin_cfg, stdout_cfg, stderr_cfg)
-    else _too_big(stdin_cfg, stdout_cfg, stderr_cfg)): $R.result(spawn_pipes(sin, sout, serr), int)
+    _spawn_raw_proved(nul | path, bv_a, argc, bv_e, ~(extra_c + 1), address_limit, stdin_cfg, stdout_cfg, stderr_cfg)
+    else _spawned_too_big(stdin_cfg, stdout_cfg, stderr_cfg)): $R.result(spawned(sin, sout, serr), int)
+  val () = $A.drop<byte>(fz_a, bv_a)
+  val () = $A.free<byte>($A.thaw<byte>(fz_a))
+  val () = $A.drop<byte>(fz_e, bv_e)
+  val () = $A.free<byte>($A.thaw<byte>(fz_e))
+in r end
+
+(* The published proved spawns are the unreaped ones with the child given as a
+   child (unreaped-child) *)
+implement spawn_inherit_env_with_unreaped {sin}{sout}{serr}{lp}{np}{cs}{k}
+  (nul | path, argv, extra, stdin_cfg, stdout_cfg, stderr_cfg) =
+  _spawn_env_with(nul | path, argv, extra, ~1, stdin_cfg, stdout_cfg, stderr_cfg)
+
+implement spawn_proved {sin}{sout}{serr}{lp}{np}{cs}{k}
+  (nul | path, argv, envp, stdin_cfg, stdout_cfg, stderr_cfg) =
+  _spawned_as_pipes(spawn_unreaped(nul | path, argv, envp, stdin_cfg, stdout_cfg, stderr_cfg))
+
+implement spawn_inherit_env_proved {sin}{sout}{serr}{lp}{np}{cs}{k}
+  (nul | path, argv, stdin_cfg, stdout_cfg, stderr_cfg) =
+  _spawned_as_pipes(spawn_inherit_env_unreaped(nul | path, argv, stdin_cfg, stdout_cfg, stderr_cfg))
+
+implement spawn_inherit_env_with_proved {sin}{sout}{serr}{lp}{np}{cs}{k}
+  (nul | path, argv, extra, stdin_cfg, stdout_cfg, stderr_cfg) =
+  _spawned_as_pipes(spawn_inherit_env_with_unreaped(nul | path, argv, extra, stdin_cfg, stdout_cfg, stderr_cfg))
+
+implement spawn_inherit_env_with_address_limit {sin}{sout}{serr}{lp}{np}{cs}{k}{bytes}
+  (nul | path, argv, extra, address_limit_bytes, stdin_cfg, stdout_cfg, stderr_cfg) =
+  _spawned_as_pipes(_spawn_env_with(nul | path, argv, extra, address_limit_bytes, stdin_cfg, stdout_cfg, stderr_cfg))
+
+(* spawn-directory: both NULs proved, the C reads path and directory as strings. *)
+implement spawn_in_directory_proved {sin}{sout}{serr}{lp}{np}{cs}{k}{ld}{nd}{ds}{kd}
+  (nul, directory_nul | path, directory, argv, extra, stdin_cfg, stdout_cfg, stderr_cfg) = let
+  val @(argv_b, argc, argv_fits) = _build_from_list(argv)
+  val @(argv_arr, _) = $B.into_arr(argv_b)
+  val @(fz_a, bv_a) = $A.freeze<byte>(argv_arr)
+  val @(envp_b, extra_c, extra_fits) = _build_from_list(extra)
+  val @(envp_arr, _) = $B.into_arr(envp_b)
+  val @(fz_e, bv_e) = $A.freeze<byte>(envp_arr)
+  val r = (if argv_fits && extra_fits then
+    _spawn_ptrs(
+       $UNSAFE.castvwtp1{ptr}(path) ,
+       $UNSAFE.castvwtp1{ptr}(directory) ,
+       $UNSAFE.castvwtp1{ptr}(bv_a) , argc,
+       $UNSAFE.castvwtp1{ptr}(bv_e) , ~(extra_c + 1), ~1,
+      stdin_cfg, stdout_cfg, stderr_cfg)
+    else let
+      val () = _consume_cfg(stdin_cfg)
+      val () = _consume_cfg(stdout_cfg)
+      val () = _consume_cfg(stderr_cfg)
+    in spawn_failed(E2BIG) end): spawn_outcome(sin, sout, serr)
   val () = $A.drop<byte>(fz_a, bv_a)
   val () = $A.free<byte>($A.thaw<byte>(fz_a))
   val () = $A.drop<byte>(fz_e, bv_e)
@@ -906,3 +1267,652 @@ implement exec_inherit_env_with {lp}{np}{cs}{k} (nul | path, argv, extra) = let
   val () = $A.drop<byte>(fz_e, bv_e)
   val () = $A.free<byte>($A.thaw<byte>(fz_e))
 in e end
+
+(* ============================================================
+   Clocks (process#120, keyword: clock)
+   ============================================================ *)
+
+
+%{#
+#ifndef _PROCESS_CLOCK_DEFINED
+#define _PROCESS_CLOCK_DEFINED
+#include <errno.h>
+#include <time.h>
+/* clock: clock_gettime of CLOCK_REALTIME (wall) or CLOCK_MONOTONIC, decoded
+   once: kind 0 read (tv_nsec in [0, 1e9)), 1 failed (errno in *error),
+   2 read with tv_nsec out of that range (both raw). */
+static int _proc_clock_read(int wall, long long *seconds, long long *nanoseconds, int *error) {
+  struct timespec now;
+  if (clock_gettime(wall ? CLOCK_REALTIME : CLOCK_MONOTONIC, &now) != 0) {
+    *error = errno; return 1;
+  }
+  *seconds = (long long)now.tv_sec;
+  *nanoseconds = (long long)now.tv_nsec;
+  if (now.tv_nsec < 0 || now.tv_nsec >= 1000000000L) return 2;
+  return 0;
+}
+/* clock: kind 0's nanoseconds, in range by _proc_clock_read's decoding. */
+static int _proc_clock_nanoseconds(long long nanoseconds) { return (int)nanoseconds; }
+/* clock wait: nanosleep, resumed with what is left after EINTR; 0 or errno. */
+static int _proc_clock_wait(int seconds, int nanoseconds) {
+  struct timespec want, left;
+  want.tv_sec = seconds;
+  want.tv_nsec = nanoseconds;
+  while (nanosleep(&want, &left) != 0) {
+    if (errno != EINTR) return errno;
+    want = left;
+  }
+  return 0;
+}
+#endif
+%}
+
+
+(* A reading of the monotonic clock (CLOCK_MONOTONIC: never set, never
+   stepped, from an unspecified start), each outcome its own constructor.
+   monotonic_at: seconds and nanoseconds (under 1000000000) since the start.
+   monotonic_failed: clock_gettime failed with that errno.
+   monotonic_unexpected: it answered nanoseconds outside [0, 1000000000),
+   kept raw with the seconds. Its own type, so it is never taken for a wall
+   reading. *)
+
+
+
+
+
+(* A reading of the wall clock (CLOCK_REALTIME: seconds since 1970-01-01
+   UTC, which the system may set or step), each outcome its own constructor,
+   as for monotonic_reading. *)
+
+
+
+
+
+(* The answer of a clock wait: the time has passed, or nanosleep failed
+   with that errno (an interruption by a signal is resumed, not a failure). *)
+
+
+
+
+(* Reads the monotonic clock. *)
+
+
+(* Reads the wall clock. *)
+
+
+(* Waits for seconds and nanoseconds (under 1000000000) of time, the
+   arguments of nanosleep, so a wait it refuses (EINVAL) has no type. *)
+
+
+
+implement monotonic_now() = let
+  var seconds: llint = 0LL
+  var nanoseconds: llint = 0LL
+  var error: int = 0
+  val kind =  $extfcall(int, "_proc_clock_read", 0, addr@seconds, addr@nanoseconds, addr@error) 
+in
+  if kind = 0 then monotonic_at(seconds, 
+    $extfcall([ns:nat | ns < 1000000000] int ns, "_proc_clock_nanoseconds", nanoseconds) )
+  else if kind = 1 then monotonic_failed(error)
+  else monotonic_unexpected(seconds, nanoseconds)
+end
+
+implement wall_now() = let
+  var seconds: llint = 0LL
+  var nanoseconds: llint = 0LL
+  var error: int = 0
+  val kind =  $extfcall(int, "_proc_clock_read", 1, addr@seconds, addr@nanoseconds, addr@error) 
+in
+  if kind = 0 then wall_at(seconds, 
+    $extfcall([ns:nat | ns < 1000000000] int ns, "_proc_clock_nanoseconds", nanoseconds) )
+  else if kind = 1 then wall_failed(error)
+  else wall_unexpected(seconds, nanoseconds)
+end
+
+implement clock_wait {s}{ns} (seconds, nanoseconds) = let
+  val e =  $extfcall(int, "_proc_clock_wait", seconds, nanoseconds) 
+in
+  if e = 0 then clock_waited() else clock_wait_failed(e)
+end
+
+(* ============================================================
+   Run or fail (process#130, keyword: run-or-fail)
+   ============================================================ *)
+
+
+%{#
+#ifndef _PROCESS_RUN_OR_FAIL_DEFINED
+#define _PROCESS_RUN_OR_FAIL_DEFINED
+#include <errno.h>
+#include <poll.h>
+#include <unistd.h>
+/* run-or-fail: waits (poll) until the child's stdout (output_fd) or stderr
+   (error_fd) can be read, a stream that has ended being < 0 (poll skips it),
+   and reads once from it into buf[0, len): the count, 0 when that stream
+   ended. The kind (*stream) is 0 for stdout, 1 for stderr, 2 when poll or
+   read failed (the errno in *error, the count 0); _read_ready decodes it once.
+   Both calls are retried on EINTR. Trusted: the count is at most len, and buf
+   holds len bytes. poll, not a thread per stream (Go) or Python's
+   communicate: one process, no threads, POSIX on Linux, macOS and the BSDs. */
+static int _proc_read_ready(int output_fd, int error_fd, char *buf, int len,
+                            int *stream, int *error) {
+  struct pollfd fds[2];
+  int r, which;
+  ssize_t n;
+  fds[0].fd = output_fd; fds[0].events = POLLIN; fds[0].revents = 0;
+  fds[1].fd = error_fd; fds[1].events = POLLIN; fds[1].revents = 0;
+  do { r = poll(fds, 2, -1); } while (r < 0 && errno == EINTR);
+  if (r < 0) { *stream = 2; *error = errno; return 0; }
+  which = fds[0].revents ? 0 : 1;
+  do { n = read(fds[which].fd, buf, (size_t)len); } while (n < 0 && errno == EINTR);
+  if (n < 0) { *stream = 2; *error = errno; return 0; }
+  *stream = which;
+  return (int)n;
+}
+#endif
+%}
+
+
+(* run-or-fail: how a run that did not succeed ended, each kind its own
+   constructor. run_not_started: the spawn's errno (ENOENT, 2, for a program
+   found nowhere on PATH). run_exited: a status other than 0. run_signaled: the
+   signal that ended it. run_wait_failed: waitpid's errno. run_wait_unexpected:
+   the raw status waitpid answered, neither an exit nor a signal.
+   run_output_failed: poll or read of its stdout or stderr failed, the errno.
+   run_output_too_long: it wrote more than _OUTPUT_MAX bytes to them, together.
+   run_output_unexpected: the C that reads them answered a kind that is none of
+   stdout, stderr or a failure, kept raw. *)
+
+
+
+
+
+
+
+
+
+
+(* run-or-fail: the error of run_or_fail: the command (the program and its
+   arguments, joined by spaces), how it ended, and what it wrote to stderr. *)
+
+
+
+(* run-or-fail: runs the program (a name without '/' is looked up on PATH)
+   with the arguments (the program is added before them as argv[0]), the
+   parent's environment, stdin /dev/null, and stdout and stderr read until
+   both end; then waits for it. Its stdout when it exited with status 0, else
+   the failure (run_failure_message says it). Added beside the spawn and wait
+   API, which it calls (spawn_inherit_env_unreaped, unreaped_wait) and leaves
+   unchanged. Tested by the $UNITTEST.run block at the end of this file (bats
+   test), tests/dynamic/runorfail (valgrind) and tests/static accept/run-end-all,
+   reject/run-end-not-matched. *)
+
+
+
+(* run-or-fail: the message of a failure, in one place: "<command> failed:
+   <what>", a line; its stderr, or a line that it wrote none; "next step:
+   <step>", a line. Each kind has its own words and its own step. *)
+
+
+(* run-or-fail: the bytes read from a child's stream at a time, and the most
+   its stdout and stderr may hold together: the bytes read are an int, and the
+   bound is _drain's termination metric *)
+#define _READ_SIZE 65536
+#define _OUTPUT_MAX 1073741824
+
+fn _rope_free (r: $B.sized_rope): void = $B.rope_sized_list_free($B.sized_rope_chunks(r))
+
+(* run-or-fail: the arguments, each appended to command after a space; the
+   list is given back as it was *)
+fun _arguments_shown {n:nat} .<n>.
+  (command: !$B.sized_rope, xs: $L.list_vt(arg_entry, n)): $L.list_vt(arg_entry, n) =
+  case+ xs of
+  | ~$L.list_vt_nil() => $L.list_vt_nil()
+  | ~$L.list_vt_cons(@(entry, used), rest) => let
+      val () = $B.sized_rope_put(command, 32)
+      val @(frozen, view) = $A.freeze<byte>(entry)
+      val () = $B.sized_rope_copy(command, view, 0, used)
+      val () = $A.drop<byte>(frozen, view)
+      val entry = $A.thaw<byte>(frozen)
+    in $L.list_vt_cons(@(entry, used), _arguments_shown(command, rest)) end
+
+(* run-or-fail: how the reading of a child's streams ended *)
+datavtype _drained =
+  | _drained_all of ()
+  | _drain_failed of (int)
+  | _drain_too_long of ()
+  | _drain_unexpected of (int)
+
+(* run-or-fail: one answer of _proc_read_ready, decoded once: count bytes of
+   stdout or of stderr (0: that stream ended), poll or read failed with the
+   errno, or a kind that is none of these, raw *)
+datavtype _ready =
+  | {k:nat | k <= _READ_SIZE} _ready_output of (int k)
+  | {k:nat | k <= _READ_SIZE} _ready_errors of (int k)
+  | _ready_failed of (int)
+  | _ready_unexpected of (int)
+
+fn _read_ready {l:agz} (buffer: !$A.arr(byte, l, _READ_SIZE), output_fd: int, error_fd: int): _ready = let
+  var stream: int = 0
+  var error: int = 0
+  val count =  $extfcall([k:nat | k <= _READ_SIZE] int k, "_proc_read_ready",
+    output_fd, error_fd, $UNSAFE.castvwtp1{ptr}(buffer), _READ_SIZE, addr@stream, addr@error) 
+in
+  if stream = 0 then _ready_output(count)
+  else if stream = 1 then _ready_errors(count)
+  else if stream = 2 then _ready_failed(error)
+  else _ready_unexpected(stream)
+end
+
+(* run-or-fail: reads the child's stdout into output and its stderr into
+   errors until both end (a stream that ended is -1, which poll skips), so
+   a child that fills one pipe while the other is read does not block. open
+   is the streams not yet ended and read the bytes read: each step reads a
+   byte or ends a stream, which is the metric. *)
+fun _drain {l:agz}{open:nat}{read:nat | read <= _OUTPUT_MAX} .<_OUTPUT_MAX - read, open>.
+  (buffer: $A.arr(byte, l, _READ_SIZE), output_fd: int, error_fd: int, open: int open, read: int read,
+   output: !$B.sized_rope, errors: !$B.sized_rope): @($A.arr(byte, l, _READ_SIZE), _drained) =
+  if open = 0 then @(buffer, _drained_all())
+  else (case+ _read_ready(buffer, output_fd, error_fd) of
+    | ~_ready_failed(errno) => @(buffer, _drain_failed(errno))
+    | ~_ready_unexpected(kind) => @(buffer, _drain_unexpected(kind))
+    | ~_ready_output(count) =>
+      if count = 0 then _drain(buffer, ~1, error_fd, open - 1, read, output, errors)
+      else if read + count > _OUTPUT_MAX then @(buffer, _drain_too_long())
+      else let
+        val @(frozen, view) = $A.freeze<byte>(buffer)
+        val () = $B.sized_rope_copy(output, view, 0, count)
+        val () = $A.drop<byte>(frozen, view)
+      in _drain($A.thaw<byte>(frozen), output_fd, error_fd, open, read + count, output, errors) end
+    | ~_ready_errors(count) =>
+      if count = 0 then _drain(buffer, output_fd, ~1, open - 1, read, output, errors)
+      else if read + count > _OUTPUT_MAX then @(buffer, _drain_too_long())
+      else let
+        val @(frozen, view) = $A.freeze<byte>(buffer)
+        val () = $B.sized_rope_copy(errors, view, 0, count)
+        val () = $A.drop<byte>(frozen, view)
+      in _drain($A.thaw<byte>(frozen), output_fd, error_fd, open, read + count, output, errors) end)
+
+(* run-or-fail: the raw descriptor of a pipe's end *)
+fn _pipe_raw (p: !pipe_end(true)): int = let
+  val+ @pipe_fd(f) = p
+  val+ @$F.fd_mk(raw) = f
+  val r = raw
+  prval () = fold@(f)
+  prval () = fold@(p)
+in r end
+
+(* run-or-fail: a wait's outcome that is not said, as the reading of the
+   streams failed first (the run_end says that) *)
+fn _outcome_free (outcome: child_outcome): void =
+  case+ outcome of
+  | ~child_exited(_) => ()
+  | ~child_signaled(_) => ()
+  | ~child_wait_failed(_) => ()
+  | ~child_wait_unexpected(_) => ()
+
+(* run-or-fail: the answer of a run whose streams were read, from how the
+   reading ended and how the child ended: its stdout only for an exit of 0 *)
+fn _answer_of (command: $B.sized_rope, drained: _drained, outcome: child_outcome,
+  output: $B.sized_rope, errors: $B.sized_rope): $R.result($B.sized_rope, run_failure) =
+  case+ drained of
+  | ~_drain_failed(errno) => let
+      val () = _outcome_free(outcome)
+      val () = _rope_free(output)
+    in $R.err(run_failure_mk(command, run_output_failed(errno), errors)) end
+  | ~_drain_too_long() => let
+      val () = _outcome_free(outcome)
+      val () = _rope_free(output)
+    in $R.err(run_failure_mk(command, run_output_too_long(), errors)) end
+  | ~_drain_unexpected(kind) => let
+      val () = _outcome_free(outcome)
+      val () = _rope_free(output)
+    in $R.err(run_failure_mk(command, run_output_unexpected(kind), errors)) end
+  | ~_drained_all() => (case+ outcome of
+      | ~child_exited(status) =>
+        if status = 0 then let
+          val () = _rope_free(command)
+          val () = _rope_free(errors)
+        in $R.ok(output) end
+        else let
+          val () = _rope_free(output)
+        in $R.err(run_failure_mk(command, run_exited(status), errors)) end
+      | ~child_signaled(signal) => let
+          val () = _rope_free(output)
+        in $R.err(run_failure_mk(command, run_signaled(signal), errors)) end
+      | ~child_wait_failed(errno) => let
+          val () = _rope_free(output)
+        in $R.err(run_failure_mk(command, run_wait_failed(errno), errors)) end
+      | ~child_wait_unexpected(status) => let
+          val () = _rope_free(output)
+        in $R.err(run_failure_mk(command, run_wait_unexpected(status), errors)) end)
+
+implement run_or_fail {sn} (program, arguments) = let
+  val command = $B.sized_rope_create()
+  val () = $B.sized_rope_bput(command, program)
+  val arguments = _arguments_shown(command, arguments)
+  var name = $B.create()
+  val () = $B.bput(name, program)
+  val @(name_array, name_used) = $B.into_arr(name)
+  val (nul | path) = path_of_string_proved(program)
+  val @(frozen, view) = $A.barr_freeze(path)
+  val spawned = spawn_inherit_env_unreaped(nul | view,
+    $L.list_vt_cons(@(name_array, name_used), arguments), dev_null(), pipe_new(), pipe_new())
+  val () = $A.cborrow_drop(frozen, view)
+  val () = $A.barr_free($A.barr_thaw(frozen))
+in
+  case+ spawned of
+  | ~$R.err(errno) => $R.err(run_failure_mk(command, run_not_started(errno), $B.sized_rope_create()))
+  | ~$R.ok(started) => let
+      val+ ~spawned_mk(child, input, output_end, error_end) = started
+      val () = pipe_end_close(input)
+      val output = $B.sized_rope_create()
+      val errors = $B.sized_rope_create()
+      val @(buffer, drained) = _drain($A.alloc<byte>(_READ_SIZE),
+        _pipe_raw(output_end), _pipe_raw(error_end), 2, 0, output, errors)
+      val () = $A.free<byte>(buffer)
+      (* closed before the wait, so a child still writing after a failed read ends *)
+      val () = pipe_end_close(output_end)
+      val () = pipe_end_close(error_end)
+    in _answer_of(command, drained, unreaped_wait(child), output, errors) end
+end
+
+(* run-or-fail: " errno <n> (<strerror>)" *)
+fn _put_errno (message: !$B.sized_rope, errno: int): void = let
+  var number = $B.create()
+  val () = $B.put_int(number, errno)
+  val () = $B.sized_rope_bput(message, " errno ")
+  val () = $B.sized_rope_append(message, number)
+  val text = $A.alloc<byte>(256)
+  val used = os_error_text(errno, text, 256)
+  val @(frozen, view) = $A.freeze<byte>(text)
+  val () = $B.sized_rope_bput(message, " (")
+  val () = $B.sized_rope_copy(message, view, 0, used)
+  val () = $B.sized_rope_bput(message, ")")
+  val () = $A.drop<byte>(frozen, view)
+in $A.free<byte>($A.thaw<byte>(frozen)) end
+
+fn _put_number (message: !$B.sized_rope, n: int): void = let
+  var number = $B.create()
+  val () = $B.put_int(number, n)
+in $B.sized_rope_append(message, number) end
+
+(* run-or-fail: what failed, for each kind *)
+fn _put_what (message: !$B.sized_rope, ending: !run_end): void =
+  case+ ending of
+  | run_not_started(errno) => let
+      val () = $B.sized_rope_bput(message, "could not be started,")
+    in _put_errno(message, errno) end
+  | run_exited(status) => let
+      val () = $B.sized_rope_bput(message, "exited with status ")
+    in _put_number(message, status) end
+  | run_signaled(signal) => let
+      val () = $B.sized_rope_bput(message, "was killed by signal ")
+    in _put_number(message, signal) end
+  | run_wait_failed(errno) => let
+      val () = $B.sized_rope_bput(message, "could not be waited for,")
+    in _put_errno(message, errno) end
+  | run_wait_unexpected(status) => let
+      val () = $B.sized_rope_bput(message, "waitpid answered status ")
+      val () = _put_number(message, status)
+    in $B.sized_rope_bput(message, ", which is neither an exit nor a signal") end
+  | run_output_failed(errno) => let
+      val () = $B.sized_rope_bput(message, "its output could not be read,")
+    in _put_errno(message, errno) end
+  | run_output_too_long() => let
+      val () = $B.sized_rope_bput(message, "it wrote more than ")
+      val () = _put_number(message, _OUTPUT_MAX)
+    in $B.sized_rope_bput(message, " bytes to stdout and stderr together") end
+  | run_output_unexpected(kind) => let
+      val () = $B.sized_rope_bput(message, "the reading of its output answered kind ")
+      val () = _put_number(message, kind)
+    in $B.sized_rope_bput(message, ", which is none of stdout, stderr or a failure") end
+
+(* run-or-fail: the step to take, for each kind *)
+fn _put_step (message: !$B.sized_rope, ending: !run_end): void =
+  case+ ending of
+  | run_not_started(_) =>
+    $B.sized_rope_bput(message, "check that the program is installed, executable and on PATH")
+  | run_exited(_) =>
+    $B.sized_rope_bput(message, "read its standard error above and fix what it names")
+  | run_signaled(_) =>
+    $B.sized_rope_bput(message, "find what sent the signal (a memory or time limit, a person, a crash) and run it again")
+  | run_wait_failed(_) =>
+    $B.sized_rope_bput(message, "its end is not known: check that nothing else in this process reaps its children (SIGCHLD ignored, another waitpid), then run it again")
+  | run_wait_unexpected(_) =>
+    $B.sized_rope_bput(message, "file a bug against bats-lang/process with this message")
+  | run_output_failed(_) =>
+    $B.sized_rope_bput(message, "its output is lost: check this process's limits (open files, memory), then run it again")
+  | run_output_too_long() =>
+    $B.sized_rope_bput(message, "have it write its output to a file, and read the file")
+  | run_output_unexpected(_) =>
+    $B.sized_rope_bput(message, "file a bug against bats-lang/process with this message (_proc_read_ready)")
+
+(* run-or-fail: a kind of end, once said *)
+fn _run_end_free (ending: run_end): void =
+  case+ ending of
+  | ~run_not_started(_) => ()
+  | ~run_exited(_) => ()
+  | ~run_signaled(_) => ()
+  | ~run_wait_failed(_) => ()
+  | ~run_wait_unexpected(_) => ()
+  | ~run_output_failed(_) => ()
+  | ~run_output_too_long() => ()
+  | ~run_output_unexpected(_) => ()
+
+(* run-or-fail: the bytes the chunks hold *)
+fun _chunks_size {k:nat} .<k>. (chunks: !$B.rope_sized_list(k)): int =
+  case+ chunks of
+  | @$B.rope_sized_cons(_, used, rest) => let
+      val size = used + _chunks_size(rest)
+      prval () = fold@(chunks)
+    in size end
+  | $B.rope_sized_nil() => 0
+
+(* run-or-fail: appends the chunks' bytes to message and frees them; the last
+   byte, or last when they hold none *)
+fun _chunks_copy {k:nat} .<k>.
+  (message: !$B.sized_rope, chunks: $B.rope_sized_list(k), last: int): int =
+  case+ chunks of
+  | ~$B.rope_sized_nil() => last
+  | ~$B.rope_sized_cons(chunk, used, rest) => let
+      val @(frozen, view) = $A.freeze<byte>(chunk)
+      val () = $B.sized_rope_copy(message, view, 0, used)
+      val now = (if used > 0 then byte2int0($A.read<byte>(view, used - 1)) else last): int
+      val () = $A.drop<byte>(frozen, view)
+      val () = $A.free<byte>($A.thaw<byte>(frozen))
+    in _chunks_copy(message, rest, now) end
+
+(* run-or-fail: the stderr, ending in a newline, under a line that names it;
+   or a line that it wrote none *)
+fn _put_errors (message: !$B.sized_rope, errors: $B.sized_rope): void = let
+  val chunks = $B.sized_rope_chunks(errors)
+in
+  if _chunks_size(chunks) = 0 then let
+    val () = $B.rope_sized_list_free(chunks)
+  in $B.sized_rope_bput(message, "it wrote nothing to standard error\n") end
+  else let
+    val () = $B.sized_rope_bput(message, "its standard error:\n")
+    val last = _chunks_copy(message, chunks, 10)
+  in if last = 10 then () else $B.sized_rope_put(message, 10) end
+end
+
+implement run_failure_message (f) = let
+  val+ ~run_failure_mk(message, ending, errors) = f
+  val () = $B.sized_rope_bput(message, " failed: ")
+  val () = _put_what(message, ending)
+  val () = $B.sized_rope_put(message, 10)
+  val () = _put_errors(message, errors)
+  val () = $B.sized_rope_bput(message, "next step: ")
+  val () = _put_step(message, ending)
+  val () = $B.sized_rope_put(message, 10)
+  val () = _run_end_free(ending)
+in message end
+
+(* run-or-fail: the tests of every outcome; each failure's message is
+   compared whole (bats test) *)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

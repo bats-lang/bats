@@ -42,7 +42,8 @@ sha=$(pin ATS2_SHA256)
 url=$(pin ATS2_URL)
 [ ${#sha} -eq 64 ] || fail "the pin's sha256 is '$sha'"
 case $url in https://*"/$name.tgz") ;; *) fail "the pin's url is '$url'" ;; esac
-unset BATS_SLOTS BATS_LOCK_DIR BATS_SLOT_HELD BATS_CACHE_DIR
+unset BATS_SLOTS BATS_LOCK_DIR BATS_SLOT_HELD
+export BATS_CACHE_DIR=
 curl -fsSL "$url" -o "$TMP/real.tgz"
 [ "$(sha256sum "$TMP/real.tgz" | cut -d' ' -f1)" = "$sha" ] || fail "the pinned tarball is not the pin"
 FAKE=$TMP/fakebin
