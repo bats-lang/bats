@@ -11,6 +11,7 @@
 #include "share/atspre_staload.hats"
 
 #use array as A
+#use arith as AR
 #use builder as B
 #use env as E
 #use file as F
@@ -25,7 +26,7 @@
 fn now_ms (): llint =
   case+ $P.monotonic_now() of
   | ~$P.monotonic_at(seconds, nanoseconds) =>
-    seconds * 1000LL + $UNSAFE.cast{llint}(nanoseconds) / 1000000LL
+    seconds * 1000LL + g0int2int_int_llint(nanoseconds) / 1000000LL
   | ~$P.monotonic_failed(errno) => let
       val () = println! ("run-fixtures: the monotonic clock failed (errno ", errno, ")")
       val () = exit_void(1)
@@ -35,9 +36,9 @@ fn now_ms (): llint =
       val () = exit_void(1)
     in 0LL end
 
-(* The whole seconds from one reading to a later one *)
-fn whole_seconds (from: llint, later: llint): int =
-  $UNSAFE.cast{int}((later - from) / 1000LL)
+(* The whole seconds from one reading to a later one (a llint: the prelude has no llint to int) *)
+fn whole_seconds (from: llint, later: llint): llint =
+  (later - from) / 1000LL
 
 (* ============================================================
    Printing bytes
@@ -66,12 +67,12 @@ in
 end
 
 (* The seconds in a column of 6 *)
-fn print_padded (s: int): void = let
-  val () = (if s < 10 then print! ("     ")
-    else if s < 100 then print! ("    ")
-    else if s < 1000 then print! ("   ")
-    else if s < 10000 then print! ("  ")
-    else if s < 100000 then print! (" ")
+fn print_padded (s: llint): void = let
+  val () = (if s < 10LL then print! ("     ")
+    else if s < 100LL then print! ("    ")
+    else if s < 1000LL then print! ("   ")
+    else if s < 10000LL then print! ("  ")
+    else if s < 100000LL then print! (" ")
     else ())
 in print! (s) end
 
@@ -96,11 +97,9 @@ in
     val at = now_ms()
     val () = print! (" in ", whole_seconds(last, at), " s")
     val () = print_newline()
-    val () = fileref_flush(stdout_ref)
   in at end
   else let
     val () = print_newline()
-    val () = fileref_flush(stdout_ref)
   in last end
 end
 
@@ -144,7 +143,7 @@ fun pump {lc:agz}{ll:agz}{n:nat | n <= 4096}{f:nat} .<f>.
         val @(m, last2) = feed(chunk, k, 0, line, n, last)
       in pump(fd, chunk, line, m, last2, fuel - 1) end)
 
-fn stream (fd: !$F.fd): void = let
+fn copy_lines (fd: !$F.fd): void = let
   val chunk = $A.alloc<byte>(4096)
   val line = $A.alloc<byte>(4096)
   val () = pump(fd, chunk, line, 0, now_ms(), 1073741824)
@@ -171,16 +170,20 @@ fun word_start {l:agz}{k:nat | k <= 65536}{p:nat | p <= k} .<k - p>.
     val e = word_end(buf, k, p)
   in if e >= k then e else word_start(buf, k, e + 1, n - 1) end
 
+(* A byte put on out (a word is at most 65536 bytes, under the builder's capacity) *)
+fn put_byte_v (out: !$B.builder_v >> $B.builder_v, v: int): void =
+  if $B.length(out) < 524288 then $B.put_char(out, $AR.low_byte(v)) else ()
+
 (* The bytes buf[p, e) put on out *)
-fun copy_bytes {l:agz}{e:nat | e <= 65536}{p:nat | p <= e}{m:nat | m + e - p <= $B.BUILDER_CAP} .<e - p>.
-  (buf: !$A.arr(byte, l, 65536), p: int p, e: int e, out: !$B.builder(m) >> $B.builder(m + e - p)): void =
+fun copy_bytes {l:agz}{e:nat | e <= 65536}{p:nat | p <= e} .<e - p>.
+  (buf: !$A.arr(byte, l, 65536), p: int p, e: int e, out: !$B.builder_v >> $B.builder_v): void =
   if p >= e then ()
   else let
-    val () = $B.put_byte(out, byte2int0($A.get<byte>(buf, p)))
+    val () = put_byte_v(out, byte2int0($A.get<byte>(buf, p)))
   in copy_bytes(buf, p + 1, e, out) end
 
 fn word_range {l:agz}{p,e:nat | p <= e; e <= 65536} (buf: !$A.arr(byte, l, 65536), p: int p, e: int e): $B.builder_v = let
-  var b = $B.create()
+  var b : $B.builder_v = $B.create()
   val () = copy_bytes(buf, p, e, b)
 in b end
 
@@ -194,12 +197,9 @@ in word_range(buf, start, stop) end
    Running a group
    ============================================================ *)
 
-(* A program's path with its NUL proved (process's NUL_AT) *)
-datavtype program =
-  | {l:agz}{n:pos}{cs:$A.cells}{k:nat | k < n} program_mk of ($P.NUL_AT(cs, n, k) | $A.barr(l, n, cs))
-
-(* The bytes of b and a NUL after them, as a program *)
-fn program_of (b: $B.builder_v): program = let
+(* The bytes of b and a NUL after them, with the proof of the NUL (process's NUL_AT) *)
+fn program_of (b: $B.builder_v)
+  : [l:agz][n:pos][cs:$A.cells][k:nat | k < n] ($P.NUL_AT(cs, n, k) | $A.barr(l, n, cs)) = let
   val @(small, len) = $B.into_arr(b)
   val grown = $A.alloc<byte>(len + 1)
   val @(fz, bv) = $A.freeze<byte>(small)
@@ -211,7 +211,8 @@ fn program_of (b: $B.builder_v): program = let
   val (set | a) = $A.barr_set(a, len, 0)
   prval len_ok = $A.setc_len(set, cells)
   prval nul_ok = $A.setc_nth_same(set)
-in program_mk($P.NUL_mk(len_ok, nul_ok) | a) end
+  prval nul = $P.NUL_mk(len_ok, nul_ok)
+in (nul | a) end
 
 fn entry (b: $B.builder_v): $P.arg_entry = let
   val @(a, n) = $B.into_arr(b)
@@ -221,13 +222,11 @@ in @(a, n) end
    it ended by a signal or could not be waited for) *)
 fn run_group {l:agz}{k:nat | k <= 65536}{p,e:nat | p <= e; e <= k}
   (args: !$A.arr(byte, l, 65536), k: int k, p: int p, e: int e): int = let
-  val () = fileref_flush(stdout_ref)
-  val program = program_of(word_range(args, p, e))
-  val+ ~program_mk(nul | exec) = program
+  val (nul | exec) = program_of(word_range(args, p, e))
   val argv = $L.list_vt_cons(entry(word_range(args, p, e)), $L.list_vt_cons(entry(word_at(args, k, 1)),
     $L.list_vt_cons(entry(word_at(args, k, 2)), $L.list_vt_nil())))
   val @(fz, bv) = $A.barr_freeze(exec)
-  val spawned = $P.spawn_inherit_env_proved(nul | bv, argv, $P.dev_null(), $P.pipe_new(), $P.inherit())
+  val spawned = ($P.spawn_inherit_env_proved(nul | bv, argv, $P.dev_null(), $P.pipe_new(), $P.inherit()))
     : $R.result($P.spawn_pipes(false, true, false), int)
   val status = (case+ spawned of
     | ~$R.err(_) => 127
@@ -236,7 +235,7 @@ fn run_group {l:agz}{k:nat | k <= 65536}{p,e:nat | p <= e; e <= k}
         val () = $P.pipe_end_close(in_end)
         val () = $P.pipe_end_close(err_end)
         val+ ~$P.pipe_fd(out_fd) = out_end
-        val () = stream(out_fd)
+        val () = copy_lines(out_fd)
         val () = $R.discard<int><$F.io_error>($F.file_close(out_fd))
       in
         case+ $P.child_wait_outcome(child) of
@@ -256,7 +255,7 @@ in status end
 (* The groups run so far: seconds, and the word of the script *)
 datavtype timed(int) =
   | timed_nil(0) of ()
-  | {n:nat}{p,e:nat | p <= e; e <= 65536} timed_cons(n + 1) of (int, int p, int e, timed(n))
+  | {n:nat}{p,e:nat | p <= e; e <= 65536} timed_cons(n + 1) of (llint, int p, int e, timed(n))
 
 fun free_timed {n:nat} .<n>. (xs: timed(n)): void =
   case+ xs of
@@ -269,14 +268,14 @@ fun reverse {a,b:nat} .<a>. (xs: timed(a), acc: timed(b)): timed(a + b) =
   | ~timed_cons(s, p, e, rest) => reverse(rest, timed_cons(s, p, e, acc))
 
 (* The most seconds of any group, or best when there is none *)
-fun best_seconds {n:nat} .<n>. (xs: !timed(n), best: int): int =
+fun best_seconds {n:nat} .<n>. (xs: !timed(n), best: llint): llint =
   case+ xs of
   | timed_nil() => best
   | timed_cons(s, _, _, rest) => best_seconds(rest, if s > best then s else best)
 
 (* The first group of that many seconds is printed and left out of the answer *)
 fun take_first {l:agz}{n:nat} .<n>.
-  (args: !$A.arr(byte, l, 65536), xs: timed(n), seconds: int): [m:nat | m <= n] timed(m) =
+  (args: !$A.arr(byte, l, 65536), xs: timed(n), seconds: llint): [m:nat | m <= n] timed(m) =
   case+ xs of
   | ~timed_nil() => timed_nil()
   | ~timed_cons(s, p, e, rest) =>
@@ -292,9 +291,9 @@ fun print_slowest {l:agz}{n:nat}{c:nat} .<c>.
   (args: !$A.arr(byte, l, 65536), xs: timed(n), c: int c): void =
   if c <= 0 then free_timed(xs)
   else let
-    val best = best_seconds(xs, ~1)
+    val best = best_seconds(xs, ~1LL)
   in
-    if best < 0 then free_timed(xs)
+    if best < 0LL then free_timed(xs)
     else print_slowest(args, take_first(args, xs, best), c - 1)
   end
 
@@ -321,7 +320,6 @@ fun run_groups {l:agz}{k:nat | k <= 65536}{p:nat | p <= k}{n:nat} .<k - p>.
     val () = print_name(args, p, e)
     val () = (if status = 0 then println! (": ok in ", seconds, " s")
       else println! (": FAILED with status ", status, " in ", seconds, " s"))
-    val () = fileref_flush(stdout_ref)
     val next = (if e >= k then k else e + 1): [r:nat | p < r; r <= k] int r
   in
     if status = 0 then run_groups(args, k, next, started, results2)

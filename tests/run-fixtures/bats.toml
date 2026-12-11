@@ -4,6 +4,7 @@ kind = "bin"
 
 [dependencies]
 "array" = ""
+"arith" = ""
 "builder" = ""
 "env" = ""
 "file" = ""
