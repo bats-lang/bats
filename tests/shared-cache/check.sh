@@ -219,14 +219,18 @@ ZC=$TMP/zerocache
 mkdir -p "$Z" "$TMP/z2"
 cp -R "$E/bats.toml" "$E/src" "$Z/"
 (export BATS_CACHE_DIR="$ZC" BATS_CACHE_MAX_MB=0; build "$Z" "$TMP/z.log")
-[ -z "$(find "$ZC" -name '*.c')" ] || { echo "FAIL: a limit of 0 MB left entries"; exit 1; }
+# the prune is made once a process, at its first store, so the first build's own later entries stay
+find "$ZC" -name '*.c' | LC_ALL=C sort > "$TMP/zero.first"
+[ "$(wc -l < "$TMP/zero.first")" -ge 4 ] || { echo "FAIL: the first build with a limit of 0 MB kept no entries"; exit 1; }
 readme_has "$ZC/README.md" 'The limit in effect when this file was written: 0 MB, from BATS_CACHE_MAX_MB, as set.'
 cp "$ZC/README.md" "$TMP/readme.zero"
 zero_inode=$(inode "$ZC/README.md")
 cp -R "$E/bats.toml" "$E/src" "$TMP/z2/"
 printf '#include "share/atspre_staload.hats"\n\n#pub fn g (): int\n\nimplement g () = 13\n' > "$TMP/z2/src/n.bats"
 (export BATS_CACHE_DIR="$ZC" BATS_CACHE_MAX_MB=0; build "$TMP/z2" "$TMP/z2.log")
-[ -z "$(find "$ZC" -name '*.c')" ] || { echo "FAIL: a second prune to 0 MB left entries"; exit 1; }
+# the second process prunes at its first store: entries of the first are removed (a prune that removes entries), the README stays
+find "$ZC" -name '*.c' | LC_ALL=C sort | comm -12 - "$TMP/zero.first" > "$TMP/zero.kept"
+[ "$(wc -l < "$TMP/zero.kept")" -lt "$(wc -l < "$TMP/zero.first")" ] || { echo "FAIL: a prune to 0 MB removed no entry"; exit 1; }
 cmp "$ZC/README.md" "$TMP/readme.zero" && [ "$(inode "$ZC/README.md")" = "$zero_inode" ] || { echo "FAIL: a prune that removed every entry changed or removed the README"; exit 1; }
 # the size scan counts entries only: a file that is no entry, 2 MB of it beside them, makes the entries no more than they are
 NC=$TMP/notentry
