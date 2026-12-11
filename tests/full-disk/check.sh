@@ -19,8 +19,8 @@
 #    the unlimited check of a clean copy makes, file for file.
 # The limits: one that only the C is over (relative_c's), one that the .dats
 # and the C are over, one that the .sats and everything bigger is over, and
-# 0, which every file with a byte in it is over (the stamp, the keys, the
-# digests: the small writers).
+# 0, which every file with a byte in it is over (the keys, the digests:
+# the small writers).
 # usage: tests/full-disk/check.sh <bats-binary> <repository-dir>
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -146,10 +146,10 @@ try() { # <name> <limit in bytes> <a file name the first error names, or -> [man
     *) echo "FAIL: $1: the reason is not that the file is too large or the space gone:"; cat "$TMP/case$n.log"; exit 1;;
   esac
   # the next check, with room, is the clean build's, file for file (but for
-  # the records of what was judged, the stamp of changed .sats and the
-  # stash of the other mode's build, which hold the history of the runs)
+  # the records of what was judged and the stash of the other mode's build,
+  # which hold the history of the runs)
   run "$d" "$TMP/case$n.next.log" - || { echo "FAIL: $1: the check after it failed"; cat "$TMP/case$n.next.log"; exit 1; }
-  if ! diff -r -x .bats_valid -x .sats_changed -x .stash "$TMP/ref/build" "$d/build" > "$TMP/case$n.diff" 2>&1; then
+  if ! diff -r -x .bats_valid -x .stash "$TMP/ref/build" "$d/build" > "$TMP/case$n.diff" 2>&1; then
     echo "FAIL: $1 (limit $2 bytes): the build/ after the next check is not the clean build's:"
     head -20 "$TMP/case$n.diff"; exit 1
   fi
@@ -161,80 +161,6 @@ try "a .sats and everything bigger that do not fit" "$sats_up" "lib.sats"
 # (every small file fails, each independent writer says so, and the tools bats
 # starts fail too: only the first error and the recovery are asked)
 try "no file with a byte in it fits" 0 - many
-
-# A write that fails at the stamp (bats-lang/bats#335): build/.sats_changed is
-# a directory, so the stamp cannot be written (EISDIR). No size limit singles
-# it out, since it is smaller than any .sats. A project that staloads
-# _bats_inputs.sats or _bats_facts.sats writes the stamp, then that .sats, then
-# its .dats, the order of build.bats (bats-lang/bats#400): the check must fail
-# (status 1), its first error naming the stamp, and write no .sats or .dats;
-# the next check, with the directory gone, is the
-# clean build's, file for file.
-stamp_case() { # <name> <the staloaded file> <its module> <expression>
-  d="$TMP/stamp-$1"
-  mkdir -p "$d/src" "$d/build/.sats_changed"
-  printf '[package]\nname = "stamp"\nkind = "bin"\n' > "$d/bats.toml"
-  printf 'build/\ndist/\n' > "$d/.gitignore"
-  printf '#include "share/atspre_staload.hats"\nstaload X = "%s"\nimplement main0 () = println! (%s)\n' "$2" "$4" > "$d/src/stamp.bats"
-  (cd "$d" && git init -q -b main . && git add -A && git -c user.name=t -c user.email=t@t commit -q -m first)
-  status=0
-  run "$d" "$TMP/stamp-$1.log" - || status=$?
-  if [ "$status" != 1 ]; then
-    echo "FAIL: $1: a stamp that cannot be written: the check ended with status $status, not 1"
-    cat "$TMP/stamp-$1.log"; exit 1
-  fi
-  line=$(grep -a '^error: ' "$TMP/stamp-$1.log" | head -1)
-  case "$line" in
-    "error: cannot write 'build/.sats_changed': "*"(os error "*")") ;;
-    *) echo "FAIL: $1: the first error does not name the stamp:"; cat "$TMP/stamp-$1.log"; exit 1;;
-  esac
-  if [ -e "$d/build/src/$3.dats" ]; then
-    echo "FAIL: $1: the $3.dats was written after the stamp failed"; cat "$TMP/stamp-$1.log"; exit 1
-  fi
-  # the stamp comes before the .sats (bats-lang/bats#400): no .sats after a stamp that failed
-  if [ -e "$d/build/src/$3.sats" ]; then
-    echo "FAIL: $1: the $3.sats was written before the stamp, which failed"; cat "$TMP/stamp-$1.log"; exit 1
-  fi
-  rmdir "$d/build/.sats_changed"
-  run "$d" "$TMP/stamp-$1.next.log" - || { echo "FAIL: $1: the check after it failed"; cat "$TMP/stamp-$1.next.log"; exit 1; }
-  ref="$TMP/stamp-$1-ref"
-  # the same commit (the facts name it), with no build/
-  rm -rf "$ref"; cp -R "$d" "$ref"; rm -rf "$ref/build"
-  run "$ref" "$TMP/stamp-$1-ref.log" - || { echo "FAIL: $1: the clean check failed"; exit 1; }
-  if ! diff -r -x .bats_valid -x .sats_changed -x .stash "$ref/build" "$d/build" > "$TMP/stamp-$1.diff" 2>&1; then
-    echo "FAIL: $1: the build/ after the next check is not the clean build's:"
-    head -20 "$TMP/stamp-$1.diff"; exit 1
-  fi
-  echo "ok   a stamp that cannot be written: $1"
-}
-stamp_case inputs _bats_inputs.sats _bats_inputs '$X.bats_inputs_sha256 ()'
-stamp_case facts _bats_facts.sats _bats_facts '$X.bats_commit_short ()'
-
-# The same for build.bats's own writer (bats-lang/bats#400): a module with a
-# #pub declaration has its .sats written after the stamp, and neither it nor
-# its .dats is written when the stamp cannot be.
-module_dir="$TMP/stamp-module"
-mkdir -p "$module_dir/src" "$module_dir/build/.sats_changed"
-printf '[package]\nname = "stampmodule"\nkind = "lib"\n' > "$module_dir/bats.toml"
-printf '#include "share/atspre_staload.hats"\n#pub fun one (): int\nimplement one () = 1\n' > "$module_dir/src/lib.bats"
-status=0
-run "$module_dir" "$TMP/stamp-module.log" - || status=$?
-if [ "$status" != 1 ]; then
-  echo "FAIL: a module: a stamp that cannot be written: the check ended with status $status, not 1"; cat "$TMP/stamp-module.log"; exit 1
-fi
-line=$(grep -a '^error: ' "$TMP/stamp-module.log" | head -1)
-case "$line" in
-  "error: cannot write 'build/.sats_changed': "*"(os error "*")") ;;
-  *) echo "FAIL: a module: the first error does not name the stamp:"; cat "$TMP/stamp-module.log"; exit 1;;
-esac
-if [ -e "$module_dir/build/src/lib.sats" ] || [ -e "$module_dir/build/src/lib.dats" ]; then
-  echo "FAIL: a module: its .sats or .dats was written although the stamp failed"; cat "$TMP/stamp-module.log"; exit 1
-fi
-rmdir "$module_dir/build/.sats_changed"
-run "$module_dir" "$TMP/stamp-module.next.log" - || { echo "FAIL: a module: the check after it failed"; cat "$TMP/stamp-module.next.log"; exit 1; }
-[ -f "$module_dir/build/src/lib.sats" ] && [ -f "$module_dir/build/src/lib.dats" ] || {
-  echo "FAIL: a module: the check after it did not make the .sats and .dats"; exit 1; }
-echo "ok   a stamp that cannot be written: a module's own .sats"
 
 # A write that fails at the target marker (bats-lang/bats#367): build/.bats_target
 # is a directory (EISDIR). The marker is one byte, so no size limit singles it
@@ -313,7 +239,7 @@ if as_root true 2> "$TMP/sudo.err" && mkdir -p "$TMP/full" && as_root mount -t t
   esac
   as_root mount -o remount,size=64m "$TMP/full"
   run "$TMP/full/app" "$TMP/full.next.log" - || { echo "FAIL: a full tmpfs: the check after it failed"; cat "$TMP/full.next.log"; exit 1; }
-  if ! diff -r -x .bats_valid -x .sats_changed -x .stash "$TMP/ref/build" "$TMP/full/app/build" > "$TMP/full.diff" 2>&1; then
+  if ! diff -r -x .bats_valid -x .stash "$TMP/ref/build" "$TMP/full/app/build" > "$TMP/full.diff" 2>&1; then
     echo "FAIL: a full tmpfs: the build/ after the next check is not the clean build's:"; head -20 "$TMP/full.diff"; exit 1
   fi
   echo "ok   a file system that is full"

@@ -344,7 +344,7 @@ printf 'garbled\n' > "$k"; again "a garbled key"
 rm -f "$k"; again "a missing key"
 head -c 100 "$good" > "$k"; again "a key cut short"
 text_drop_last < "$good" > "$k"; again "a key short of its last line"
-printf '%s\n%s\n' "$(sha256sum "$TMP/app/src/other.bats" | cut -d' ' -f1)" "$(sha256sum build/.sats_changed | cut -d' ' -f1)" > "$k"; again "a key of the old format"
+printf '%s\n%s\n' "$(sha256sum "$TMP/app/src/other.bats" | cut -d' ' -f1)" e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 > "$k"; again "a key of the old format"
 text_set_line 1 'bats-memo 2' < "$good" > "$k"; again "a key of another format"
 last=$(tail -n 2 "$good" | head -n 1)
 text_replace "$last" 0000000000000000000000000000000000000000000000000000000000000000 < "$good" > "$k"; again "a key with a hash changed"

@@ -50,7 +50,7 @@ fn preprocess_changed {l1,l2,l3,ls:agz}{nsa:pos}{msa:nat | msa <= nsa; msa <= 52
    sats_bv: !$A.borrow(byte, l2, n2), ss: int m2,
    dats_bv: !$A.borrow(byte, l3, n3), sd: int m3,
    bv_sa: !$A.borrow(byte, ls, nsa), sl: int msa, hs: $B.builder_v,
-   build_target: target, owner: module_owner, is_unsafe: bool, child: bool): int = let
+   build_target: target, owner: module_owner, is_unsafe: bool): int = let
   (* the .src first emptied, before anything of the module is written: a
      .src that still holds the old hash, beside a .dats or .sats cut short
      by a write that failed, would make them fresh (bats-lang/bats#359) *)
@@ -86,38 +86,13 @@ in
       val () = whole_free(ar, $A.thaw<byte>(fz_src))
       (* Write .sats, unless it holds these bytes already: every module that
          reads it is rebuilt when it changes (its key names it, keyword:
-         build-module-keys). In
-         check and test mode, whose C is never shipped, not when it has
-         only moved (sats_moved): a private declaration added or changed
-         before its #pub ones, as a static test's snippet is, changes no
-         module that staloads it, so only this module is checked again. *)
+         build-module-keys); its write says the names of build/ are to be
+         listed again (write_file_from_rope) *)
       val [ks:int] sc = rope_text(sats)
       val r1 = (if file_has_rope(sats_bv, ss, sc) then true
-        else let
-          (* a child emit takes the stamp alone: others run beside it (keyword: emit jobs) *)
-          val lk = (if child then emit_lock_take() else EmitNotNeeded()): emit_lock
-          val r = (if ~emit_lock_held(lk) then false else let
-            val before = (if is_test_mode() then read_whole_m(sats_bv, ss)
-                          else whole_err($F.NotFound())): whole_file
-            (* the stamp first (see sats_stamp_save): a kill between the two
-               must not leave a C fresh that was built from the older .sats *)
-            val saved = (if is_test_mode() then sats_stamp_save()
-                         else whole_err($F.NotFound())): whole_file
-            val stamped = touch_sats_stamp()
-            val r = (if stamped = 0 then (case+ write_settled(sats_bv, ss, write_file_from_rope(sats_bv, ss, sc)) of
-                | ~Settled() => true
-                | ~Failed() => false)
-              else false): bool
-            val moved = (if r then sats_moved(before, sats_bv, ss)
-              else let
-                val () = (case+ before of
-                  | ~whole_ok(ar, p, _, _) => whole_free(ar, p)
-                  | ~whole_err(_) => ())
-              in false end): bool
-            val () = sats_stamp_end(saved, moved)
-          in r end): bool
-          val () = emit_lock_give(lk)
-        in r end): bool
+        else (case+ write_settled(sats_bv, ss, write_file_from_rope(sats_bv, ss, sc)) of
+          | ~Settled() => true
+          | ~Failed() => false)): bool
       val () = text_list_free(sc)
       val [kd:int] dc = rope_text(dats)
       (* a write that failed stops the module: nothing more of it is written *)
@@ -240,7 +215,7 @@ in
     val () = $A.free<byte>($A.thaw<byte>(fz_sa))
   in end
   else let
-    val rc = preprocess_changed(src_bv, sm, sats_bv, ss, dats_bv, sd, bv_sa, sl, hs, build_target, owner, is_unsafe, false)
+    val rc = preprocess_changed(src_bv, sm, sats_bv, ss, dats_bv, sd, bv_sa, sl, hs, build_target, owner, is_unsafe)
     val () = $A.drop<byte>(fz_sa, bv_sa)
     val () = $A.free<byte>($A.thaw<byte>(fz_sa))
   in
@@ -325,9 +300,9 @@ in e = st + 5 && same(buf, k, st, 0) end
   | EmitArgsCut of ()
 
 (* emit jobs: a child emit, `bats _emit <src> <sats> <dats> <target> <unsafe> <test> <dependency>` (emit_words): the module
-   is emitted as preprocess_one does it in bats itself, with the stamp under the emit lock, and the child exits
-   with the status bits its parent reads (emit_job_end): 1 the emit failed, 2 the build failed, 4 the stamp
-   moved, 8 the emit lock was refused. A cut _emit writes nothing (emit_start starts none over 8191 bytes). *)
+   is emitted as preprocess_one does it in bats itself, and the child exits with the status bits its parent
+   reads (emit_job_end): 1 the emit failed, 2 the build failed, 4 a file of build/ was written, so its names
+   are to be listed again. A cut _emit writes nothing (emit_start starts none over 8191 bytes). *)
 #pub fn emit_main (): emit_call
 
 implement emit_main () = let
@@ -356,11 +331,11 @@ in
         val @(fz_sp, bv_sp) = $A.freeze<byte>(sp)
         val @(fz_ss, bv_ss) = $A.freeze<byte>(ssa)
         val @(fz_sd, bv_sd) = $A.freeze<byte>(sda)
-        (* names_fresh false at the end says the stamp moved (touch_sats_stamp) *)
+        (* names_fresh false at the end says a file of build/ was written (write_file_from_rope) *)
         val () = names_set_fresh(true)
         val @(_, hs, sa, sl) = module_state(bv_sp, sm, bv_sd, sd, true)
         val @(fz_sa, bv_sa) = $A.freeze<byte>(sa)
-        val rc = preprocess_changed(bv_sp, sm, bv_ss, ss, bv_sd, sd, bv_sa, sl, hs, build_target, owner, is_unsafe, true)
+        val rc = preprocess_changed(bv_sp, sm, bv_ss, ss, bv_sd, sd, bv_sa, sl, hs, build_target, owner, is_unsafe)
         val () = $A.drop<byte>(fz_sa, bv_sa)
         val () = $A.free<byte>($A.thaw<byte>(fz_sa))
         val () = $A.drop<byte>(fz_sd, bv_sd)
@@ -371,9 +346,8 @@ in
         val () = $A.free<byte>($A.thaw<byte>(fz_sp))
         val failed = (if rc <> 0 then 1 else 0): int
         val broke = (if has_build_err() then 2 else 0): int
-        val moved = (if names_fresh() then 0 else 4): int
-        val refused = (if emit_lock_refused() then 8 else 0): int
-        val status = failed + broke + moved + refused
+        val wrote = (if names_fresh() then 0 else 4): int
+        val status = failed + broke + wrote
         val () = exit_void(status)
       in EmitRan() end
 end

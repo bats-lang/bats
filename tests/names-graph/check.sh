@@ -26,7 +26,7 @@
 # (app and tool) make the second bin's .dats the write after the first bin's
 # listing and graph. A .hats that the bins include is in their .dats, not their
 # .sats (a bin's .sats keeps a line for each line of its source, and an edit
-# that keeps the line count does not move it, so touch_sats_stamp does not
+# that keeps the line count does not move it, so no .sats write does
 # clear): the write of the .dats is then the clear. Without it the second bin's
 # key keeps a closure with no .hats, and a change to the .hats under its name
 # is not seen by the next check (write_file_from_rope, #348).
