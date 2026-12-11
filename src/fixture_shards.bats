@@ -3,7 +3,7 @@
      checks the pins file, prints the groups of every shard, fails unless each group is in exactly one shard,
      and appends the line shards=[1,2,...] to the output file ($GITHUB_OUTPUT): the matrix of the jobs.
    bats fixture-shards run <pins file> <tests dir> <shard> <bats> <repository>
-     prints the groups of that shard as its first line and runs them with <tests dir>/run-fixtures.sh.
+     prints the groups of that shard as its first line and runs them with <tests dir>/run-fixtures/dist/debug/run_fixtures.
    A group is in the shard the pins file gives it (a line "<group> <shard>"), else in shard
    (sum of the bytes of its name) mod (shards) + 1. The first line of the file is "shards <count>".
    The pins file is src/fixture_shards.txt. The code below reads its arguments with argv[0] = fixture-shards
@@ -550,7 +550,7 @@ fn plan {la:agz}{ka:nat | ka <= 8192} (args: !$A.arr(byte, la, 8192), ka: int ka
   val () = (if append_text(arg_b(args, ka, 4), out) then () else say_and_stop("the output file cannot be written"))
 in end
 
-(* The command's exit status; a shard with no group is not run (run-fixtures.sh would run every group) *)
+(* The command's exit status; a shard with no group is not run (run-fixtures would run every group) *)
 fn run_or_stop (cmd: $B.builder_v, found: int): int =
   if found > 0 then spawn_wait(cmd)
   else let
@@ -569,7 +569,7 @@ fn run {la:agz}{ka:nat | ka <= 8192} (args: !$A.arr(byte, la, 8192), ka: int ka)
   val () = $A.drop<byte>(tfz, tbv)
   val () = $A.free<byte>($A.thaw<byte>(tfz))
   var cmd : $B.builder_v = arg_b(args, ka, 3)
-  val () = put(cmd, "/run-fixtures.sh\n")
+  val () = put(cmd, "/run-fixtures/dist/debug/run_fixtures\n")
   val () = put_builder(cmd, arg_b(args, ka, 5))
   val () = put_byte_v(cmd, 10)
   val () = put_builder(cmd, arg_b(args, ka, 6))

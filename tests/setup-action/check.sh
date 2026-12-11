@@ -16,7 +16,7 @@
 #    the same lines, so it is dropped from both places and from the END alone.
 # usage: tests/setup-action/check.sh <bats-binary> <repository-dir> (the arguments are not used)
 # Non-bats code of ours (quire#646), as the ticket prescribes (bats#511): a check.sh that
-# tests/run-fixtures.sh runs with the others. The programs are awk, which the action itself
+# tests/run-fixtures runs with the others. The programs are awk, which the action itself
 # runs, and the mutants are text edits of them (tests/text.sh); the avenue exhausted is a bats
 # program, which could only be a driver around the same awk and has none to run it (bats#284,
 # open: the test driver that runs a built binary with files and an exit status).

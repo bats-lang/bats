@@ -1,10 +1,10 @@
 #!/bin/sh
-# tests/run-fixtures.sh prints how long each group and each ok case took, live, and ends with the ten slowest groups (bats-lang/bats#595, keyword: fixture-times).
+# tests/run-fixtures (a bats program, bats-lang/bats#775) prints how long each group and each ok case took, live, and ends with the ten slowest groups (bats-lang/bats#595, keyword: fixture-times).
 # A group that sleeps a known number of seconds is reported with that number and listed first.
-# usage: tests/run-fixtures/check.sh <bats-binary> <repository-dir>
+# usage: tests/run-fixtures/check.sh <bats-binary> <repository-dir>; the runner is built first (bats build in tests/run-fixtures)
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-runner=$here/../run-fixtures.sh
+runner=$here/dist/debug/run_fixtures
 . "$here/../keep-on-fail.sh"
 cd "$TMP"
 

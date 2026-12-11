@@ -2,7 +2,7 @@
 # fixture_shards (bats-lang/bats#619, keyword: fixture-shards): the shards of the fixture groups of check.yml.
 # The real pins file places every group of tests/ in exactly one of its shards; a pins file that names a group
 # that is not there, a shard that is not there or no shard count is refused; a shard with no group is not run
-# (run-fixtures.sh with no group would run all of them).
+# (run-fixtures with no group would run none).
 # The tool is the subcommand bats fixture-shards (src/fixture_shards.bats, pins file src/fixture_shards.txt, bats#621) of the compiler under test.
 # usage: tests/fixture-shards-plan/check.sh <bats-binary> <repository-dir>
 set -u
@@ -16,21 +16,22 @@ fail() { echo "FAIL: $*" >&2; echo "--- stdout" >&2; cat "$TMP/out" >&2; echo "-
 : > "$TMP/err"
 tool() { "$BATS" fixture-shards "$@"; }
 
-# a stand-in for run-fixtures.sh that records its arguments, beside one empty group for each group of tests/
+# a stand-in for run-fixtures/dist/debug/run_fixtures that records its arguments, beside one empty group for each group of tests/
 mkdir "$TMP/groups"
 for script in "$HERE"/*/check.sh; do
   name=$(basename "$(dirname "$script")")
   mkdir "$TMP/groups/$name"
   : > "$TMP/groups/$name/check.sh"
 done
-printf '#!/bin/sh\nshift 2\nprintf "%%s\\n" "$@" >> "%s/ran"\n' "$TMP" > "$TMP/groups/run-fixtures.sh"
-chmod +x "$TMP/groups/run-fixtures.sh"
+mkdir -p "$TMP/groups/run-fixtures/dist/debug"
+printf '#!/bin/sh\nshift 2\nprintf "%%s\\n" "$@" >> "%s/ran"\n' "$TMP" > "$TMP/groups/run-fixtures/dist/debug/run_fixtures"
+chmod +x "$TMP/groups/run-fixtures/dist/debug/run_fixtures"
 
 # the real pins file: every group is in exactly one shard, and the matrix is written
 : > "$TMP/github-output"
 tool plan "$PINS" "$TMP/groups" "$TMP/github-output" > "$TMP/out" 2> "$TMP/err" || fail "plan refused the real pins file"
 [ "$(cat "$TMP/github-output")" = "shards=[1,2,3,4]" ] || fail "the matrix is not shards=[1,2,3,4]: $(cat "$TMP/github-output")"
-groups=$(ls "$TMP/groups" | grep -c -v run-fixtures.sh)
+groups=$(ls "$TMP/groups" | wc -l)
 grep -q "^groups: $groups, placed in a shard: $groups\$" "$TMP/out" || fail "not every one of the $groups groups is placed"
 
 # the shards run together are the groups there are, none twice
@@ -62,7 +63,8 @@ printf 'shards 2\n' > "$TMP/pins"
 mkdir "$TMP/one"
 mkdir "$TMP/one/only"
 : > "$TMP/one/only/check.sh"
-cp "$TMP/groups/run-fixtures.sh" "$TMP/one/"
+mkdir -p "$TMP/one/run-fixtures/dist/debug"
+cp "$TMP/groups/run-fixtures/dist/debug/run_fixtures" "$TMP/one/run-fixtures/dist/debug/"
 : > "$TMP/ran"
 for shard in 1 2; do
   if tool run "$TMP/pins" "$TMP/one" "$shard" bats repository > "$TMP/out.$shard" 2> "$TMP/err"; then ok=$shard; else empty=$shard; fi

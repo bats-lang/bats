@@ -147,7 +147,7 @@ fn print_usage(): void = let
   val () = println! ("  fixture-shards plan <pins file> <tests dir> <output file>")
   val () = println! ("                               Check the pins file of the fixture groups, print the groups of every shard and append shards=[1,2,...] to the output file (keyword: fixture-shards)")
   val () = println! ("  fixture-shards run <pins file> <tests dir> <shard> <bats> <repository>")
-  val () = println! ("                               Run the fixture groups of one shard with <tests dir>/run-fixtures.sh (keyword: fixture-shards)")
+  val () = println! ("                               Run the fixture groups of one shard with <tests dir>/run-fixtures/dist/debug/run_fixtures (keyword: fixture-shards)")
   val () = println! ("  completions <shell>          Generate shell completions (bash, zsh, fish)")
   val () = println! ("  fixtures <dir> [--only <member>]... [--bless] [--cold] [--work <dir>] [--memo <dir>] [--prune] [--repository <dir>] [--list-affected <path>...]")
   val () = println! ("                               Run the accept and reject fixtures of <dir> against a copy of the project;")
