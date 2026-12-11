@@ -33,6 +33,7 @@ staload "fixtures.sats"
 staload "pins.sats"
 staload "affected.sats"
 staload "merge_proof.sats"
+staload "review_template.sats"
 staload "merge_group_run.sats"
 staload "pins_check.sats"
 staload "check_push.sats"
@@ -40,6 +41,8 @@ staload "prcheck.sats"
 staload "fixture_shards.sats"
 staload "mutate.sats"
 staload "_bats_inputs.sats"
+
+
 
 
 
