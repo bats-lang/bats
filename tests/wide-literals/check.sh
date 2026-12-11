@@ -1,9 +1,9 @@
 #!/bin/sh
 # bats check refuses an integer literal of 2 to the 29 (536870912) or more where the constraint solver
-# reads it, in a constraint, a quantifier, a dataprop, a prfun or a stadef, and a #define of one used
-# there, naming the line and column; 2 to the 29 minus 1 is accepted, and so is the same number as a
-# run-time value (no marker), in a comment, in a string and as a #define used at run time
-# (keyword: wide literal).
+# reads it, in a constraint, a quantifier, a dataprop, a prfun, a stadef, a datatype, a datavtype, a
+# typedef or a vtypedef, and a #define of one used there, naming the line and column; 2 to the 29 minus 1
+# is accepted, and so is the same number as a run-time value (no marker), in a comment, in a string and
+# as a #define used at run time (keyword: wide literal).
 # usage: tests/wide-literals/check.sh <bats-binary>
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -46,6 +46,11 @@ reject hexadecimal "'0x20000000' is an integer literal of 2 to the 29 or more in
 reject named "'WIDE_MAX' is a constant of 2 to the 29 or more, used in a static position" 3:25 \
   '#define WIDE_MAX 536870912
 fn narrow {n:int | n <= WIDE_MAX} (x: int n): int n = x'
+# a type declaration is static throughout: its indices are read by the solver
+reject datatype "$literal" 2:32 'datatype big_t(int) = | big_mk(536870912) of ()'
+reject datavtype "$literal" 2:33 'datavtype big_v(int) = | big_vk(536870912) of ()'
+reject typedef "$literal" 2:19 'typedef big = int(536870912)'
+reject vtypedef "$literal" 2:24 'vtypedef big_v = @(int(536870912), int)'
 
 # every one is named, in the order of the file
 reject several "'1073741824' is an integer literal of 2 to the 29 or more in a static position" 2:24 \
@@ -63,6 +68,10 @@ accept existential-below 'fn zero (): [n:int | n <= 536870911] int n = 0'
 accept hexadecimal-below 'fn narrow {n:int | n <= 0x1fffffff} (x: int n): int n = x'
 accept named-below '#define WIDE_MAX 536870911
 fn narrow {n:int | n <= WIDE_MAX} (x: int n): int n = x'
+accept datatype-below 'datatype big_t(int) = | big_mk(536870911) of ()'
+accept datavtype-below 'datavtype big_v(int) = | big_vk(536870911) of ()'
+accept typedef-below 'typedef big = int(536870911)'
+accept vtypedef-below 'vtypedef big_v = @(int(536870911), int)'
 
 # the number as a run-time value, with no marker; a #define used at run time
 accept run-time 'fn limit (): int = 1073741824
