@@ -332,7 +332,7 @@ fun hash_span {l:agz}{n:pos}{p:nat | p <= n}{h:nat | h < 1024} .<n - p>.
 prfn zeros_within {hi:int | 0 <= hi}{cs:$A.cells}{n:nat} (zeros: $A.ZEROS(cs, n)): $A.ALLIN(cs, 0, hi) =
   $A.allin_zeros{cs}{0,hi}{n}(zeros)
 
-fn table_alloc {hi:int | 0 <= hi; hi <= 2147483647} (): [l:agz][cs:$A.cells] ($A.ALLIN(cs, 0, hi) | $A.iarr(l, 2048, cs)) = let
+fn table_alloc {hi:int | 0 <= hi; hi <= 65537} (): [l:agz][cs:$A.cells] ($A.ALLIN(cs, 0, hi) | $A.iarr(l, 2048, cs)) = let
   val (_, zeros | cells) = $A.iarr_alloc(2048)
 in (zeros_within{hi}(zeros) | cells) end
 
