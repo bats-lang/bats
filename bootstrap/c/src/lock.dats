@@ -2423,12 +2423,10 @@ in kind end
    ============================================================ *)
 
 (* The path a[0, n) + "/" + b[0, bl), of its length pl (no NUL: the path
-   functions take the length, as the builder's text has it; public: bats _bootstrap walks the seed so, keyword: bootstrap-seed) *)
-
-
-
-
-implement child_path (a, n, b, bl) = let
+   functions take the length, as the builder's text has it) *)
+fn child_path {la,lb:agz}{na:pos}{n:nat | n <= na}
+  (a: !$A.borrow(byte, la, na), n: int n, b: !$A.borrow(byte, lb, 1024), bl: int)
+  : [cap:pos | cap <= 524288][k:nat | k <= cap][l:agz] @($A.arr(byte, l, cap), int k) = let
   var p : $B.builder_v = $B.create()
   val () = copy_to_builder_v(a, 0, n, n, p)
   val () = put_char_v(p, 47)
@@ -2448,11 +2446,9 @@ fn copy_mode {ls,ld:agz}{ns:pos}{nd:pos}{sm:nat | sm <= ns; sm <= 524288}{dm:nat
      | ~$R.err(_) => false)
 
 (* Copies the file at the path s[0, sm) to d[0, dm) (Rust: fs::copy);
-   false on an error (public: bats _bootstrap copies the seed's files so, keyword: bootstrap-seed) *)
-
-
-
-implement copy_file (s, sm, d, dm) =
+   false on an error *)
+fn copy_file {ls,ld:agz}{ns:pos}{nd:pos}{sm:nat | sm <= ns; sm <= 524288}{dm:nat | dm <= nd; dm <= 524288}
+  (s: !$A.borrow(byte, ls, ns), sm: int sm, d: !$A.borrow(byte, ld, nd), dm: int dm): bool =
   case+ file_open_m(s, sm, $F.ReadOnly(), $F.OpenExisting(), 0) of
   | ~$R.err(_) => false
   | ~$R.ok(sf) =>
@@ -2484,10 +2480,8 @@ in
   else false
 end
 
-(* Whether the NUL-terminated path p is a directory (public: bats _bootstrap walks the seed so, keyword: bootstrap-seed) *)
-
-
-implement is_directory (p, pm) =
+(* Whether the NUL-terminated path p is a directory *)
+fn is_directory {lp:agz}{np:pos}{pm:nat | pm <= np; pm <= 524288} (p: !$A.borrow(byte, lp, np), pm: int pm): bool =
   case+ dir_open_m(p, pm) of
   | ~$R.ok(d) => let
       val () = $R.discard<int><$F.io_error>($F.dir_close(d))
