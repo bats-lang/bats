@@ -10,13 +10,24 @@
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 . "$(dirname "$0")/../keep-on-fail.sh"
-unset BATS_CACHE_DIR
+export BATS_CACHE_DIR=
 REAL=$HOME/.bats/ats2
 H=$TMP/home
 mkdir -p "$H/.bats/ats2/bin"
 for d in prelude libats share ccomp; do ln -s "$REAL/$d" "$H/.bats/ats2/$d"; done
 LOG=$TMP/runs
-printf '#!/bin/sh\necho "start $PPID" >> "%s"\nsleep 1\n"%s" "$@"\nrc=$?\necho "end $PPID" >> "%s"\nexit $rc\n' "$LOG" "$REAL/bin/patsopt" "$LOG" > "$H/.bats/ats2/bin/patsopt"
+# The stand-in names the bats it belongs to: the nearest ancestor called bats (a depgen of the memo runs below a helper, and under --jobs a bats's runs overlap each other, bats#563)
+cat > "$H/.bats/ats2/bin/patsopt" <<SH
+#!/bin/sh
+owner=\$PPID
+while [ "\$(ps -o comm= -p \$owner | tr -d ' ')" != bats ] && [ "\$owner" -gt 1 ]; do owner=\$(ps -o ppid= -p \$owner | tr -d ' '); done
+echo "start \$owner" >> "$LOG"
+sleep 1
+"$REAL/bin/patsopt" "\$@"
+rc=\$?
+echo "end \$owner" >> "$LOG"
+exit \$rc
+SH
 chmod +x "$H/.bats/ats2/bin/patsopt"
 mkdir -p "$H/.bats/ats2" && "$BATS" ats2 marker > "$H/.bats/ats2/.bats-ats2"
 P=$TMP/p

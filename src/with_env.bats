@@ -48,7 +48,7 @@
    machine slot, so spawn_child_with adds no BATS_SLOT_HELD entry), a NUL byte in the file, a command line too long to be read whole) is status
    2; a command that is found nowhere is 127 and one that cannot be run 126
    (with the system's reason). The status of a command that a signal ended is
-   1: the process package's child_wait says only that it did not exit. *)
+   1 (child_wait_outcome tells a signal from a failed wait, and each arm keeps status 1). *)
 
 #include "share/atspre_staload.hats"
 
@@ -637,9 +637,12 @@ fn run_command {l:agz}{ls:agz}{ns:pos}{sl:nat | sl <= ns}{ca:nat | ca <= 4096}{c
               val () = $P.pipe_end_close(sin_p)
               val () = $P.pipe_end_close(sout_p)
               val () = $P.pipe_end_close(serr_p)
-              val ec = (case+ $P.child_wait(child) of
-                | ~$R.ok(n) => n | ~$R.err(_) => ~1): int
-            in set_exit_code(if ec >= 0 then ec else 1) end
+              val ec = (case+ $P.child_wait_outcome(child) of
+                | ~$P.child_exited(n) => n
+                | ~$P.child_signaled(_) => 1
+                | ~$P.child_wait_failed(_) => 1
+                | ~$P.child_wait_unexpected(_) => 1): int
+            in set_exit_code(ec) end
           | ~$R.err(code) =>
               if code = 2 then
                 error_about(bv, command_at, command_to, "bats with-env: ", ": command not found", 127)
