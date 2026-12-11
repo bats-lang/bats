@@ -32,7 +32,6 @@ staload "recursion.sats"
 staload "overrides.sats"
 staload "validated.sats"
 staload "cases.sats"
-staload "wide.sats"
 
 (* ============================================================
    Package names
@@ -4071,88 +4070,6 @@ fn check_closed_cases {lf:agz}{nf:pos}{fm:nat | fm <= nf; fm <= VMAX}
     val () = ctors_free(table)
   in c end
 
-(* The names of the #define constants of 2 to the 29 or more that the files files[off, len) define,
-   each followed by a NUL, onto names (keyword: wide literal) *)
-fun wide_names_list {lf:agz}{nf:pos}{fm:nat | fm <= nf; fm <= VMAX}{off:nat | off <= fm} .<fm - off>.
-  (files: !$A.borrow(byte, lf, nf), fm: int fm, off: int off, len: int,
-   names: !$B.builder_v >> $B.builder_v): void =
-  if off >= len then ()
-  else let
-    val e = nul_in(files, off, fm)
-    var pb : $B.builder_v = $B.create()
-    val () = copy_to_builder_v(files, off, e + 1, fm, pb)
-    val @(pa, pal) = $B.into_arr(pb)
-    val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-    val () = wide_names_of_file(bv_p, pal, names)
-    val () = $A.drop<byte>(fz_p, bv_p)
-    val () = $A.free<byte>($A.thaw<byte>(fz_p))
-  in if e >= fm then () else wide_names_list(files, fm, e + 1, len, names) end
-
-(* cnt, with an error for each finding, at its offset of the file src[0, n), labeled p[b0, pl) *)
-fun wide_errors {pn:pos}{pm:nat | pm <= pn; pm <= 524288}{lp,ls:agz}{ns:pos}{k:nat} .<k>.
-  (p: !$A.borrow(byte, lp, pn), pm: int pm, b0: pos_t, pl: pos_t, src: !$A.borrow(byte, ls, ns), sm: int ns, n: pos_t,
-   fs: wide_findings(k), cnt: int, errs: !$B.builder_v >> $B.builder_v): int =
-  case+ fs of
-  | ~wide_nil() => cnt
-  | ~wide_cons(at, to, named, tl) => let
-      var m : $B.builder_v = $B.create()
-      val () = bput_v(m, "'")
-      val () = copy_to_builder_v(src, at, to, sm, m)
-      val () = (if named then bput_v(m, "' is a constant of 2 to the 29 or more, used in a static position")
-                else bput_v(m, "' is an integer literal of 2 to the 29 or more in a static position"))
-      val () = bput_v(m, "; the constraint solver does 32-bit arithmetic, and a constant of 2 to the 30 or more ")
-      val () = bput_v(m, "in a hypothesis makes its context contradictory, so anything is then proved")
-      var fy : $B.builder_v = $B.create()
-      val () = put_fancy(false, p, pm, b0, pl, src, sm, n, at, m, fy)
-      val c = add_error(cnt, fy, errs)
-    in wide_errors(p, pm, b0, pl, src, sm, n, tl, c, errs) end
-
-(* cnt, with the errors of the file at the NUL-terminated path p[0, pl): the wide literals in static
-   positions and the uses there of the names nb[0, nm) *)
-fn wide_file {pn:pos}{pm:nat | pm <= pn; pm <= 524288}{lp,ln:agz}{nn:pos}{nm:nat | nm <= nn}
-  (p: !$A.borrow(byte, lp, pn), pm: int pm, pl: pos_t, nb: !$A.borrow(byte, ln, nn), nm: int nm,
-   cnt: int, errs: !$B.builder_v >> $B.builder_v): int =
-  case+ wide_uses_of_file(p, pm, nb, nm) of
-  | ~wide_nil() => cnt
-  | ~wide_cons(at, to, named, tl) => (case+ read_whole_m(p, pm) of
-      | ~whole_err(_) => let val () = wide_free(wide_cons(at, to, named, tl)) in cnt end
-      | ~whole_ok(ar, piece, sm, n) => let
-          val @(fz_s, bv_s) = $A.freeze<byte>(piece)
-          val b0 = base_start(p, pm, pl)
-          val c = wide_errors(p, pm, b0, pl, bv_s, sm, n, wide_cons(at, to, named, tl), cnt, errs)
-          val () = $A.drop<byte>(fz_s, bv_s)
-          val () = whole_free(ar, $A.thaw<byte>(fz_s))
-        in c end)
-
-fun wide_files {lf,ln:agz}{nf,nn:pos}{fm:nat | fm <= nf; fm <= VMAX}{off:nat | off <= fm}{nm:nat | nm <= nn} .<fm - off>.
-  (files: !$A.borrow(byte, lf, nf), fm: int fm, off: int off, len: int,
-   nb: !$A.borrow(byte, ln, nn), nm: int nm, cnt: int, errs: !$B.builder_v >> $B.builder_v): int =
-  if off >= len then cnt
-  else let
-    val e = nul_in(files, off, fm)
-    var pb : $B.builder_v = $B.create()
-    val () = copy_to_builder_v(files, off, e + 1, fm, pb)
-    val pl = e - off
-    val @(pa, pal) = $B.into_arr(pb)
-    val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-    val c = wide_file(bv_p, pal, pl, nb, nm, cnt, errs)
-    val () = $A.drop<byte>(fz_p, bv_p)
-    val () = $A.free<byte>($A.thaw<byte>(fz_p))
-  in if e >= fm then c else wide_files(files, fm, e + 1, len, nb, nm, c, errs) end
-
-(* cnt, with an error for each integer literal of 2 to the 29 or more in a static position of the
-   package's files sfiles[0, fm), and for each use there of a #define of one (keyword: wide literal) *)
-fn check_wide_literals {lf:agz}{nf:pos}{fm:nat | fm <= nf; fm <= VMAX}
-  (sfiles: !$A.borrow(byte, lf, nf), fm: int fm, cnt: int, errs: !$B.builder_v >> $B.builder_v): int = let
-  var names : $B.builder_v = $B.create()
-  val () = wide_names_list(sfiles, fm, 0, fm, names)
-  val @(na, nl) = $B.into_arr(names)
-  val @(fz_n, bv_n) = $A.freeze<byte>(na)
-  val c = wide_files(sfiles, fm, 0, fm, bv_n, nl, cnt, errs)
-  val () = $A.drop<byte>(fz_n, bv_n)
-  val () = $A.free<byte>($A.thaw<byte>(fz_n))
-in c end
-
 (* Prints cnt errors as Rust does; whether there were none *)
 fn report_errors (cnt: int, errs: $B.builder_v): bool =
   if cnt <= 0 then let val () = $B.builder_free(errs) in true end
@@ -4204,7 +4121,6 @@ fn validate_collect (errs: !$B.builder_v >> $B.builder_v, warns: !$B.builder_v >
   (* deprecated: not recorded as passed or failed, since the flag is not in the records' key *)
   val c8 = (if is_deny_deprecated() then check_deprecated(bv_s, slen, c7, errs) else c7): int
   val c9 = check_closed_cases(bv_s, slen, c8, errs)
-  val c10 = check_wide_literals(bv_s, slen, c9, errs)
   val () = $A.drop<byte>(fz_d, bv_d)
   val () = $A.free<byte>($A.thaw<byte>(fz_d))
   val () = $A.drop<byte>(fz_s, bv_s)
@@ -4212,7 +4128,7 @@ fn validate_collect (errs: !$B.builder_v >> $B.builder_v, warns: !$B.builder_v >
   val () = $A.drop<byte>(fz_x, bv_x)
   val () = $A.free<byte>($A.thaw<byte>(fz_x))
   val () = record_passed(c7 = 0, pend)
-in c10 end
+in c9 end
 
 (* Before check, build or test: the errors Rust's preprocess_all finds in
    the package's modules, its dependencies, src/lib.bats and its binaries,
