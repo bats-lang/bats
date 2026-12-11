@@ -4944,7 +4944,7 @@ datavtype text_list(int) =
     text_cons(k + 1) of ($A.arr(byte, lb, cap), int n, text_list(k))
 
 
-fn rope_text(r: $B.rope): [k:nat] text_list(k)
+fn rope_text(r: $B.sized_rope): [k:nat] text_list(k)
 
 
 
@@ -4968,16 +4968,16 @@ fn text_list_free {k:nat} (cs: text_list(k)): void
 
 
 
-fn rput(r: !$B.rope, v: int): void
+fn rput(r: !$B.sized_rope, v: int): void
 
 
 
-fn rbput {sn:nat} (r: !$B.rope, s: string sn): void
+fn rbput {sn:nat} (r: !$B.sized_rope, s: string sn): void
 
 
 
 
-fn rput_int(r: !$B.rope, v: int): void
+fn rput_int(r: !$B.sized_rope, v: int): void
 
 
 
