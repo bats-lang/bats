@@ -7,11 +7,6 @@ paths:
 
 # A failing test script keeps its temp directory (keep-on-fail)
 
-A failure that leaves nothing to read cannot be root-caused, so a failing test keeps its
-directory, logs and memo. Every script under `tests/` and
-`scripts/bootstrap-c.sh` sources `tests/keep-on-fail.sh` in place of its own `mktemp` and
-trap.
-
 * The directory's name is neutral and carries no word of the test's name: a test that
   matches words in bats's output (`grep -qi slot`) would meet its own name in a path bats
   prints. The test's name is in the `kept:` line instead.
