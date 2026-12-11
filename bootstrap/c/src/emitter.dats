@@ -344,6 +344,16 @@ fn next_state {n:int} (sp: !span(n), ts: int, build_target: target, owner: modul
   | SUnittestEnd(_, _) => (if ts > 0 then ts - 1 else 0)
   | _ => ts
 
+(* The depth of the #target blocks for another target than t that are
+   open after sp, as next_state counts them for a build for t; code is
+   blanked for t at a depth above 0 (keyword: native-only tests) *)
+fn target_depth {n:int} (sp: !span(n), depth: int, t: target): int =
+  case+ sp of
+  | STargetBegin(_, _, bt) =>
+    if depth > 0 then depth + 1 else if same_target(bt, t) then 0 else 1
+  | STargetEnd(_, _) => (if depth > 0 then depth - 1 else 0)
+  | _ => depth
+
 (* Whether sp opens or closes a block *)
 fn is_marker {n:int} (sp: !span(n)): bool =
   case+ sp of
@@ -502,6 +512,19 @@ fn next_run {ns:int} (sp: !span(ns), run: test_targets): test_targets =
   | SUnittestEnd(_, _) => NoTestTargets()
   | _ => run
 
+(* The targets of run whose code is kept at sp: a target is left out when
+   a #target block for another target is open there (native_depth,
+   wasm_depth: target_depth for each; keyword: native-only tests) *)
+fn kept_targets (run: test_targets, native_depth: int, wasm_depth: int): test_targets =
+  case+ run of
+  | NoTestTargets() => NoTestTargets()
+  | NativeTests() => (if native_depth > 0 then NoTestTargets() else NativeTests())
+  | WasmTests() => (if wasm_depth > 0 then NoTestTargets() else WasmTests())
+  | AllTargets() =>
+    if native_depth > 0 then (if wasm_depth > 0 then NoTestTargets() else WasmTests())
+    else if wasm_depth > 0 then NativeTests()
+    else AllTargets()
+
 (* The tests sp holds when it is code in a $UNITTEST.run block of the
    targets run (some), appended to out; k plus their number *)
 fn span_tests {ls:agz}{ns:pos}
@@ -515,69 +538,79 @@ fn span_tests {ls:agz}{ns:pos}
 
 (* The tests of the $UNITTEST.run blocks among xs, in order, appended
    to out as <targets><name>NUL (targets_byte); run: the targets of the
-   block xs starts in, or none *)
+   block xs starts in, or none; native_depth, wasm_depth: target_depth
+   for each target where xs starts *)
 fun collect_spans {ls:agz}{ns:pos}{k:nat} .<k>.
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   run: test_targets, out: !$B.builder_v >> $B.builder_v, n: int): int =
+   run: test_targets, native_depth: int, wasm_depth: int,
+   out: !$B.builder_v >> $B.builder_v, n: int): int =
   case+ xs of
   | spans_nil() => n
   | spans_cons(sp, tl) => let
-      val n2 = span_tests(src, src_max, sp, run, out, n)
-    in collect_spans(src, src_max, tl, next_run(sp, run), out, n2) end
+      val n2 = span_tests(src, src_max, sp, kept_targets(run, native_depth, wasm_depth), out, n)
+    in collect_spans(src, src_max, tl, next_run(sp, run),
+                     target_depth(sp, native_depth, Native()), target_depth(sp, wasm_depth, Wasm()),
+                     out, n2) end
 
 (* The test functions of the $UNITTEST.run blocks of src, in order, as
-   <targets><name>NUL entries (targets_byte: the block's targets); the
-   number of them. A test is "fn <name> (): bool" in a
-   block's code. *)
+   <targets><name>NUL entries (targets_byte: the block's targets less
+   those of an enclosing #target block for another target, keyword:
+   native-only tests); the number of them. A test is "fn <name> (): bool"
+   in a block's code. *)
 
 
 
 
 implement collect_tests (src, src_max, xs, out) =
-  collect_spans(src, src_max, xs, NoTestTargets(), out, 0)
+  collect_spans(src, src_max, xs, NoTestTargets(), 0, 0, out, 0)
 
-(* "  if i = <k> then <name> ()\n  else " for each entry of t[p, e) *)
+(* "  if i = <k> then <name> ()\n  else " for each entry of t[p, e)
+   that runs on the build's target (wasm when wasm): another target's
+   test may be blanked in this build (keyword: native-only tests) *)
 fun put_dispatch {l:agz}{nt:pos}{m:nat | m <= nt}{p:nat | p <= m} .<m - p>.
-  (t: !$A.borrow(byte, l, nt), m: int m, p: int p, e: int, k: int,
+  (t: !$A.borrow(byte, l, nt), m: int m, p: int p, e: int, k: int, wasm: bool,
    dats: !$B.rope): void =
   if p >= e then ()
   else if p >= m then ()
   else let
     val ne = nul_in(t, p + 1, m)
-    val () = rbput(dats, "if i = ")
-    val () = rput_int(dats, k)
-    val () = rbput(dats, " then ")
-    val () = $B.rope_copy(dats, t, p + 1, ne)
-    val () = rbput(dats, " ()\n  else ")
+    val runs = runs_on(targets_of_byte(byte2int0($A.read<byte>(t, p))), wasm)
+    val () = (if runs then let
+        val () = rbput(dats, "if i = ")
+        val () = rput_int(dats, k)
+        val () = rbput(dats, " then ")
+        val () = $B.rope_copy(dats, t, p + 1, ne)
+      in rbput(dats, " ()\n  else ") end
+      else ())
   in
     if ne >= m then ()
-    else put_dispatch(t, m, ne + 1, e, k + 1, dats)
+    else put_dispatch(t, m, ne + 1, e, k + 1, wasm, dats)
   end
 
 (* When there are k > 0 tests t[0, tlen): the declaration of
    __bats_test to sats, its implementation to dats *)
 fn put_dispatch_decl {l:agz}{nt:pos}{tlen:nat | tlen <= nt}
-  (k: int, t: !$A.borrow(byte, l, nt), tlen: int tlen,
+  (k: int, t: !$A.borrow(byte, l, nt), tlen: int tlen, wasm: bool,
    sats: !$B.rope, dats: !$B.rope): void =
   if k <= 0 then ()
   else let
     val () = rbput(sats, "\nfun __bats_test (i: int): bool\n")
     val () = rbput(dats, "\n(* bats test: the i-th test of this module *)\nimplement $BATS_SELF.__bats_test (i) =\n  ")
-    val () = put_dispatch(t, tlen, 0, tlen, 0, dats)
+    val () = put_dispatch(t, tlen, 0, tlen, 0, wasm, dats)
   in rbput(dats, "false\n") end
 
 (* A module that keeps its tests (keeps_unittest) declares
    __bats_test (i: int): bool, which runs its i-th test (in source
-   order), for bats test's runner to call *)
+   order) when it runs on build_target, for bats test's runner to call *)
 fn put_test_dispatch {ls:agz}{ns:pos}{k:nat}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   owner: module_owner, sats: !$B.rope, dats: !$B.rope): void =
+   build_target: target, owner: module_owner, sats: !$B.rope, dats: !$B.rope): void =
   if ~keeps_unittest(owner) then () else let
   var tb : $B.builder_v = $B.create()
   val k = collect_tests(src, src_max, xs, tb)
   val @(ta, tlen) = $B.into_arr(tb)
   val @(fz_t, bv_t) = $A.freeze<byte>(ta)
-  val () = put_dispatch_decl(k, bv_t, tlen, sats, dats)
+  val () = put_dispatch_decl(k, bv_t, tlen, same_target(build_target, Wasm()), sats, dats)
   val () = $A.drop<byte>(fz_t, bv_t)
 in $A.free<byte>($A.thaw<byte>(fz_t)) end
 
@@ -598,7 +631,7 @@ implement do_emit (src, src_max, xs, build_target, owner, is_unsafe, sats, dats)
   val emit_errors = emit_spans(src, src_max, xs, sats, dats, build_target, owner, is_unsafe, 0, 0)
   (* The entry point was renamed in the dats (emit_code_v); declare it *)
   val () = put_main0_decl(sats)
-  val () = put_test_dispatch(src, src_max, xs, owner, sats, dats)
+  val () = put_test_dispatch(src, src_max, xs, build_target, owner, sats, dats)
 in @(dep_count + 2, emit_errors) end
 
 
