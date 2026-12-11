@@ -1,11 +1,11 @@
-staload "./merge_proof.sats"
+staload "./merge_proof.sats" staload _ = "./bats_instances/merge_proof.dats"
 staload BATS_SELF = "./merge_proof.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* merge_proof -- bats merge-proof <reviewed> <head>: whether the head is the reviewed head plus a merge of main (bats-lang/bats#530; keyword: merge-proof) *)
 
 #include "share/atspre_staload.hats"
@@ -17,8 +17,8 @@ staload L = "list/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats"
-staload "pins.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "pins.sats" staload _ = "bats_instances/pins.dats"
 
 (* ------------------------------------------------------------------ *)
 (* Arguments for the process package (keyword: merge-proof) *)

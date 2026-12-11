@@ -1,10 +1,10 @@
-staload "./merge_group_run.sats"
+staload "./merge_group_run.sats" staload _ = "./bats_instances/merge_group_run.dats"
 staload BATS_SELF = "./merge_group_run.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "list/src/lib.dats"
-staload "result/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* merge_group_run -- bats merge-group-run <owner/repo> <ref> <workflow-file> <artifact-prefix>: the run of the pull request whose build/ a merge group takes (bats-lang/bats#706; keyword: merge-group-run) *)
 
 #include "share/atspre_staload.hats"
@@ -15,9 +15,9 @@ staload E = "env/src/lib.sats"
 staload L = "list/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats"
-staload "pins.sats"
-staload "merge_proof.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "pins.sats" staload _ = "bats_instances/pins.dats"
+staload "merge_proof.sats" staload _ = "bats_instances/merge_proof.dats"
 
 (* ------------------------------------------------------------------ *)
 (* Reading the merge group's ref (keyword: merge-group-run) *)

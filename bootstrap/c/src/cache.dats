@@ -1,14 +1,14 @@
-staload "./cache.sats"
+staload "./cache.sats" staload _ = "./bats_instances/cache.dats"
 staload BATS_SELF = "./cache.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "file/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
-staload "sha256/src/lib.dats"
-staload "str/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "sha256/src/lib.dats" staload _ = "sha256/src/bats_instances/lib.dats"
+staload "str/src/lib.dats" staload _ = "str/src/bats_instances/lib.dats"
 (* cache -- patsopt's C made independent of where the project is, and
    kept in a cache that checkouts of a project share (bats-lang/bats#250).
 
@@ -47,8 +47,8 @@ staload R = "result/src/lib.sats"
 staload SHA = "sha256/src/lib.sats"
 staload S = "str/src/lib.sats"
 
-staload "helpers.sats"
-staload "_bats_inputs.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "_bats_inputs.sats" staload _ = "bats_instances/_bats_inputs.dats"
 
 (* Whether this process has written build/.bats_toolchain, the listing
    the toolchain's part of a key is the hash of: it is made once per

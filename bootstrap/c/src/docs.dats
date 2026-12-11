@@ -1,11 +1,11 @@
-staload "./docs.sats"
+staload "./docs.sats" staload _ = "./bats_instances/docs.dats"
 staload BATS_SELF = "./docs.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "file/src/lib.dats"
-staload "result/src/lib.dats"
-staload "toml/src/lib.dats"
-staload "str/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "toml/src/lib.dats" staload _ = "toml/src/bats_instances/lib.dats"
+staload "str/src/lib.dats" staload _ = "str/src/bats_instances/lib.dats"
 (* docs -- docs/ for a library, as the Rust bats's doc.rs writes them:
    docs/<module>.md for each src .bats file with #pub declarations,
    each one "### `signature`" followed by its /// comment, and
@@ -20,8 +20,8 @@ staload R = "result/src/lib.sats"
 staload T = "toml/src/lib.sats"
 staload S = "str/src/lib.sats"
 
-staload "helpers.sats"
-staload "lexer.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "lexer.sats" staload _ = "bats_instances/lexer.dats"
 
 (* ============================================================
    Doc comments: the /// lines right above a #pub

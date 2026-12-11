@@ -1,4 +1,4 @@
-staload "./lib.sats"
+staload "./lib.sats" staload _ = "./bats_instances/lib.dats"
 staload BATS_SELF = "./lib.sats"
 (* arith -- freestanding arithmetic for ATS2 *)
 (* g0/g1 arithmetic, comparisons, bitwise, type coercion *)

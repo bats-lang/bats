@@ -41,6 +41,38 @@ staload "lock.sats"
    target_changed: bool,
    note_bv: !$A.borrow(byte, ln, nn), nm: int nm): void
 
+(* The shared implements inst written to bats_instances/<name>.dats beside
+   the .dats at dats_bv, its directory made first (keyword: share-instance);
+   true when written *)
+fn write_instances {l3:agz}{n3:pos}{m3:nat | m3 <= n3; m3 <= 524288}
+  (dats_bv: !$A.borrow(byte, l3, n3), sd: int m3, inst: $B.rope): bool = let
+  val dbn = find_basename_start(dats_bv, 0, sd, ~1)
+  val de = find_null_bv_from(dats_bv, 0, sd)
+  var db : $B.builder_v = $B.create()
+  val () = copy_to_builder_v(dats_bv, 0, dbn, sd, db)
+  val () = bput_v(db, "bats_instances")
+  val () = put_char_v(db, 0)
+  val @(da, da_len) = $B.into_arr(db)
+  val @(fz_d, bv_d) = $A.freeze<byte>(da)
+  val () = $R.discard<int><$F.io_error>(file_mkdir_m(bv_d, da_len, 493))
+  val () = $A.drop<byte>(fz_d, bv_d)
+  val () = $A.free<byte>($A.thaw<byte>(fz_d))
+  var fb : $B.builder_v = $B.create()
+  val () = copy_to_builder_v(dats_bv, 0, dbn, sd, fb)
+  val () = bput_v(fb, "bats_instances/")
+  val () = copy_to_builder_v(dats_bv, dbn, de, sd, fb)
+  val () = put_char_v(fb, 0)
+  val @(fa, fa_len) = $B.into_arr(fb)
+  val @(fz_f, bv_f) = $A.freeze<byte>(fa)
+  val [k:int] ic = rope_text(inst)
+  val r = (case+ write_settled(bv_f, fa_len, write_file_from_rope(bv_f, fa_len, ic)) of
+    | ~Settled() => true
+    | ~Failed() => false): bool
+  val () = text_list_free(ic)
+  val () = $A.drop<byte>(fz_f, bv_f)
+  val () = $A.free<byte>($A.thaw<byte>(fz_f))
+in r end
+
 (* The emission of a module whose .dats is not fresh; bv_sa is the path of
    its .src, in the first sl bytes, and hs the hash of the source *)
 fn preprocess_changed {l1,l2,l3,ls:agz}{nsa:pos}{msa:nat | msa <= nsa; msa <= 524288}
@@ -73,14 +105,25 @@ in
       val bn_end = find_null_bv_from(sats_bv, bn_start, ss)
       val () = bput_v(hb, "staload \"./")
       val () = copy_to_builder_v(sats_bv, bn_start, bn_end, ss, hb)
-      val () = bput_v(hb, "\"\n")
+      (* and its own shared implements, on the same line (keyword: share-instance) *)
+      val () = bput_v(hb, "\" staload _ = \"./bats_instances/")
+      val () = copy_to_builder_v(sats_bv, bn_start, bn_end - 5, ss, hb)
+      val () = bput_v(hb, ".dats\"\n")
       (* and under BATS_SELF, so the module's __bats_test implementation names its own declaration (keyword: test dispatch) *)
       val () = bput_v(hb, "staload BATS_SELF = \"./")
       val () = copy_to_builder_v(sats_bv, bn_start, bn_end, ss, hb)
       val () = bput_v(hb, "\"\n")
       val () = $B.rope_append(dats, hb)
+      (* The shared implements, one directory down, line for line with the
+         .bats: the prelude and the module's own .sats on its first line *)
+      val inst = $B.rope_create()
+      var ib : $B.builder_v = $B.create()
+      val () = bput_v(ib, "#include \"share/atspre_staload.hats\" staload \"./../")
+      val () = copy_to_builder_v(sats_bv, bn_start, bn_end, ss, ib)
+      val () = bput_v(ib, "\" ")
+      val () = $B.rope_append(inst, ib)
       val @(pre_lines, safety_errors) =
-        do_emit(bv_src, m, xs, build_target, owner, is_unsafe, sats, dats)
+        do_emit(bv_src, m, xs, build_target, owner, is_unsafe, sats, dats, inst)
       val () = spans_free(xs)
       val () = $A.drop<byte>(fz_src, bv_src)
       val () = whole_free(ar, $A.thaw<byte>(fz_src))
@@ -126,6 +169,8 @@ in
           | ~Failed() => false)
         else false): bool
       val () = text_list_free(dc)
+      val r2 = (if r2 then write_instances(dats_bv, sd, inst)
+        else let val () = text_list_free(rope_text(inst)) in false end): bool
       (* <dats>.pre: its prelude line count, for mapping patsopt's line
          numbers back to the .bats (Rust: DatsFile.prelude_offset) *)
       var pb : $B.builder_v = $B.create()
@@ -568,10 +613,10 @@ fun module_name_end {l:agz}{n:pos}{k:nat | k <= n}{i:nat | i <= k} .<k - i>.
   else if i + 6 <= k then (if is_c_mark(name, i) then i else module_name_end(name, k, i + 1))
   else module_name_end(name, k, i + 1)
 
-(* Removes build/src/<name> when src/<module>.bats is gone; name's
-   buffer is freed *)
-fn prune_cached {l:agz}{n:pos}{k:nat | k <= n}
-  (name: $A.arr(byte, l, n), k: int k, max: int n): void = let
+(* Removes <dir>/<name> (dir is build/src, or its bats_instances) when
+   src/<module>.bats is gone; name's buffer is freed *)
+fn prune_cached {l:agz}{n:pos}{k:nat | k <= n}{dn:nat | dn < $B.BUILDER_CAP}
+  (name: $A.arr(byte, l, n), k: int k, max: int n, dir: string dn): void = let
   val stop = module_name_end(name, k, 0)
   (* bats's own modules (_bats_facts, _bats_inputs) have no source in src/ *)
   val own = (if k >= 6 then
@@ -603,7 +648,8 @@ in
         var b2 = $B.create()
         val () = bput_v(b2, "-f")
         var b3 = $B.create()
-        val () = bput_v(b3, "build/src/")
+        val () = bput_v(b3, dir)
+        val () = bput_v(b3, "/")
         val () = copy_to_builder_v(bv_name, 0, k, max, b3)
         val _ = run_cmd(nul_x | bv_x, $L.list_vt_cons(mk_arg(b1), $L.list_vt_cons(mk_arg(b2),
           $L.list_vt_cons(mk_arg(b3), $L.list_vt_nil()))))
@@ -613,19 +659,19 @@ in
   in $A.free<byte>($A.thaw<byte>(fz_name)) end
 end
 
-(* Removes each file of build/src whose module is no longer in src/ *)
-fn prune_orphans (): void = let
-  val () = names_set_fresh(false)
+(* Removes each file of dir (build/src, or its bats_instances) whose module
+   is no longer in src/ *)
+fn prune_orphans_in {dn:nat | dn < $B.BUILDER_CAP} (dir_name: string dn): void = let
   fun prune_each {n,i:nat | i <= n} .<n - i>.
-    (es: !$F.entries(n), i: int i, n: int n): void =
+    (es: !$F.entries(n), i: int i, n: int n, dir_name: string dn): void =
     if i >= n then ()
     else let
       val name = $A.alloc<byte>(1024)
       val name_len = $F.entries_name(es, i, name, 1024)
       val () = (if is_dot_or_dotdot(name, name_len, 1024) then $A.free<byte>(name)
-        else prune_cached(name, name_len, 1024))
-    in prune_each(es, i + 1, n) end
-  val @(dir, dir_len) = str_into_arr("build/src")
+        else prune_cached(name, name_len, 1024, dir_name))
+    in prune_each(es, i + 1, n, dir_name) end
+  val @(dir, dir_len) = str_into_arr(dir_name)
   val @(fz_dir, bv_dir) = $A.freeze<byte>(dir)
   val listed = dir_read_m(bv_dir, dir_len)
   val () = $A.drop<byte>(fz_dir, bv_dir)
@@ -633,10 +679,17 @@ fn prune_orphans (): void = let
 in
   case+ listed of
   | ~$R.ok(es) => let
-      val () = prune_each(es, 0, $F.entries_count(es))
+      val () = prune_each(es, 0, $F.entries_count(es), dir_name)
     in $F.entries_free(es) end
   | ~$R.err(_) => ()
 end
+
+(* Removes each file of build/src whose module is no longer in src/, and
+   its shared implements (keyword: share-instance) *)
+fn prune_orphans (): void = let
+  val () = names_set_fresh(false)
+  val () = prune_orphans_in("build/src")
+in prune_orphans_in("build/src/bats_instances") end
 
 (* ============================================================
    clean: remove build/, dist/ and docs/, as the Rust bats does:
