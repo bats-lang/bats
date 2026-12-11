@@ -2600,6 +2600,8 @@ fun copy_path_deps {n:nat} .<n>. (ds: !pdeps(n)): bool =
    Modules of another package's src/ (keyword: source-modules, #668)
    ============================================================ *)
 
+(* A test package names modules of a bin's src/ in [modules] or [native-modules] of bats.toml (source-modules) *)
+
 (* src[i, m) appended to out with each "#target wasm begin" read as
    "#target native begin", so a module written for wasm is built native *)
 fun native_text {l:agz}{n:pos}{m:nat | m <= n}{i:nat | i <= m} .<m - i>.
