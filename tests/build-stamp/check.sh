@@ -17,6 +17,12 @@ set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 . "$(dirname "$0")/../keep-on-fail.sh"
 . "$(dirname "$0")/../text.sh"
+# bats runs no sed: one that fails would show
+mkdir "$TMP/nosed"
+printf '#!/bin/sh\nexit 99\n' > "$TMP/nosed/sed"
+chmod +x "$TMP/nosed/sed"
+PATH=$TMP/nosed:$PATH
+export PATH
 export BATS_CACHE_DIR=
 # The variables the C compiler and the wasm linker read (put_cc_environment,
 # bats-lang/bats#322) are unset here, so each case sets its own
