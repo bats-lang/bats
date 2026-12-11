@@ -1,7 +1,6 @@
 staload A = "array/src/lib.sats"
 staload B = "builder/src/lib.sats"
 staload E = "env/src/lib.sats"
-staload F = "file/src/lib.sats"
 staload L = "list/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
@@ -19,10 +18,26 @@ staload R = "result/src/lib.sats"
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 staload "helpers.sats"
 staload "pins.sats"
-staload "cache.sats"
-staload "lock.sats"
 staload "merge_proof.sats"
 
 
@@ -177,6 +192,8 @@ staload "merge_proof.sats"
 
 
 
+fn review_form_problems {l:agz}{n:pos}{m:nat | m <= n}
+  (bv: !$A.borrow(byte, l, n), m: int m): int
 
 
 
@@ -345,161 +362,7 @@ staload "merge_proof.sats"
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-fn bootstrap_main (): bool
-
-
-
-
+fn review_template_main (): bool
 
 
 
