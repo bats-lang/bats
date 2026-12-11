@@ -2267,11 +2267,11 @@ in
                     val () = (case+ dir_read_m(bv_dsm, dsm_arr_len) of
                       | ~$R.ok(es) => let
                           val () = add_src_dynloads(es, 0, $F.entries_count(es), entry, seed_reach, reach)
+                          val () = deps_free(reach)
                         in $F.entries_free(es) end
-                      | ~$R.err(_) => ())
+                      | ~$R.err(_) => deps_free(reach))
                     val () = $A.drop<byte>(fz_dsm, bv_dsm)
                     val () = $A.free<byte>($A.thaw<byte>(fz_dsm))
-                    val () = deps_free(reach)
                     val () = bput_v(entry, "dynload \"./src/bin/")
                     val () = copy_to_builder_v(bv_e, 0, stem_len, 1024, entry)
                     val () = bput_v(entry, ".dats\"\n")
