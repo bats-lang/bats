@@ -55,4 +55,19 @@ expect "$d/out" "no tests found"
 printf '#include "share/atspre_staload.hats"\n$UNITTEST.run begin\nfn test_b (): bool = true\nend\nimplement main0 () = ()\n' > "$d/src/bin/b.bats"
 if (cd "$d" && "$BATS" test --filter double) > "$d/out" 2>&1; then echo "FAIL: tests in src/bin passed"; exit 1; fi
 expect "$d/out" "cannot run: move them to a module of src/"
+# A module of 1000 tests compiles (one nested else for each test went past
+# clang's bracket depth of 256, bats#749) and index k runs test k: each test
+# prints its name, and the runner's PASS line follows the test it named
+w=$TMP/many; mkdir -p "$w/src"
+printf '[package]\nname = "many"\nkind = "lib"\n' > "$w/bats.toml"
+{ printf '#include "share/atspre_staload.hats"\n\n#pub fn one (): int\n\nimplement one () = 1\n\n$UNITTEST.run begin\n'
+  k=0; while [ $k -lt 1000 ]; do
+    printf 'fn test_%d (): bool = let val () = println! ("ran test_%d") in true end\n' $k $k
+    printf 'ran test_%d\n  PASS test_%d\n' $k $k >> "$w/expected"
+    k=$((k + 1)); done
+  printf 'end\n'; } > "$w/src/lib.bats"
+(cd "$w" && "$BATS" test) > "$w/out" 2>&1 || { echo "FAIL: 1000 tests"; tail -20 "$w/out"; exit 1; }
+grep -E '^(ran|  PASS|  FAIL) test_' "$w/out" > "$w/ran" || true
+cmp -s "$w/expected" "$w/ran" || { echo "FAIL: 1000 tests ran other than test k at index k:"; diff "$w/expected" "$w/ran" | head -20; exit 1; }
+expect "$w/out" "running 1000 native test(s)"
 echo "test-command: ok"
