@@ -146,13 +146,6 @@ run k2.log check
 grep -aq 'plain/src/lib_dats.c' k2.log || { echo "FAIL: not plain's lib"; cat k2.log; exit 1; }
 run k3.log check
 quiet k3.log "the check after an interrupted run"
-# The stamp ahead of the .sats (bats killed after touching it, before it
-# wrote the .sats; it touches the stamp first): neither a check nor a build
-# reads it, the modules' keys name the files they were made from (bats#267,
-# bats#716)
-printf 'x' >> build/.sats_changed
-run s1.log check
-quiet s1.log "a check with the .sats stamp ahead"
 # The same for a build (another mark: a cold one first)
 run b0.log build --only debug --only native
 cold b0.log "a cold build" 5
@@ -163,11 +156,6 @@ quiet b2.log "the second no-change build"
 find build -type f -exec touch -d '2040-01-01 00:00:00' {} +
 run b3.log build --only debug --only native
 quiet b3.log "a build with every file of build/ in the future"
-# the stamp ahead of the .sats: a module's key names the files its closure
-# holds (bats#716), not the stamp, so no C is made again by a build
-printf 'x' >> build/.sats_changed
-run b4.log build --only debug --only native
-quiet b4.log "a build with the stamp ahead of the .sats"
 # A dependency's .dats is staloaded by its dependents, so a template body
 # changed in it (its .sats the same) is instantiated again in their C
 # (bats-lang/bats#323): the dependent's C and object were kept, with the

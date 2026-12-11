@@ -63,7 +63,7 @@ fun all_hex {l:agz}{n:pos}{i:int} .<max(n - i, 0)>.
 
 (* Writes build/src/_bats_built.sats and .dats, the .dats ending in body (consumed): the text
    after "implement bats_built_commit () = ". Each only when its bytes change; the .sats, which
-   never changes, stamps a .sats change the first time, before it is written. *)
+   never changes, is written only the first time. *)
 fn emit (body: $B.builder_v): void = let
   var sats : $B.builder_v = $B.create()
   val () = bput_v(sats, "(* _bats_built -- the commit this build is made from, written by bats\n")
@@ -72,7 +72,7 @@ fn emit (body: $B.builder_v): void = let
   val () = bput_v(sats, "datavtype built_commit =\n  | BuiltFrom of (string 40)\n  | BuiltUnnamed of ()\n\n")
   val () = bput_v(sats, "fun bats_built_commit (): built_commit\n")
   val sats_new = write_sats_changed("build/src/_bats_built.sats", sats)
-  (* the stamp, then the .sats, then the .dats, as build.bats (stamp, write errors): a write
+  (* the .sats, then the .dats, as build.bats (write errors): a write
      that fails is said and stops the module, so nothing after it is written *)
   val sats_ok = (case+ sats_new of
     | FileWritten() => true

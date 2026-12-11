@@ -1095,37 +1095,6 @@ in bput_v(b, ")") end
 #pub fn write_settle {lp:agz}{n:pos}{m:nat | m <= n}
   (path_bv: !$A.borrow(byte, lp, n), m: int m, r: write_result): int
 
-(* build/.sats_changed is written whenever an emitted .sats changes, with
-   new bytes each time: the sha256 of what it held (a chain, so no content
-   comes back). No key names it (bats#716, keyword: build-module-keys): a
-   module's C is fresh when the key recorded beside it (<C>.key, cache.bats's
-   memo_record: the files patsopt read for the module) is the one its inputs
-   give now, in a build as in a check, so a changed .sats makes again the
-   modules that read it and no other. The stamp's write also says the names
-   of the project's .sats are to be listed again (names_set_fresh) *)
-fn sats_stamp_path (): $B.builder_v = let
-  var b : $B.builder_v = $B.create()
-  val () = bput_v(b, "build/.sats_changed")
-  val () = put_char_v(b, 0)
-in b end
-
-(* 0 when the stamp was written, else ~1 after saying why *)
-#pub fn touch_sats_stamp (): int
-
-implement touch_sats_stamp () = let
-  val () = names_set_fresh(false)
-  val @(pa, pal) = $B.into_arr(sats_stamp_path())
-  val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-  var nb : $B.builder_v = $B.create()
-  val had = put_file_sha256_m(bv_p, pal, nb)
-  val () = (if had then () else bput_v(nb, "1"))
-  val rc = (case+ write_settled(bv_p, pal, write_file_from_builder_m(bv_p, pal, nb)) of
-    | ~Settled() => 0
-    | ~Failed() => ~1): int
-  val () = $A.drop<byte>(fz_p, bv_p)
-  val () = $A.free<byte>($A.thaw<byte>(fz_p))
-in rc end
-
 (* ... for a path in the first pm bytes of an array of np, and the bytes in
    the first len of an array of nb (a builder's own array, bats#327). The
    file is read into len + 1 bytes: it is the same when it fills len of them
@@ -3894,26 +3863,20 @@ fn emit_said {li:agz}{ni:pos}{im:nat | im <= ni}{sn:nat}
   val () = prerr_builder(msg)
 in set_build_err() end
 
-(* emit jobs: whether a child emit had the emit lock, its exit status's bit 8 *)
-datatype emit_lock_seen =
-  | EmitLockTaken of ()
-  | EmitLockRefused of ()
-
-(* emit jobs: a child emit's exit status, decoded once: its bits 1 the emit failed, 2 the build failed, 4 the
-   stamp moved, 8 the lock was refused; any other code is one an emit never gives *)
+(* emit jobs: a child emit's exit status, decoded once: its bits 1 the emit failed, 2 the build failed, 4 a
+   file of build/ was written (its names are to be listed again); any other code is one an emit never gives *)
 datavtype emit_status =
-  | EmitEnded of (bool, bool, bool, emit_lock_seen)
+  | EmitEnded of (bool, bool, bool)
   | EmitStatusUnexpected of (int)
 
 fn emit_status_of (st: int): emit_status =
-  if st >= 0 && st <= 15 then
-    EmitEnded(st mod 2 = 1, (st / 2) mod 2 = 1, (st / 4) mod 2 = 1,
-      (if st >= 8 then EmitLockRefused() else EmitLockTaken()))
+  if st >= 0 && st <= 7 then
+    EmitEnded(st mod 2 = 1, (st / 2) mod 2 = 1, (st / 4) mod 2 = 1)
   else EmitStatusUnexpected(st)
 
 (* emit jobs: an emit job ends: its stdout, then its stderr, relayed to their ends (the child writes its
    stderr only after its stdout's text, and little of it: a failed write's line), the child waited for, then
-   what its status says (emit_status_of): the stamp moved, the build failed, the note printed *)
+   what its status says (emit_status_of): the names to be listed again, the build failed, the note printed *)
 fn emit_job_end {li,ln:agz}{ni,nn:pos}{im:nat | im <= ni}{nm:nat | nm <= nn}
   (out_fd: $F.fd, child: $P.child, err_fd: $F.fd,
    src_bv: !$A.borrow(byte, li, ni), im: int im,
@@ -3928,17 +3891,10 @@ fn emit_job_end {li,ln:agz}{ni,nn:pos}{im:nat | im <= ni}{nm:nat | nm <= nn}
   val failed = (case+ $P.child_wait_outcome(child) of
     | ~$P.child_exited(st) =>
       (case+ emit_status_of(st) of
-      | ~EmitEnded(failed, broke, moved, lock) => let
-          val () = (if moved then names_set_fresh(false) else ())
+      | ~EmitEnded(failed, broke, wrote) => let
+          val () = (if wrote then names_set_fresh(false) else ())
           val () = (if broke then set_build_err() else ())
-        in
-          case+ lock of
-          | EmitLockTaken() => failed
-          (* said once, here: the child said nothing of it (emit_lock_take); its .src stays empty *)
-          | EmitLockRefused() => let
-              val () = emit_said(src_bv, im, "could not lock 'build'")
-            in false end
-        end
+        in failed end
       | ~EmitStatusUnexpected(code) => let
           var msg : $B.builder_v = $B.create()
           val () = bput_v(msg, "error: the emit of '")
@@ -4186,14 +4142,6 @@ datavtype self_exe =
 
 val g_self_exe = ref<self_exe>(SelfUnknown())
 
-(* emit jobs: whether build/ takes the emit lock, tested once before the first child emit; Serial runs every emit in bats itself *)
-datavtype emit_mode =
-  | EmitModeUntested of ()
-  | EmitModeLocks of ()
-  | EmitModeSerial of ()
-
-val g_emit_mode = ref<emit_mode>(EmitModeUntested())
-
 (* emit jobs: the first NUL of buf[p, k), else k *)
 fun self_nul {l:agz}{k:nat | k <= 4096}{p:nat | p <= k} .<k - p>.
   (buf: !$A.arr(byte, l, 4096), k: int k, p: int p): [r:nat | p <= r; r <= k] int r =
@@ -4267,101 +4215,10 @@ in
     in true end
 end
 
-(* emit jobs: the lock a child emit holds while it writes the stamp and its .sats (flock(2) on the directory
-   build, so no file is added to build/), so two children never read and rewrite the stamp at once; held until
-   emit_lock_give or the child's end *)
-#pub datavtype emit_lock =
-  | EmitLocked of ($F.fd)
-  | EmitNotNeeded of ()   (* an emit in bats itself: no child runs beside it *)
-  | EmitUnlocked of ()   (* refused: the child exits with bit 8, said by its parent *)
-
-(* emit jobs: whether this child's emit lock was refused, for its exit status's bit 8 *)
-val g_emit_lock_refused = ref<bool>(false)
-
-#pub fn emit_lock_refused (): bool
-
-implement emit_lock_refused () = !g_emit_lock_refused
-
-(* emit jobs: whether build/ refuses a lock: opened and locked at once, before any child emit; busy proves that locks work *)
-fn emit_locks_refused (): bool = let
-  val @(pa, pl) = str_into_arr("build")
-  val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-  val opened = file_open_m(bv_p, pl, $F.ReadOnly(), $F.OpenExisting(), 0)
-  val () = $A.drop<byte>(fz_p, bv_p)
-  val () = $A.free<byte>($A.thaw<byte>(fz_p))
-in
-  case+ opened of
-  | ~$R.err(_) => true
-  | ~$R.ok(fd) => let
-      val refused = (case+ $F.fd_lock(fd, $F.LockExclusive(), $F.LockFailsAtOnce()) of
-        | ~$R.ok(_) => false
-        | ~$R.err(e) => (case+ e of $F.WouldBlock() => false | _ => true)): bool
-      (* the close releases the lock *)
-      val () = $R.discard<int><$F.io_error>($F.file_close(fd))
-    in refused end
-end
-
-(* emit jobs: whether emits run in bats itself, the lock tested the first time it is asked *)
-fn emit_serial (): bool = let
-  var taken : emit_mode = EmitModeUntested()
-  val () = ref_exch_elt<emit_mode>(g_emit_mode, taken)
-  val serial = (case+ taken of
-    | ~EmitModeUntested() => emit_locks_refused()
-    | ~EmitModeLocks() => false
-    | ~EmitModeSerial() => true): bool
-  var back : emit_mode = (if serial then EmitModeSerial() else EmitModeLocks()): emit_mode
-  val () = ref_exch_elt<emit_mode>(g_emit_mode, back)
-in
-  case+ back of
-  | ~EmitModeUntested() => serial
-  | ~EmitModeLocks() => serial
-  | ~EmitModeSerial() => serial
-end
-
-(* emit jobs: whether the stamp may be written: false only when the lock was refused *)
-#pub fn emit_lock_held (lk: !emit_lock): bool
-
-implement emit_lock_held (lk) =
-  case+ lk of
-  | EmitLocked(_) => true
-  | EmitNotNeeded() => true
-  | EmitUnlocked() => false
-
-#pub fn emit_lock_take (): emit_lock
-
-implement emit_lock_take () = let
-  val @(pa, pl) = str_into_arr("build")
-  val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-  val opened = file_open_m(bv_p, pl, $F.ReadOnly(), $F.OpenExisting(), 0)
-  val () = $A.drop<byte>(fz_p, bv_p)
-  val () = $A.free<byte>($A.thaw<byte>(fz_p))
-  (* nothing said here: the parent says it once, from the exit status's bit 8 (emit_job_end) *)
-  fn refused (): emit_lock = let
-    val () = !g_emit_lock_refused := true
-  in EmitUnlocked() end
-in
-  case+ opened of
-  | ~$R.err(_) => refused()
-  | ~$R.ok(fd) =>
-    (case+ $F.fd_lock(fd, $F.LockExclusive(), $F.LockWaits()) of
-    | ~$R.ok(_) => EmitLocked(fd)
-    | ~$R.err(_) => let
-        val () = $R.discard<int><$F.io_error>($F.file_close(fd))
-      in refused() end)
-end
-
-#pub fn emit_lock_give (lk: emit_lock): void
-
-implement emit_lock_give (lk) =
-  case+ lk of
-  | ~EmitLocked(fd) => $R.discard<int><$F.io_error>($F.file_close(fd))
-  | ~EmitNotNeeded() => ()
-  | ~EmitUnlocked() => ()
-
 (* emit jobs: starts this bats as `<self> _emit <rest...>` (rest: the words after argv[0], each ended by a NUL) and queues the job, its stdout and stderr piped back
    and relayed in order when it ends; the note is printed when the emit fails. false, with nothing started and
    every earlier job ended (so the caller's own emit keeps the order), when no path is known, the words are
-   longer than the child's 8191 bytes (emit_main), build/ refuses a lock (emit_serial) or the spawn fails. *)
+   longer than the child's 8191 bytes (emit_main) or the spawn fails. *)
 #pub fn emit_start {ls,ln:agz}{ns,nn:pos}{ms:nat | ms <= ns; ms <= 524288}{nm:nat | nm <= nn; nm <= 524288}
   (rest: $B.builder_v, src_bv: !$A.borrow(byte, ls, ns), ms: int ms,
    note_bv: !$A.borrow(byte, ln, nn), nm: int nm): bool
@@ -4373,7 +4230,7 @@ implement emit_start (rest, src_bv, ms, note_bv, nm) = let
   (* argv[0], its NUL and the rest, as the child's args_read sees them *)
   val fits = ($B.length(eb) + 1 + $B.length(rest) <= 8191): bool
 in
-  if ~known || ~fits || emit_serial() then let
+  if ~known || ~fits then let
     val () = $B.builder_free(eb)
     val () = $B.builder_free(rest)
     val () = cc_pool_drain()
@@ -5181,60 +5038,15 @@ implement read_manifest () = let
   val @(manifest_path, manifest_path_len) = str_into_arr("bats.toml")
 in read_toml(manifest_path, manifest_path_len) end
 
-(* build/.sats_changed is touched BEFORE a .sats is written, so a bats
-   killed between the two leaves the stamp ahead (every C is made again),
-   never behind (a C built from the older .sats kept fresh). Where a .sats
-   turns out to have only moved (check and test mode), the stamp is put
-   back as it was: sats_stamp_save before the touch, and sats_stamp_end
-   after the write, with back = true to restore it, false to keep the
-   touched one. *)
-#pub fn sats_stamp_save (): whole_file
-
-implement sats_stamp_save () = let
-  val @(pa, pal) = $B.into_arr(sats_stamp_path())
-  val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-  val w = read_whole_m(bv_p, pal)
-  val () = $A.drop<byte>(fz_p, bv_p)
-  val () = $A.free<byte>($A.thaw<byte>(fz_p))
-in w end
-
-#pub fn sats_stamp_end (saved: whole_file, back: bool): void
-
-implement sats_stamp_end (saved, back) =
-  case+ saved of
-  | ~whole_ok(ar, piece, m, n) => let
-      val @(fz_c, bv_c) = $A.freeze<byte>(piece)
-      val () = (if back then let
-          var cb : $B.builder_v = $B.create()
-          val () = copy_to_builder_v(bv_c, 0, n, m, cb)
-          val @(pa, pal) = $B.into_arr(sats_stamp_path())
-          val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-          (* said, and the build fails, if it cannot: the stamp then holds
-             what it held or less, which no key's file names *)
-          val () = (case+ write_settled(bv_p, pal, write_file_from_builder_m(bv_p, pal, cb)) of
-            | ~Settled() => ()
-            (* the stamp is left as it was or less, and nothing follows it *)
-            | ~Failed() => ())
-          val () = $A.drop<byte>(fz_p, bv_p)
-        in $A.free<byte>($A.thaw<byte>(fz_p)) end else ())
-      val () = $A.drop<byte>(fz_c, bv_c)
-    in whole_free(ar, $A.thaw<byte>(fz_c)) end
-  | ~whole_err(_) => (if back then let
-        val @(pa, pl) = $B.into_arr(sats_stamp_path())
-        val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-        val () = remove_output_m(bv_p, pl, pl)
-        val () = $A.drop<byte>(fz_p, bv_p)
-      in $A.free<byte>($A.thaw<byte>(fz_p)) end else ())
-
-
 (* bv[0, n) as a builder *)
 fn builder_of {l:agz}{nb:pos}{n:nat | n <= nb} (bv: !$A.borrow(byte, l, nb), n: int n): $B.builder_v = let
   var b : $B.builder_v = $B.create()
   val () = copy_to_builder_v(bv, 0, n, n, b)
 in b end
 
-(* Writes b to the path when it differs, the .sats stamp first when stamp is set (stamp, write errors); b is consumed *)
-fn write_changed_gen {sn:nat | sn < $B.BUILDER_CAP} (stamp: bool, path: string sn, b: $B.builder_v): file_changed = let
+(* Writes b to the path when it differs (write errors); a .sats written (sats set) says the names of build/ are
+   to be listed again (names_set_fresh); b is consumed *)
+fn write_changed_gen {sn:nat | sn < $B.BUILDER_CAP} (sats: bool, path: string sn, b: $B.builder_v): file_changed = let
   val @(p, pl) = str_into_arr(path)
   val @(fz_p, bv_p) = $A.freeze<byte>(p)
   val @(ba, bl) = $B.into_arr(b)
@@ -5246,13 +5058,13 @@ fn write_changed_gen {sn:nat | sn < $B.BUILDER_CAP} (stamp: bool, path: string s
   val wrote = (if same then let
       val () = $B.builder_free(again)
     in FileSame() end
-    else (if (if stamp then touch_sats_stamp() = 0 else true) then
-      (case+ write_settled(bv_p, pl, write_file_from_builder_m(bv_p, pl, again)) of
-        | ~Settled() => FileWritten()
-        | ~Failed() => FileNotWritten())
-      else let
-        val () = $B.builder_free(again)
-      in FileNotWritten() end)): file_changed
+    else let
+      val () = (if sats then names_set_fresh(false) else ())
+    in
+      case+ write_settled(bv_p, pl, write_file_from_builder_m(bv_p, pl, again)) of
+      | ~Settled() => FileWritten()
+      | ~Failed() => FileNotWritten()
+    end): file_changed
   val () = $A.drop<byte>(fz_p, bv_p)
   val () = $A.free<byte>($A.thaw<byte>(fz_p))
 in wrote end
@@ -5261,7 +5073,7 @@ in wrote end
 
 implement write_changed (path, b) = write_changed_gen(false, path, b)
 
-(* write_changed for a .sats: the stamp first, like build.bats (stamp, write errors) *)
+(* write_changed for a .sats: when written, the names of build/ are listed again, as build.bats's (write errors) *)
 #pub fn write_sats_changed {sn:nat | sn < $B.BUILDER_CAP} (path: string sn, b: $B.builder_v): file_changed
 
 implement write_sats_changed (path, b) = write_changed_gen(true, path, b)
@@ -5292,33 +5104,6 @@ fn byte_at {l:agz}{m:pos}{n:nat | n < m}{i:int}
 fn ahead {n:nat}{i:nat | i < n}{k:int | k >= 1}
   (n: int n, i: int i, k: int k): [j:int | i < j; j <= n] int j =
   if i + k <= n then i + k else n
-
-(* Past the newlines of b from i *)
-fun past_newlines {l:agz}{m:pos}{n:nat | n < m}{i:nat | i <= n} .<n - i>.
-  (b: !$A.borrow(byte, l, m), n: int n, i: int i): [j:int | i <= j; j <= n] int j =
-  if i >= n then i
-  else if byte2int0($A.read<byte>(b, i)) = 10 then past_newlines(b, n, i + 1)
-  else i
-
-(* Whether a[i, an) and b[j, bn) are the same text once each run of
-   newlines, in either, is taken as one newline *)
-fun same_but_newline_runs
-  {la,lb:agz}{ma,mb:pos}{an:nat | an < ma}{bn:nat | bn < mb}
-  {i:nat | i <= an}{j:nat | j <= bn} .<an - i + bn - j>.
-  (a: !$A.borrow(byte, la, ma), an: int an, i: int i,
-   b: !$A.borrow(byte, lb, mb), bn: int bn, j: int j): bool =
-  if i >= an then j >= bn
-  else if j >= bn then false
-  else let
-    val x = byte2int0($A.read<byte>(a, i))
-    val y = byte2int0($A.read<byte>(b, j))
-  in
-    if x <> y then false
-    else if x = 10 then
-      same_but_newline_runs(a, an, past_newlines(a, an, i + 1),
-                            b, bn, past_newlines(b, bn, j + 1))
-    else same_but_newline_runs(a, an, i + 1, b, bn, j + 1)
-  end
 
 (* Whether no newline of b[i, n) is part of a literal: none in a string
    literal (whose length it is part of) or a char literal, no C code
@@ -5371,36 +5156,6 @@ fun newlines_between_tokens {l:agz}{m:pos}{n:nat | n < m}{i:nat | i <= n} .<n - 
     else newlines_between_tokens(b, n, i + 1, 0, 0)
   end
 
-(* Whether a module's .sats, before (as it was read before it was
-   written again) and now at path, has only moved: the same text but
-   for how many newlines are in each run of them, none of them in a
-   literal. A private declaration added, removed or changed moves the
-   #pub ones after it to other lines (its lines are kept blank, so
-   patsopt's line numbers stay those of the .bats), and that changes
-   nothing a module that staloads the .sats is checked against. *)
-#pub fn sats_moved {lp:agz}{np:pos}{pm:nat | pm <= np; pm <= 524288}
-  (before: whole_file, path: !$A.borrow(byte, lp, np), pm: int pm): bool
-
-implement sats_moved (before, path, pm) =
-  case+ before of
-  | ~whole_err(_) => false
-  | ~whole_ok(ar0, p0, m0, n0) =>
-    (case+ read_whole_m(path, pm) of
-    | ~whole_err(_) => let
-        val () = whole_free(ar0, p0)
-      in false end
-    | ~whole_ok(ar1, p1, m1, n1) => let
-        val @(fz0, bv0) = $A.freeze<byte>(p0)
-        val @(fz1, bv1) = $A.freeze<byte>(p1)
-        val moved = (if ~same_but_newline_runs(bv0, n0, 0, bv1, n1, 0) then false
-          else if ~newlines_between_tokens(bv0, n0, 0, 0, 0) then false
-          else newlines_between_tokens(bv1, n1, 0, 0, 0)): bool
-        val () = $A.drop<byte>(fz0, bv0)
-        val () = whole_free(ar0, $A.thaw<byte>(fz0))
-        val () = $A.drop<byte>(fz1, bv1)
-        val () = whole_free(ar1, $A.thaw<byte>(fz1))
-      in moved end)
-
 (* ---- The check memo's entries (bats#267, item 3) ----
 
    In check and test mode a module's C is the record that it type-checked,
@@ -5408,9 +5163,9 @@ implement sats_moved (before, path, pm) =
    lists them, from patsopt --depgen). Each is digested here as the other
    digests are, a size and then a sha256, never a time, except that a
    .sats is digested as its interface: its bytes with each run of line
-   feeds taken as one line feed, the equivalence sats_moved uses for a
-   .sats that only moved, so a declaration added before a module's #pub
-   ones (a static test's snippet) changes no module that staloads it. A
+   feeds taken as one line feed, so a .sats that only moved (a
+   declaration added before a module's #pub
+   ones, a static test's snippet) changes no module that staloads it. A
    .sats's "size" is the length of that text, so it is still a negative
    only: a different length is a different interface. *)
 
@@ -5486,7 +5241,7 @@ fn interface_digest {lp:agz}{n:pos}{m:nat | m <= n; m <= 524288}
   | ~$R.err(_) => false
 
 (* Whether the .sats at p only has line feeds that may be squeezed (none
-   in a literal, as sats_moved asks), so that a run of them more or fewer
+   in a literal: newlines_between_tokens), so that a run of them more or fewer
    is no change; false when it cannot be read *)
 fn squeezable {lp:agz}{n:pos}{m:nat | m <= n; m <= 524288} (p: !$A.borrow(byte, lp, n), m: int m): bool =
   case+ read_whole_m(p, m) of
@@ -5498,8 +5253,8 @@ fn squeezable {lp:agz}{n:pos}{m:nat | m <= n; m <= 524288} (p: !$A.borrow(byte, 
       val () = whole_free(ar, $A.thaw<byte>(fz))
     in ok end
 
-(* The interface of the .sats at p: squeezed when sats_moved would take
-   a run of line feeds more or fewer for a move, else as it is *)
+(* The interface of the .sats at p: squeezed when a run of line feeds
+   more or fewer is only a move (squeezable), else as it is *)
 fn interface_scan {lp:agz}{n:pos}{m:nat | m <= n; m <= 524288}
   (p: !$A.borrow(byte, lp, n), m: int m, b: !$B.builder_v >> $B.builder_v, want_hash: bool): bool = let
   val squeeze = squeezable(p, m)
@@ -5548,7 +5303,7 @@ in ok end
    a slot that holds another path is passed over. The table is emptied
    (digests_forget) wherever the names are listed again (names_digest in
    cache.bats), which is after anything that writes a .sats or a .dats of
-   the project (names_fresh is made false by touch_sats_stamp,
+   the project (names_fresh is made false by write_changed_gen,
    write_file_from_rope, cache_swap and prune_orphans), so an entry is never
    older than the file it digests within a run, and it lives in the memory
    of one process, so none outlives a run. A table that is full keeps no

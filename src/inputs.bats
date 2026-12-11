@@ -150,7 +150,7 @@ in @(read && whole, hex) end
 
 (* Writes build/src/_bats_inputs.sats and .dats when a module names
    them (each only when its bytes change; the .sats, which never
-   changes, stamps a .sats change the first time, before it is written), or removes them, with
+   changes, is written only the first time), or removes them, with
    their C and object, when none does (a stale object would be linked).
    A file that cannot be read is an error, which says so. *)
 #pub fn write_inputs (): void
@@ -173,7 +173,7 @@ implement write_inputs () =
       val () = bput_v(sats, "(* the sha256 of bats.toml, bats.lock and every src/**.bats, 64 hex digits *)\n")
       val () = bput_v(sats, "fun bats_inputs_sha256 (): string 64\n")
       val sats_new = write_sats_changed("build/src/_bats_inputs.sats", sats)
-      (* the stamp, then the .sats, then the .dats, as build.bats (stamp, write errors): a write
+      (* the .sats, then the .dats, as build.bats (write errors): a write
          that fails is said and stops the module, so nothing after it is written *)
       val sats_ok = (case+ sats_new of
         | FileWritten() => true
