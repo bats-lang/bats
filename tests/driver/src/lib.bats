@@ -443,13 +443,14 @@ fn bytes_join (a: !bytes, b: !bytes): $R.option(bytes) = let
   prval () = fold@(a)
 in joined end
 
-(* The byte at i, or ~1 when i is not in the text *)
-fn byte_at (b: !bytes, i: int): int = let
-  val+ @bytes_mk(a, n) = b
-  val i1 = g1ofg0(i)
-  val v = (if i1 >= 0 then (if i1 < n then byte2int0($A.get<byte>(a, i1)) else ~1) else ~1): int
-  prval () = fold@(b)
-in v end
+(* Whether text starts with leading *)
+fn starts_with (text: !bytes, leading: !bytes): bool = let
+  val+ @bytes_mk(ta, tn) = text
+  val+ @bytes_mk(pa, pn) = leading
+  val yes = (if pn <= tn then same_range(ta, 0, pa, 0, pn) else false): bool
+  prval () = fold@(leading)
+  prval () = fold@(text)
+in yes end
 
 (* The bytes [f, e) of the array a *)
 fn slice_in {l:agz}{c:nat}{f,e:nat | f <= e; e <= c; e - f <= TEXT_MAX}
@@ -458,15 +459,6 @@ fn slice_in {l:agz}{c:nat}{f,e:nat | f <= e; e <= c; e - f <= TEXT_MAX}
   val d = $A.alloc<byte>(at_least_one(k))
   val () = copy_from(d, a, f, 0, k)
 in bytes_mk(d, k) end
-
-(* The bytes [from, to) of b, the range taken inside the text *)
-fn bytes_slice {from,to:nat | from <= to} (b: !bytes, from: int from, to: int to): bytes = let
-  val+ @bytes_mk(a, n) = b
-  val sliced = (if to <= n then slice_in(a, from, to)
-    else if from <= n then slice_in(a, from, n)
-    else slice_in(a, n, n)): bytes
-  prval () = fold@(b)
-in sliced end
 
 (* The text as an exact array for the file package, which adds the NUL; the empty text is one zero byte, the
    empty path *)
@@ -532,8 +524,9 @@ fn word_of (line: !bytes, n: int): bytes = let
   val+ @bytes_mk(a, k) = line
   val s = word_start(a, k, 0, n)
   val e = word_end(a, k, s)
+  val word = slice_in(a, s, e)
   prval () = fold@(line)
-in bytes_slice(line, s, e) end
+in word end
 
 (* A buffer of LINE_MAX bytes, k of them read, as a text; none when they filled it (the line may be cut) *)
 fn line_bytes {l:agz}{k:nat | k <= LINE_MAX} (buf: $A.arr(byte, l, LINE_MAX), k: int k): $R.option(bytes) =
@@ -645,10 +638,11 @@ in
 end
 
 (* path, absolute: taken from start when it is relative, as keep-on-fail.sh's cd and pwd *)
-fn absolute (start: !bytes, path: bytes): $R.option(bytes) =
-  if byte_at(path, 0) = 47 then $R.some(path)
+fn absolute (start: !bytes, path: bytes): $R.option(bytes) = let
+  val slash = bytes_of_string("/")
+in
+  if starts_with(path, slash) then let val () = bytes_free(slash) in $R.some(path) end
   else let
-    val slash = bytes_of_string("/")
     val with_slash = bytes_join(start, slash)
     val () = bytes_free(slash)
   in
@@ -660,6 +654,7 @@ fn absolute (start: !bytes, path: bytes): $R.option(bytes) =
         val () = bytes_free(path)
       in joined end
   end
+end
 
 (* The test, from its name, its arguments and the directory it started in *)
 fn test_open (name: bytes, arguments: bytes, start: bytes): $R.result(test, start_failure) =
@@ -840,15 +835,6 @@ implement environment_copy (e) = let
   val c = bytes_list_copy(xs)
   prval () = fold@(e)
 in environment_mk(c) end
-
-(* Whether text starts with leading *)
-fn starts_with (text: !bytes, leading: !bytes): bool = let
-  val+ @bytes_mk(ta, tn) = text
-  val+ @bytes_mk(pa, pn) = leading
-  val yes = (if pn <= tn then same_range(ta, 0, pa, 0, pn) else false): bool
-  prval () = fold@(leading)
-  prval () = fold@(text)
-in yes end
 
 fun without_prefix {n:nat} .<n>. (xs: $L.list_vt(bytes, n), leading: !bytes): $L.listv(bytes) =
   case+ xs of
@@ -1182,8 +1168,9 @@ fun line_end {l:agz}{c:nat}{n,i:nat | i <= n; n <= c} .<n - i>.
 fn first_line (b: !bytes): bytes = let
   val+ @bytes_mk(a, n) = b
   val e = line_end(a, n, 0)
+  val line = slice_in(a, 0, e)
   prval () = fold@(b)
-in bytes_slice(b, 0, e) end
+in line end
 
 fn stream_first_line (s: !stream): bytes =
   case+ s of
@@ -1878,6 +1865,12 @@ fn has_string {sn:nat | sn <= TEXT_MAX} (b: !bytes, s: string sn): bool = let
   val () = bytes_free(x)
 in yes end
 
+fn starts_with_string {sn:nat | sn <= TEXT_MAX} (b: !bytes, s: string sn): bool = let
+  val x = bytes_of_string(s)
+  val yes = starts_with(b, x)
+  val () = bytes_free(x)
+in yes end
+
 fn equals_string {sn:nat | sn <= TEXT_MAX} (b: !bytes, s: string sn): bool = let
   val x = bytes_of_string(s)
   val yes = bytes_equal(b, x)
@@ -1898,14 +1891,12 @@ in ok end
 
 fn test_bytes_join_and_slice (): bool = let
   val a = bytes_of_string("one")
-  val b = bytes_of_string(" two")
+  val b = bytes_of_string("\ntwo")
   val ok = (case+ bytes_join(a, b) of
     | ~$R.some(j) => let
-        val s = bytes_slice(j, 1, 5)
-        val past = bytes_slice(j, 5, 100)
-        val yes = equals_string(j, "one two") && equals_string(s, "ne t") && equals_string(past, "wo")
+        val s = first_line(j)
+        val yes = equals_string(j, "one\ntwo") && equals_string(s, "one")
         val () = bytes_free(s)
-        val () = bytes_free(past)
         val () = bytes_free(j)
       in yes end
     | ~$R.none() => false): bool
@@ -1915,7 +1906,7 @@ in ok end
 
 fn test_bytes_join_too_long (): bool = let
   val half = bytes_of_string("x")
-  val big = bytes_slice(half, 0, 1)
+  val big = bytes_copy(half)
   val c = $A.alloc<byte>(TEXT_MAX_BYTES)
   val full = bytes_mk(c, TEXT_MAX_BYTES)
   val ok = (case+ bytes_join(full, big) of
@@ -1971,7 +1962,7 @@ fn test_directory_made_under_base (): bool = let
   val t = scratch("driver")
   val d = test_directory(t)
   val base = base_directory()
-  val ok = has_string(d, "/bats-tmp.") && byte_at(d, 0) = 47 && starts_with(d, base)
+  val ok = has_string(d, "/bats-tmp.") && starts_with_string(d, "/") && starts_with(d, base)
     && expect_path(t, "made", d, path_empty_directory())
   val () = bytes_free(base)
   val () = bytes_free(d)
