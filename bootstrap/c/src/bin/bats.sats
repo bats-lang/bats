@@ -40,7 +40,10 @@ staload "check_push.sats"
 staload "prcheck.sats"
 staload "fixture_shards.sats"
 staload "mutate.sats"
+staload "tool_dispatch.sats"
 staload "_bats_inputs.sats"
+
+
 
 
 
