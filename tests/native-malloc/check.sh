@@ -25,7 +25,8 @@ REPO=$2
 . "$(dirname "$0")/../keep-on-fail.sh"
 . "$(dirname "$0")/../text.sh"
 fail() { echo "FAIL: $1"; exit 1; }
-unset BATS_REPOSITORY BATS_SLOTS BATS_LOCK_DIR BATS_SLOT_HELD BATS_CACHE_DIR BATS_COMMIT
+unset BATS_REPOSITORY BATS_SLOTS BATS_LOCK_DIR BATS_SLOT_HELD BATS_COMMIT
+export BATS_CACHE_DIR=
 
 # a tiny project: its --to-c output carries _bats_native_runtime.h
 mkdir -p "$TMP/p/src/bin"

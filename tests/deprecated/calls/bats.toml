@@ -1,0 +1,3 @@
+[package]
+name = "deprecated-calls"
+kind = "lib"

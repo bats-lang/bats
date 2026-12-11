@@ -1,0 +1,12 @@
+error: error: a use of 'old_double', which package 'deprecated-calls' marks #deprecated (--deny-deprecated)
+ --> lib.bats:22:4
+    |
+ 22 | in old_double(new_double(x)) end
+    |    ^
+
+error: a use of 'old_triple', which package 'deprecated-calls' marks #deprecated (--deny-deprecated)
+ --> lib.bats:26:37
+    |
+ 26 | implement sextuple (x) = new_double(old_triple(x))
+    |                                     ^
+

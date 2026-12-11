@@ -77,20 +77,20 @@ staload "_bats_inputs.sats"
    so a change to the flags there is a change of bats whether or not
    this text follows; this line says which flags a stamp was made with,
    for whoever reads it (flags keyword; `pre` is the preprocessed text the key of an
-   object holds, preprocess keyword, bats#477). The profile's choice (-O2, or -g -O0) is in
+   object holds, preprocess keyword, bats#477). The profile's choice (-O2 -flto=thin, or -g -O0) is in
    the template, since one build/ holds both profiles' work. The text is written by
    put_flags_common and then put_flags_native or put_flags_wasm, in pieces that fit a line. *)
 fn put_flags_common (st: !$B.builder_v >> $B.builder_v): void = let
   val () = bput_v(st, "patsopt -IATS build -IATS build/src -IATS build/bats_modules -o OUT -d IN; ")
-  val () = bput_v(st, "cc clang -c -o OUT IN [-O2 | -g -O0] -I$(PATSHOME) ")
+  val () = bput_v(st, "cc clang -c -o OUT IN [-O2 -flto=thin | -g -O0] -I$(PATSHOME) ")
   val () = bput_v(st, "-I$(PATSHOME)/ccomp/runtime; pre clang -E -P -frewrite-includes -H ")
-  val () = bput_v(st, "-o OUT.i WRAP [-O2 | -g -O0] ")
+  val () = bput_v(st, "-o OUT.i WRAP [-O2 -flto=thin | -g -O0] ")
   val () = bput_v(st, "-I$(PATSHOME) -I$(PATSHOME)/ccomp/runtime; ")
 in end
 
 fn put_flags_native (st: !$B.builder_v >> $B.builder_v): void = let
   val () = bput_v(st, "runtime clang -c -o build/_bats_native_runtime.o ")
-  val () = bput_v(st, "build/_bats_native_runtime.c; link clang -o BIN OBJECTS [-O2 | -g -O0]")
+  val () = bput_v(st, "build/_bats_native_runtime.c; link clang -o BIN OBJECTS [-O2 -flto=thin | -g -O0]")
 in end
 
 fn put_flags_wasm (st: !$B.builder_v >> $B.builder_v): void = let
@@ -218,8 +218,9 @@ in r.0 = 0 end
    - LLD_VERSION: read only by lld's ELF writer for the .comment text, and
      wasm-ld does not read it (the string is the ELF code linked in); bats
      links native with the system's clang and never lld's ELF.
-   - LLVM_OVERRIDE_PRODUCER: the bitcode producer string; no bitcode is
-     produced (no -flto in either flag template).
+   - LLVM_OVERRIDE_PRODUCER: the bitcode producer string of the release
+     objects (-flto=thin, lto keyword); it names the producer in the bitcode and changes no
+     code the linker makes.
 
    Left out, each reads no compiled output: TMPDIR, TEMP and TMP (temporary
    files), CLANG_MODULE_CACHE_PATH (the module cache, used with -fmodules
@@ -393,7 +394,9 @@ fn stamp_write {lph:agz}
   val @(fz_p, bv_p) = $A.freeze<byte>(p)
   val stv = st
   val made = (if ok then
-      (if write_settle(bv_p, p_len, write_file_from_builder_m(bv_p, p_len, stv)) = 0 then StampMade() else StampNotWritten())
+      (case+ write_settled(bv_p, p_len, write_file_from_builder_m(bv_p, p_len, stv)) of
+        | ~Settled() => StampMade()
+        | ~Failed() => StampNotWritten())
     else let val () = $B.builder_free(stv) in StampPartMissing() end): stamp_made
   val () = $A.drop<byte>(fz_p, bv_p)
   val () = $A.free<byte>($A.thaw<byte>(fz_p))
@@ -407,7 +410,7 @@ implement stamp_check (ph, phlen, mark) =
   | StampPartMissing() => let
     val () = set_build_err()
   in prerr! ("error: the stamp of build/ (bats, the toolchain and the C compiler) cannot be made: a part of it could not be read (the C compiler's version or environment, patsopt's shared libraries or the linker; a message above says which)\n") end
-  (* write_settle said why, and failed the build *)
+  (* write_settled said why, and failed the build *)
   | StampNotWritten() => ()
   | StampMade() => let
     var d : $B.builder_v = $B.create()

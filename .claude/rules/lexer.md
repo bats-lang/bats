@@ -8,6 +8,7 @@ paths:
   - tests/linear-heap/**
   - tests/recursion-metrics/**
   - tests/prelude-builders/**
+  - tests/deprecated/**
 ---
 
 # Lexer checks and linearity
@@ -25,3 +26,7 @@ A string literal whose last byte is an escaping backslash is an unterminated str
 What allocates must be linear outside `$UNSAFE`, since wasm has no garbage collector and a non-linear boxed value is never freed. The Rust bats let them all through (`tests/linear-heap`).
 
 `lit_at` makes no array for the literal: the lexer calls it for every keyword test, so a cost per call is a cost per source byte.
+
+`#deprecated` (keyword: deprecated, bats#558) marks the `#pub fun` or `#pub fn` right after it, with only spaces, tabs and newlines between (`#deprecated #pub fun old ...` on one line is the same). It is a keyword of the lexer: its span is blanked in the .sats and the .dats, so the declaration compiles as before, and the marker stays in the package's source, which is what a package publishes. Anything else after it (another declaration, text on its line, a second `#deprecated`, the end of the file) is a lex error, `#deprecated must come right before a '#pub fun' or '#pub fn' declaration`. A `#pub` declaration's lines end before a `#deprecated` line, and the passthrough scan stops at one, as for `#pub`.
+
+`bats check --deny-deprecated` (cli.md) fails on each use, in the package's own files, of a function they mark: a word of code equal to the marked name, not in a comment or a string, not after `.` or `$` (a field, another package's member) and not the name an `implement` implements (after its `{...}` groups). Each is an error at the use that names the function and the package (its `[package] name`). Without the flag nothing changes: the marked function compiles and `bats check` passes (`tests/deprecated`). Limits: the scan has no types, so a local binding with the marked name counts as a use; the code of a `$UNSAFE` block and of a `#pub` declaration is not read; a dependency's markers are not read for its dependents' checks, which later tickets decide (#558, "Not here"). The findings are not written to the validated records (validated.md), whose key does not hold the flag.
