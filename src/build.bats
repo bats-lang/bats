@@ -3001,6 +3001,9 @@ in
                     (* WASM cc+link for wasm binaries, native cc+link otherwise *)
                     val rl = (if same_target(binary_target, Wasm()) then let
                       val _ = write_wasm_runtime_h()
+                      (* the runtime header is a header of every wasm object: the digests kept
+                         before bats wrote it are not its bytes (bats#550) *)
+                      val () = digests_forget()
                       val _ = write_wasm_runtime_c()
                       val _ = write_wasm_stubs()
                       val wrt_rc = compile_wasm_runtime()

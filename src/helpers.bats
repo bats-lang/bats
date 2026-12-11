@@ -1282,8 +1282,9 @@ in b end
    file that is not there), one per line, the same files in the same order:
      1. the step's input: for an object its C (a module's C has its own
         key, the check memo's: cache.bats, bats#323);
-     2. for an object, the preprocessed text of its C, one size and one
-        hash (preprocess keyword, bats#477);
+     2. for an object, the listing of the headers its compile read, each
+        with the sha256 of its bytes, one size and one hash (preprocess
+        keyword, bats#477, bats#550);
      3. build/.bats_stamp: the digest of this bats, patsopt, cc, the
         libraries patsopt loads, the link, the flag templates and the
         target and mode that made build/ (bats#273, bats#394).
@@ -1318,7 +1319,7 @@ fn pre_file_path {lo:agz}{n:pos}{m:nat | m <= n}
   val () = put_char_v(kb, 0)
 in kb end
 
-(* <out>.h (the listing before it is appended to <out>.i) and <C>.pre.c (the file the preprocess
+(* <C>.pre.c (the file the preprocess
    reads, which includes the C) for the NUL-terminated path (preprocess keyword) *)
 fn suffixed_path {lo:agz}{n:pos}{m:nat | m <= n}{sn:nat}
   (path_bv: !$A.borrow(byte, lo, n), m: int m, s: string sn): $B.builder_v = let
@@ -3097,7 +3098,9 @@ implement patsopt_only(ph, phlen, out_bv, out_len, in_bv, in_len) =
    on stderr for each header entered, dots for the depth, one space and the path as clang records
    it. The listing the key digests names the ATS2 home and the compiler's resource directory by a
    letter and the rest of the path and every other path as found, so the toolchain moving is not a
-   change and a header found at another path is. ph is the run's array: [0, 4096) the ATS2 home,
+   change and a header found at another path is. Each line ends with the sha256 of the header's
+   bytes, from the run's table (digest keyword), so a header is hashed once in a run and not once
+   in the text of every object that includes it (bats#550). ph is the run's array: [0, 4096) the ATS2 home,
    [4096, 8192) the resource directory of the native compiler and [8192, 12288) of the wasm one,
    each a NUL-terminated absolute path without a trailing slash (a first byte of NUL: none). *)
 
@@ -3163,8 +3166,23 @@ fn under_root {l:agz}{n:pos}{m:nat | m <= n}{k:agz}{ps:int}{at:int}{rl:int}
   else if byte_at(line, m, ps + rl) <> 47 then false
   else same_run(line, m, ps, ph, 12288, at, rl)
 
+(* The sha256 of the header at line[ps, m) from the run's table (digest keyword), 64 hex digits
+   and a line feed, appended to ob: false when the header cannot be read *)
+fn header_digest {l:agz}{n:pos}{m:nat | m <= n}
+  (line: !$A.borrow(byte, l, n), m: int m, ps: pos_t, ob: !$B.builder_v >> $B.builder_v): bool = let
+  var pb : $B.builder_v = $B.create()
+  val () = copy_to_builder_v(line, ps, m, m, pb)
+  val () = put_char_v(pb, 0)
+  val @(pa, pl) = $B.into_arr(pb)
+  val @(fz_p, bv_p) = $A.freeze<byte>(pa)
+  val ok = kept_hash(bv_p, pl, ob)
+  val () = $A.drop<byte>(fz_p, bv_p)
+  val () = $A.free<byte>($A.thaw<byte>(fz_p))
+in ok end
+
 (* The failure (0 none) is st[0]: 1 a line of dots, 2 a dotted line with a space and no path, 3 a
-   first header line that is not the C, 4 a line over 512 KiB, 5 the listing could not be written;
+   first header line that is not the C, 4 a line over 512 KiB, 5 the listing could not be written, 6 a
+   header that could not be read;
    st[1] is 1 once a header line was seen (preprocess keyword) *)
 
 (* One line of clang's stderr, line[0, m): a header line is a line of listp (preprocess keyword) *)
@@ -3214,11 +3232,19 @@ fn handle_line {l:agz}{n:pos}{m:nat | m <= n}{k:agz}{c:agz}{nc:pos}{cm:nat | cm 
             val () = put_char_v(ob, 45)
             val () = put_char_v(ob, 32)
           in copy_to_builder_v(line, ps, m, m, ob) end)
-        val () = put_char_v(ob, 10)
+        (* the digest of the header as found: the key holds it, in place of the text of the
+           header (preprocess keyword) *)
+        val () = put_char_v(ob, 32)
+        val digested = header_digest(line, m, ps, ob)
+        val obv = ob
       in
-        case+ write_settled(listp, listlen, append_file_from_builder_m(listp, listlen, ob)) of
-        | ~Settled() => ()
-        | ~Failed() => poke_arr(st, 0, 4, 5)
+        if digested then
+          (case+ write_settled(listp, listlen, append_file_from_builder_m(listp, listlen, obv)) of
+           | ~Settled() => ()
+           | ~Failed() => poke_arr(st, 0, 4, 5))
+        else let
+          val () = $B.builder_free(obv)
+        in poke_arr(st, 0, 4, 6) end
       end
     end
   end
@@ -3283,31 +3309,8 @@ fn say_unusable {l:agz}{n:pos}{m:nat | m <= n}{sn:nat}
   val () = prerr! ("): the object is made again\n")
 in end
 
-(* The listing file (listp) appended to <out>.i; 0 when it was (preprocess keyword) *)
-fn append_listing_file {q:agz}{nq:pos}{qm:nat | qm <= nq; qm <= 524288}
-  {lo:agz}{no:pos}{om:nat | om <= no; om <= 524288}
-  (listp: !$A.borrow(byte, q, nq), listlen: int qm,
-   out_bv: !$A.borrow(byte, lo, no), out_len: int om): int = let
-  val @(pa, pl) = $B.into_arr(pre_file_path(out_bv, out_len))
-  val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-  val r = (case+ file_open_m(listp, listlen, $F.ReadOnly(), $F.OpenExisting(), 0) of
-    | ~$R.ok(src) =>
-      (case+ file_open_m(bv_p, pl, $F.WriteOnly(), $F.AppendExisting(), 420) of
-       | ~$R.ok(dst) => let
-           val c = (case+ $F.fd_copy(src, dst) of | ~$R.ok(_) => 0 | ~$R.err(_) => 1): int
-           val () = $R.discard<int><$F.io_error>($F.file_close(dst))
-           val () = $R.discard<int><$F.io_error>($F.file_close(src))
-         in c end
-       | ~$R.err(_) => let
-           val () = $R.discard<int><$F.io_error>($F.file_close(src))
-         in 1 end)
-    | ~$R.err(_) => 1): int
-  val () = $A.drop<byte>(fz_p, bv_p)
-  val () = $A.free<byte>($A.thaw<byte>(fz_p))
-in r end
-
 (* Runs the preprocess of the object out (argv), reads clang's stderr as the listing of where each
-   header was found and appends it to <out>.i; 0 when both are there. Any failure removes <out>.i
+   header was found, each with the sha256 of the header, in <out>.i; 0 when it is there. Any failure removes <out>.i
    and says why (R7). which is 0 for a native object, 1 for a wasm one. (preprocess keyword) *)
 fn run_preprocess {le:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
   {lph:agz}{lo:agz}{no:pos}{om:nat | om <= no; om <= 524288}
@@ -3316,7 +3319,7 @@ fn run_preprocess {le:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
    ph: !$A.borrow(byte, lph, 12288), phlen: int, which: int,
    out_bv: !$A.borrow(byte, lo, no), out_len: int om,
    in_bv: !$A.borrow(byte, li, ni), in_len: int im): int = let
-  val @(la, ll) = $B.into_arr(suffixed_path(out_bv, out_len, ".h"))
+  val @(la, ll) = $B.into_arr(pre_file_path(out_bv, out_len))
   val @(fz_l, bv_l) = $A.freeze<byte>(la)
   val made = (case+ write_settled(bv_l, ll, write_file_from_builder_m(bv_l, ll, $B.create())) of
     | ~Settled() => true
@@ -3350,14 +3353,14 @@ fn run_preprocess {le:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
           else if bad = 3 then say_unusable(in_bv, in_len, "the first header line is not the C")
           else if bad = 4 then say_unusable(in_bv, in_len, "a line over 512 KiB")
           else if bad = 5 then say_unusable(in_bv, in_len, "the listing could not be written")
+          else if bad = 6 then say_unusable(in_bv, in_len, "a header could not be read")
           else if seen = 0 then say_unusable(in_bv, in_len, "no header line")
           else ())
       in if ec <> 0 then ec
          else if bad <> 0 then 1
          else if seen = 0 then 1
-         else append_listing_file(bv_l, ll, out_bv, out_len) end
+         else 0 end
     | ~$R.err(_) => ~1): int
-  val () = remove_output_m(bv_l, ll, ll)
   val () = $A.drop<byte>(fz_l, bv_l)
   val () = $A.free<byte>($A.thaw<byte>(fz_l))
   val () = (if rc <> 0 then pre_remove(out_bv, out_len) else ())
@@ -3386,13 +3389,8 @@ in
 end
 
 
-(* s appended to b when on: the preprocess names its output <out>.i (preprocess keyword) *)
-fn bput_when {sn:nat} (b: !$B.builder_v >> $B.builder_v, on: bool, s: string sn): void =
-  if on then bput_v(b, s) else ()
-
-(* The preprocess keeps every source line and no line marker (preprocess keyword): -P drops the
-   markers, which name the toolchain, -frewrite-includes writes each header's source as it is and -H
-   says where each header was found *)
+(* The preprocess says where each header was found (-H, preprocess keyword); its text goes to
+   /dev/null, since the key holds the listing and the headers' digests and not the text (bats#550) *)
 fn pre_flags (pre: bool): $L.listv($P.arg_entry) =
   if pre then let
     var bp = $B.create()
@@ -3419,8 +3417,7 @@ fn native_cc_argv {lph:agz}{lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 524
   val () = bput_v(b3, "-o")
   var b4 = $B.create()
   val cc_out_clen = out_len - 1
-  val () = copy_to_builder_v(out_bv, 0, cc_out_clen, out_len, b4)
-  val () = bput_when(b4, pre, ".i")
+  val () = (if pre then bput_v(b4, "/dev/null") else copy_to_builder_v(out_bv, 0, cc_out_clen, out_len, b4))
   var b5 = $B.create()
   val cc_in_clen = in_len - 1
   val () = copy_to_builder_v(in_bv, 0, cc_in_clen, in_len, b5)
@@ -3501,8 +3498,7 @@ implement wasm_cc_argv(in_bv, in_len, out_bv, out_len, pre) = let
   var wc18 = $B.create() val () = bput_v(wc18, "-o")
   var wc19 = $B.create()
   val oc = out_len - 1
-  val () = copy_to_builder_v(out_bv, 0, oc, out_len, wc19)
-  val () = bput_when(wc19, pre, ".i")
+  val () = (if pre then bput_v(wc19, "/dev/null") else copy_to_builder_v(out_bv, 0, oc, out_len, wc19))
   var wc20 = $B.create()
   val ic = in_len - 1
   val () = copy_to_builder_v(in_bv, 0, ic, in_len, wc20)
@@ -3668,7 +3664,7 @@ end
   (in_bv: !$A.borrow(byte, li, ni), in_len: int im,
    out_bv: !$A.borrow(byte, lo, no), out_len: int om): int
 
-(* The preprocessed text of an object's C in <out>.i, digested in its key (preprocess keyword) *)
+(* The listing of the headers of an object's C, each with its digest, in <out>.i, digested in its key (preprocess keyword) *)
 #pub fn preprocess_native {lph:agz}{lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 524288}
   {ni:pos}{im:nat | im <= ni; im <= 524288}
   (ph: !$A.borrow(byte, lph, 12288), phlen: int,
