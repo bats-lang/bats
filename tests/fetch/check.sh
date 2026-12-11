@@ -1,7 +1,8 @@
 #!/bin/bash
 # bats fetch <url> <file> --sha256 <hex> (bats-lang/bats#667): the file is the URL's bytes when
 # their sha256 is the one given; else it is left empty and the status is 1. A local http server
-# stands in for the network. Detail: .claude/rules/ats2-install.md, keyword fetch.
+# stands in for the network (keyword: fetch).
+# The file is written in place, not renamed from a temporary one: the locked file package (2026.10.26) has no rename or remove (keyword: fetch).
 # usage: tests/fetch/check.sh <bats-binary> <repository-dir>
 set -u
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
