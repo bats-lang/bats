@@ -37,10 +37,13 @@ staload "review_template.sats"
 staload "merge_group_run.sats"
 staload "pins_check.sats"
 staload "check_push.sats"
+staload "build_named.sats"
 staload "prcheck.sats"
 staload "fixture_shards.sats"
 staload "mutate.sats"
 staload "_bats_inputs.sats"
+
+
 
 
 

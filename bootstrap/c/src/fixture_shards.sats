@@ -90,6 +90,8 @@ staload R = "result/src/lib.sats"
 
 
 
+fn spawn_path (b: $B.builder_v)
+  : [l:agz][n:pos][cs:$A.cells][k:nat | k < n] ($P.NUL_AT(cs, n, k) | $A.barr(l, n, cs), int k)
 
 
 
