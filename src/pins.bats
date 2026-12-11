@@ -135,7 +135,7 @@ in
 end
 
 
-(* The first position at or after p of bv[0, 4096) that holds a NUL, or 4096 (public: bats affected reads its arguments so) *)
+(* The first position at or after p of bv[0, 4096) that holds a NUL, or 4096 (public: the subcommands read their arguments so) *)
 #pub fn find_nul {l:agz}{p:nat | p <= 4096}
   (bv: !$A.borrow(byte, l, 4096), p: int p): [r:nat | p <= r; r <= 4096] int r
 
@@ -845,7 +845,7 @@ fun ats2_lines {l:agz}{n:pos}{p,nb:nat | p <= nb; nb <= n} .<nb - p>.
 
 (* ------------------------------------------------------------------ *)
 
-(* Whether cmd[at, to) ends with the name s after a slash or at its start (public: bats affected names its command so) *)
+(* Whether cmd[at, to) ends with the name s after a slash or at its start (public: the subcommands name their command so) *)
 #pub fn named_file {lc:agz}{at,to:int}{sn:nat}
   (cmd: !$A.borrow(byte, lc, 4096), at: int at, to: int to, s: string sn, sn: int sn): bool
 
@@ -1262,7 +1262,7 @@ fn usage_error (): void = let
   val () = prerr_newline()
 in set_exit_code(2) end
 
-(* An argument for the process package, made of a literal (public: bats affected runs git so) *)
+(* An argument for the process package, made of a literal (public: the subcommands run git so) *)
 #pub fn literal_arg {sn:nat | sn < $B.BUILDER_CAP} (s: string sn): $P.arg_entry
 
 implement literal_arg (s) = let
