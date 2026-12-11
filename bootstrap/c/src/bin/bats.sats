@@ -30,6 +30,7 @@ staload "ats2.sats"
 staload "setup.sats"
 staload "with_env.sats"
 staload "fixtures.sats"
+staload "dynamic.sats"
 staload "pins.sats"
 staload "affected.sats"
 staload "merge_proof.sats"
@@ -41,6 +42,9 @@ staload "prcheck.sats"
 staload "fixture_shards.sats"
 staload "mutate.sats"
 staload "_bats_inputs.sats"
+
+
+
 
 
 
