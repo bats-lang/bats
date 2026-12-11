@@ -1,0 +1,9 @@
+[package]
+name = "runio"
+kind = "bin"
+
+[dependencies]
+"array" = ""
+"env" = ""
+"result" = ""
+"str" = ""
