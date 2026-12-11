@@ -3403,6 +3403,19 @@ fn pre_flags (pre: bool): $L.listv($P.arg_entry) =
        $L.list_vt_cons(mk_arg(bh), $L.list_vt_nil()))) end
   else $L.list_vt_nil()
 
+(* The argument after -o: /dev/null for the preprocess, whose text the key does not hold, else
+   the object's path without its NUL (preprocess keyword, bats#550) *)
+fn output_arg {lo:agz}{no:pos}{om:nat | om <= no}
+  (out_bv: !$A.borrow(byte, lo, no), out_len: int om, pre: bool): $B.builder_v =
+  if pre then let
+    var b = $B.create()
+    val () = bput_v(b, "/dev/null")
+  in b end
+  else let
+    var b = $B.create()
+    val () = copy_to_builder_v(out_bv, 0, out_len - 1, out_len, b)
+  in b end
+
 fn native_cc_argv {lph:agz}{lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 524288}
   {ni:pos}{im:nat | im <= ni; im <= 524288}
   (ph: !$A.borrow(byte, lph, 12288), phlen: int,
@@ -3415,9 +3428,7 @@ fn native_cc_argv {lph:agz}{lo:agz}{li:agz}{no:pos}{om:nat | om <= no; om <= 524
   val () = bput_v(b2, (if pre then "-E" else "-c"))
   var b3 = $B.create()
   val () = bput_v(b3, "-o")
-  var b4 = $B.create()
-  val cc_out_clen = out_len - 1
-  val () = (if pre then bput_v(b4, "/dev/null") else copy_to_builder_v(out_bv, 0, cc_out_clen, out_len, b4))
+  val b4 = output_arg(out_bv, out_len, pre)
   var b5 = $B.create()
   val cc_in_clen = in_len - 1
   val () = copy_to_builder_v(in_bv, 0, cc_in_clen, in_len, b5)
@@ -3496,9 +3507,7 @@ fn wasm_flag_args (): $L.listv($P.arg_entry) = let
 implement wasm_cc_argv(in_bv, in_len, out_bv, out_len, pre) = let
   var wc17 = $B.create() val () = bput_v(wc17, (if pre then "-E" else "-c"))
   var wc18 = $B.create() val () = bput_v(wc18, "-o")
-  var wc19 = $B.create()
-  val oc = out_len - 1
-  val () = (if pre then bput_v(wc19, "/dev/null") else copy_to_builder_v(out_bv, 0, oc, out_len, wc19))
+  val wc19 = output_arg(out_bv, out_len, pre)
   var wc20 = $B.create()
   val ic = in_len - 1
   val () = copy_to_builder_v(in_bv, 0, ic, in_len, wc20)
