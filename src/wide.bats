@@ -203,7 +203,8 @@ fun listed {l,ln:agz}{n,nn:pos}{m:nat | m <= n}{nm:nat | nm <= nn}{i:nat | i <= 
    ============================================================ *)
 
 (* Whether the first word of the declaration at s opens a declaration that is static from its keyword:
-   a proof, a proposition, a sort or a static constant (bv[s, e) is the word) *)
+   a proof, a proposition, a sort, a static constant or a type, whose every index the solver reads
+   (bv[s, e) is the word) *)
 fn static_word {l:agz}{n:pos}{m:nat | m <= n}{s,e:nat | s <= e; e <= m}
   (bv: !$A.borrow(byte, l, n), m: int m, s: int s, e: int e): bool = let
   var prfn_w = @[char][4]('p', 'r', 'f', 'n')
@@ -219,6 +220,15 @@ fn static_word {l:agz}{n:pos}{m:nat | m <= n}{s,e:nat | s <= e; e <= m}
   var dataprop_w = @[char][8]('d', 'a', 't', 'a', 'p', 'r', 'o', 'p')
   var dataview_w = @[char][8]('d', 'a', 't', 'a', 'v', 'i', 'e', 'w')
   var primplement_w = @[char][11]('p', 'r', 'i', 'm', 'p', 'l', 'e', 'm', 'e', 'n', 't')
+  var typedef_w = @[char][7]('t', 'y', 'p', 'e', 'd', 'e', 'f')
+  var abstype_w = @[char][7]('a', 'b', 's', 't', 'y', 'p', 'e')
+  var datatype_w = @[char][8]('d', 'a', 't', 'a', 't', 'y', 'p', 'e')
+  var vtypedef_w = @[char][8]('v', 't', 'y', 'p', 'e', 'd', 'e', 'f')
+  var absvtype_w = @[char][8]('a', 'b', 's', 'v', 't', 'y', 'p', 'e')
+  var datavtype_w = @[char][9]('d', 'a', 't', 'a', 'v', 't', 'y', 'p', 'e')
+  var viewtypedef_w = @[char][11]('v', 'i', 'e', 'w', 't', 'y', 'p', 'e', 'd', 'e', 'f')
+  var absviewtype_w = @[char][11]('a', 'b', 's', 'v', 'i', 'e', 'w', 't', 'y', 'p', 'e')
+  var dataviewtype_w = @[char][12]('d', 'a', 't', 'a', 'v', 'i', 'e', 'w', 't', 'y', 'p', 'e')
 in
   if spells(bv, m, s, e, prfn_w, 4) then true
   else if spells(bv, m, s, e, prfun_w, 5) then true
@@ -232,7 +242,16 @@ in
   else if spells(bv, m, s, e, viewdef_w, 7) then true
   else if spells(bv, m, s, e, dataprop_w, 8) then true
   else if spells(bv, m, s, e, dataview_w, 8) then true
-  else spells(bv, m, s, e, primplement_w, 11)
+  else if spells(bv, m, s, e, primplement_w, 11) then true
+  else if spells(bv, m, s, e, typedef_w, 7) then true
+  else if spells(bv, m, s, e, abstype_w, 7) then true
+  else if spells(bv, m, s, e, datatype_w, 8) then true
+  else if spells(bv, m, s, e, vtypedef_w, 8) then true
+  else if spells(bv, m, s, e, absvtype_w, 8) then true
+  else if spells(bv, m, s, e, datavtype_w, 9) then true
+  else if spells(bv, m, s, e, viewtypedef_w, 11) then true
+  else if spells(bv, m, s, e, absviewtype_w, 11) then true
+  else spells(bv, m, s, e, dataviewtype_w, 12)
 end
 
 (* Whether the declaration at p is static from its first word *)

@@ -4095,6 +4095,23 @@ fun wide_errors {pn:pos}{pm:nat | pm <= pn; pm <= 524288}{lp,ls:agz}{ns:pos}{k:n
       val c = add_error(cnt, fy, errs)
     in wide_errors(p, pm, b0, pl, src, sm, n, tl, c, errs) end
 
+(* cnt, with the error that the file at p[0, pl), in which wide literals were found, could not be read
+   again to name them: a refusal is never dropped (keyword: wide literal) *)
+fn wide_unread {pn:pos}{pm:nat | pm <= pn; pm <= 524288}{lp:agz}
+  (p: !$A.borrow(byte, lp, pn), pm: int pm, pl: pos_t, e: $F.io_error,
+   cnt: int, errs: !$B.builder_v >> $B.builder_v): int = let
+  val c = use_color()
+  var fy : $B.builder_v = $B.create()
+  val () = put_red(fy, c)
+  val () = bput_v(fy, "error:")
+  val () = put_reset(fy, c)
+  val () = bput_v(fy, " integer literals of 2 to the 29 or more in static positions were found in '")
+  val () = copy_to_builder_v(p, 0, pl, pm, fy)
+  val () = bput_v(fy, "', which could not be read again to name them (os error ")
+  val () = put_int_v(fy, io_error_errno(e))
+  val () = bput_v(fy, ")")
+in add_error(cnt, fy, errs) end
+
 (* cnt, with the errors of the file at the NUL-terminated path p[0, pl): the wide literals in static
    positions and the uses there of the names nb[0, nm) *)
 fn wide_file {pn:pos}{pm:nat | pm <= pn; pm <= 524288}{lp,ln:agz}{nn:pos}{nm:nat | nm <= nn}
@@ -4103,7 +4120,9 @@ fn wide_file {pn:pos}{pm:nat | pm <= pn; pm <= 524288}{lp,ln:agz}{nn:pos}{nm:nat
   case+ wide_uses_of_file(p, pm, nb, nm) of
   | ~wide_nil() => cnt
   | ~wide_cons(at, to, named, tl) => (case+ read_whole_m(p, pm) of
-      | ~whole_err(_) => let val () = wide_free(wide_cons(at, to, named, tl)) in cnt end
+      | ~whole_err(e) => let
+          val () = wide_free(wide_cons(at, to, named, tl))
+        in wide_unread(p, pm, pl, e, cnt, errs) end
       | ~whole_ok(ar, piece, sm, n) => let
           val @(fz_s, bv_s) = $A.freeze<byte>(piece)
           val b0 = base_start(p, pm, pl)
