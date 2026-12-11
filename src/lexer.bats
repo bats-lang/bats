@@ -82,6 +82,7 @@ implement runs_on (targets, wasm) =
   | UnterminatedString
   | UnterminatedExtcode
   | UnterminatedUnsafe        (* a $UNSAFE block with no end *)
+  | MalformedDeprecated       (* a #deprecated not right before a #pub fun or fn *)
 
 (* A span of a source of n bytes: the construct and its positions (the
    span's own range first) *)
@@ -110,6 +111,8 @@ implement runs_on (targets, wasm) =
                                                       (* at; what; e1, e2; .run *)
   | SShareBegin(n) of (spos(n), spos(n))             (* "#pub " before a shared implement (keyword: share-instance) *)
   | SShareEnd(n) of (spos(n), spos(n))               (* the end of a shared implement *)
+  | SDeprecated(n) of (spos(n), spos(n), spos(n), spos(n))
+                                                      (* #deprecated; the name it marks *)
 
 (* The spans of a source of n bytes, k of them *)
 #pub datavtype spans(n:int, int) =
@@ -131,7 +134,8 @@ implement spans_free {n}{k} (xs) = let
           | ~SStaload(_, _) => () | ~STargetBegin(_, _, _) => ()
           | ~STargetEnd(_, _) => () | ~SUnittestBegin(_, _, _, _) => ()
           | ~SUnittestEnd(_, _) => () | ~SLexError(_, _, _, _, _) => ()
-          | ~SShareBegin(_, _) => () | ~SShareEnd(_, _) => ())
+          | ~SShareBegin(_, _) => () | ~SShareEnd(_, _) => ()
+          | ~SDeprecated(_, _, _, _) => ())
       in loop(tl) end
 in loop(xs) end
 
@@ -188,6 +192,14 @@ fn looking_at_use {l:agz}{n:pos}
   (src: !$A.borrow(byte, l, n), pos: pos_t, max: int n): bool =
   lit_hash_use(src, pos, max) &&
   is_kw_boundary(src, pos + 4, max)
+
+(* The #deprecated keyword, whole (keyword: deprecated) *)
+fn looking_at_deprecated {l:agz}{n:pos}
+  (src: !$A.borrow(byte, l, n), pos: pos_t, max: int n): bool =
+  if peek(src, pos, max) <> 35 then false
+  else let
+    var c = @[char][11]('#', 'd', 'e', 'p', 'r', 'e', 'c', 'a', 't', 'e', 'd')
+  in lit_at(src, pos, max, c, 11) && is_kw_boundary(src, pos + 11, max) end
 
 fn looking_at_target {l:agz}{n:pos}
   (src: !$A.borrow(byte, l, n), pos: pos_t, max: int n): bool =
@@ -493,6 +505,39 @@ fun _skip_to_name {l:agz}{n:pos}{p:nat | p <= n} .<n - p>.
       _skip_to_name(src, _skip_brace(src, pos + 1, max), max)
     else pos
   end
+
+(* Past the spaces, tabs and newlines at p *)
+fun _skip_layout {l:agz}{n:pos}{p:nat | p <= n} .<n - p>.
+  (src: !$A.borrow(byte, l, n), pos: int p, max: int n): [q:int | p <= q; q <= n] int q =
+  if pos >= max then pos
+  else let val b = at(src, pos, max) in
+    if $AR.eq_int_int(b, 32) || $AR.eq_int_int(b, 9) ||
+       $AR.eq_int_int(b, 10) || $AR.eq_int_int(b, 13) then _skip_layout(src, pos + 1, max)
+    else pos
+  end
+
+(* The name of the function a #deprecated ending at p marks: past blanks
+   and newlines, "#pub", "fun" or "fn" and its {quantifier} groups; empty
+   when a #pub fun or fn is not what follows (keyword: deprecated) *)
+fn _deprecated_name {l:agz}{n:pos}{p:nat | p <= n}
+  (src: !$A.borrow(byte, l, n), pos: int p, max: int n)
+  : @([a:nat | a <= n] int a, [b:nat | b <= n] int b) = let
+  val p1 = _skip_layout(src, pos, max)
+in
+  if ~(lit_hash_pub(src, p1, max) && is_kw_boundary(src, p1 + 4, max)) then @(p1, p1)
+  else let
+    val cs = skip_ws(src, adv(p1, 4, max), max)
+    var c_fn = @[char][2]('f', 'n')
+    val k = (if lit_fun(src, cs, max) && is_kw_boundary(src, cs + 3, max) then 3
+             else if lit_at(src, cs, max, c_fn, 2) && is_kw_boundary(src, cs + 2, max) then 2
+             else 0): [k:nat | k <= 3] int k
+  in
+    if k = 0 then @(cs, cs)
+    else let
+      val ns = _skip_to_name(src, adv(cs, k, max), max)
+    in @(ns, skip_ident(src, ns, max)) end
+  end
+end
 
 (* Whether src[a, a + k) and src[b, b + k) hold the same bytes *)
 fun _names_match {l:agz}{n:pos}{a,b,k:nat} .<k>.
@@ -1177,6 +1222,7 @@ fun lex_pub_lines {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= n} .<n - p>.
     end
     else if looking_at_pub(src, eol, max) then eol
     else if looking_at_use(src, eol, max) then eol
+    else if looking_at_deprecated(src, eol, max) then eol
     else if looking_at_target(src, eol, max) then eol
     else if looking_at_unsafe(src, eol, max) then eol
     else if looking_at_unittest(src, eol, max) then eol
@@ -1405,7 +1451,7 @@ fun lex_passthrough_scan {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= n} .<n - p>
     else if $AR.eq_int_int(b, 37) && $AR.eq_int_int(b1, 123) then pos
     else if $AR.eq_int_int(b, 35) &&
       (looking_at_pub(src, pos, max) || looking_at_use(src, pos, max) ||
-       looking_at_target(src, pos, max)) then pos
+       looking_at_target(src, pos, max) || looking_at_deprecated(src, pos, max)) then pos
     else if $AR.eq_int_int(b, 36) && is_ident_start(b1) then pos
     (* Stop at unsafe keywords so lex_main can detect them *)
     else if looking_at_cast_fn(src, pos, max) then pos
@@ -1539,6 +1585,15 @@ fun lex_main {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= n} .<n - p>.
       val inner = lex_main(src, ep, max, spans, contents_start, count + 1)
       val () = put_typed(spans, SShareEnd(ep, ep))
     in lex_main(src, src_len, max, spans, ep, inner + 1) end
+
+    (* #deprecated: marks the #pub fun or fn after it; a lex error
+       before anything else (keyword: deprecated) *)
+    else if looking_at_deprecated(src, pos, max) then let
+      val ep = adv(pos, 11, max)
+      val @(ns, ne) = _deprecated_name(src, ep, max)
+      val () = (if ne > ns then put_typed(spans, SDeprecated(pos, ep, ns, ne))
+                else put_typed(spans, SLexError(pos, MalformedDeprecated(), pos, ep, false))): void
+    in lex_main(src, src_len, max, spans, ep, count + 1) end
 
     (* #pub declaration *)
     else if looking_at_pub(src, pos, max) then let

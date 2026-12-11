@@ -341,14 +341,9 @@ staload "lock.sats"
 
 
 
-
-
-
-
-
-
-
 fn do_test {lf:agz} (f: !$A.borrow(byte, lf, 4096), fl: int, want_native: bool, want_wasm: bool): void
+
+
 
 
 
@@ -1233,6 +1228,8 @@ fn write_claude_rules(): void
 
 
 
+
+
 fn do_init {la:agz} (arg: !$A.borrow(byte, la, 4096), alen: int, claude: bool): void
 
 
@@ -1483,9 +1480,6 @@ fn do_remove {l:agz}{n:pos}
 
 
 fn run_process_demo(): void
-
-
-
 
 
 

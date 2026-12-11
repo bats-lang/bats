@@ -1,9 +1,9 @@
-staload "./emitter.sats" staload _ = "./bats_instances/emitter.dats"
+staload "./emitter.sats"
 staload BATS_SELF = "./emitter.sats"
-staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
-staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
-staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
-staload "str/src/lib.dats" staload _ = "str/src/bats_instances/lib.dats"
+staload "array/src/lib.dats"
+staload "arith/src/lib.dats"
+staload "builder/src/lib.dats"
+staload "str/src/lib.dats"
 (* emitter -- emit .sats/.dats from source + spans *)
 
 #include "share/atspre_staload.hats"
@@ -13,8 +13,8 @@ staload AR = "arith/src/lib.sats"
 staload B = "builder/src/lib.sats"
 staload S = "str/src/lib.sats"
 
-staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
-staload "lexer.sats" staload _ = "bats_instances/lexer.dats"
+staload "helpers.sats"
+staload "lexer.sats"
 
 (* The line of position pos: 1 plus the newlines of src[i, pos) *)
 fun _byte_to_line {l:agz}{n:pos}{i,p:nat | i <= p; p <= n} .<p - i>.
@@ -183,10 +183,6 @@ fn emit_dep_stld {ls:agz}{ns:pos}
   val () = rput(out, 116)  (* t *)
   val () = rput(out, 115)  (* s *)
   val () = rput(out, 34)   (* " *)
-  (* and its shared implements, on the same line (keyword: share-instance) *)
-  val () = rbput(out, " staload _ = \"")
-  val () = emit_range_v(src, pkg_s, pkg_e, src_max, out)
-  val () = rbput(out, "/src/bats_instances/lib.dats\"")
   val () = rput(out, 10)   (* \n *)
 in end
 
@@ -230,78 +226,22 @@ fn emit_dep_stld_sats {ls:agz}{ns:pos}
   val () = rput(out, 10)   (* \n *)
 in end
 
-(* ============================================================
-   Shared implements (keyword: share-instance): a "#pub implement" goes
-   to the module's bats_instances/<name>.dats, which the module and each
-   module that staloads its .sats staload, since patsopt finds an
-   implement only in the file it compiles or in a .dats that file
-   staloads itself
-   ============================================================ *)
+(* Whose module is emitted: the project's, or a dependency's under bats_modules/ (keyword: dependency tests) *)
 
-(* The first '"' of src[p, e), or e *)
-fun quote_at {ls:agz}{ns:pos}{p,e:int} .<max(e - p, 0)>.
-  (src: !$A.borrow(byte, ls, ns), p: int p, e: int e, max: int ns): [q:int] int q =
-  if p >= e then e
-  else if peek(src, p, max) = 34 then p
-  else quote_at(src, p + 1, e, max)
 
-(* Whether src[p, e) holds a '/' *)
-fun has_slash {ls:agz}{ns:pos}{p,e:int} .<max(e - p, 0)>.
-  (src: !$A.borrow(byte, ls, ns), p: int p, e: int e, max: int ns): bool =
-  if p >= e then false
-  else if peek(src, p, max) = 47 then true
-  else has_slash(src, p + 1, e, max)
-
-(* Where the name of a module of the package starts in the staload path
-   src[ps, pe): past "./" for "./name.sats", ps for "name.sats" (.bats
-   too), ~1 for any other path *)
-fn module_name_start {ls:agz}{ns:pos}
-  (src: !$A.borrow(byte, ls, ns), ps: pos_t, pe: pos_t, max: int ns): pos_t = let
-  val ns0 = (if peek(src, ps, max) = 46 && peek(src, ps + 1, max) = 47 then ps + 2 else ps): pos_t
-  val ext = pe - 5
-  val dotted = (pe - ns0 > 5 && peek(src, ext, max) = 46 &&
-    (peek(src, ext + 1, max) = 115 || peek(src, ext + 1, max) = 98) &&
-    peek(src, ext + 2, max) = 97 && peek(src, ext + 3, max) = 116 && peek(src, ext + 4, max) = 115): bool
-in if dotted && ~has_slash(src, ns0, pe, max) then ns0 else ~1 end
-
-(* A staload line [ss, se) to the dats: a staload of a module of the
-   package also staloads its shared implements, on the same line *)
-fn emit_dats_staload {ls:agz}{ns:pos}
-  (src: !$A.borrow(byte, ls, ns), ss: pos_t, se: pos_t, max: int ns, out: !$B.rope): void = let
-  val q1 = quote_at(src, ss, se, max)
-  val q2 = quote_at(src, q1 + 1, se, max)
-  val name_start = (if q2 < se then module_name_start(src, q1 + 1, q2, max) else ~1): pos_t
-in
-  if name_start < 0 then emit_range_stald_v(src, ss, se, max, out)
-  else let
-    val () = emit_range_stald_v(src, ss, q2 + 1, max, out)
-    val () = rbput(out, " staload _ = \"")
-    val () = emit_range_v(src, q1 + 1, name_start, max, out)
-    val () = rbput(out, "bats_instances/")
-    val () = emit_range_v(src, name_start, q2 - 5, max, out)
-    val () = rbput(out, ".dats\"")
-  in emit_range_stald_v(src, q2 + 1, se, max, out) end
-end
-
-(* A staload line [ss, se) to the shared implements, one directory down:
-   a path relative to the module's file ("./") is made so again *)
-fn emit_inst_staload {ls:agz}{ns:pos}
-  (src: !$A.borrow(byte, ls, ns), ss: pos_t, se: pos_t, max: int ns, out: !$B.rope): void = let
-  val q1 = quote_at(src, ss, se, max)
-in
-  if q1 < se && peek(src, q1 + 1, max) = 46 && peek(src, q1 + 2, max) = 47 then let
-    val () = emit_range_stald_v(src, ss, q1 + 3, max, out)
-    val () = rbput(out, "../")
-  in emit_range_stald_v(src, q1 + 3, se, max, out) end
-  else emit_range_stald_v(src, ss, se, max, out)
-end
+(* Whether the $UNITTEST blocks of a module are code: the project's in check and test mode, a
+   dependency's never, its tests being its own check's and test's (keyword: dependency tests) *)
+fn keeps_unittest (owner: module_owner): bool =
+  case+ owner of
+  | ProjectModule() => is_test_mode()
+  | DependencyModule() => false
 
 (* The target state inside a $UNITTEST block entered at target_state:
-   its contents are code in check and test mode, and blanked otherwise
-   (as in a non-matching #target block) *)
-fn unittest_enter (target_state: int): int =
+   its contents are code when the module keeps its tests, and blanked
+   otherwise (as in a non-matching #target block) *)
+fn unittest_enter (target_state: int, owner: module_owner): int =
   if target_state > 0 then target_state + 1
-  else if is_test_mode() then 0
+  else if keeps_unittest(owner) then 0
   else 1
 
 (* ============================================================
@@ -318,19 +258,7 @@ fn span_range {n:int} (sp: !span(n)): @(spos(n), spos(n)) =
   | SStaload(s, e) => @(s, e) | STargetBegin(s, e, _) => @(s, e)
   | STargetEnd(s, e) => @(s, e) | SUnittestBegin(s, e, _, _) => @(s, e)
   | SUnittestEnd(s, e) => @(s, e) | SLexError(a, _, _, _, _) => @(a, a)
-  | SShareBegin(s, e) => @(s, e) | SShareEnd(s, e) => @(s, e)
-
-(* sp, outside a shared implement, to the shared implements: what their
-   bodies may name (the #use aliases and the staloads) as the dats has
-   it, and the newlines of anything else *)
-fn emit_inst_span {ls:agz}{ns:pos}
-  (src: !$A.borrow(byte, ls, ns), src_max: int ns, sp: !span(ns), inst: !$B.rope): void =
-  case+ sp of
-  | SUse(_, _, _, ps, pe, as0, ae) => emit_dep_stld_sats(src, src_max, ps, pe, as0, ae, inst)
-  | SStaload(ss, se) => emit_inst_staload(src, ss, se, src_max, inst)
-  | _ => let
-      val @(ss, se) = span_range(sp)
-    in emit_blanks_v(src, ss, se, src_max, inst) end
+  | SDeprecated(s, e, _, _) => @(s, e)
 
 (* An unsafe construct outside $UNSAFE at ss: reported, blanked *)
 fn emit_rejected {ls:agz}{ns:pos}
@@ -394,10 +322,10 @@ fn emit_code_span {ls:agz}{ns:pos}
       val () = emit_blanks_v(src, ss, se, src_max, sats)
     in 0 end
   | SStaload(ss, se) => let
-      val () = emit_dats_staload(src, ss, se, src_max, dats)
+      val () = emit_range_stald_v(src, ss, se, src_max, dats)
       val () = emit_range_stald_v(src, ss, se, src_max, sats)
     in 0 end
-  (* #target lines, block markers: blank *)
+  (* #target lines, block markers, #deprecated: blank *)
   | _ => let
       val @(ss, se) = span_range(sp)
       val () = emit_blanks_v(src, ss, se, src_max, sats)
@@ -405,13 +333,13 @@ fn emit_code_span {ls:agz}{ns:pos}
     in 0 end
 
 (* The target state after sp: entering a #target block for another
-   target, or a $UNITTEST block outside check and test mode, blanks
-   what is in it *)
-fn next_state {n:int} (sp: !span(n), ts: int, build_target: target): int =
+   target, or a $UNITTEST block the module does not keep, blanks what
+   is in it *)
+fn next_state {n:int} (sp: !span(n), ts: int, build_target: target, owner: module_owner): int =
   case+ sp of
   | STargetBegin(_, _, t) =>
     if ts > 0 then ts + 1 else if same_target(t, build_target) then 0 else 1
-  | SUnittestBegin(_, _, _, _) => unittest_enter(ts)
+  | SUnittestBegin(_, _, _, _) => unittest_enter(ts, owner)
   | STargetEnd(_, _) => (if ts > 0 then ts - 1 else 0)
   | SUnittestEnd(_, _) => (if ts > 0 then ts - 1 else 0)
   | _ => ts
@@ -421,53 +349,29 @@ fn is_marker {n:int} (sp: !span(n)): bool =
   case+ sp of
   | STargetBegin(_, _, _) => true | SUnittestBegin(_, _, _, _) => true
   | STargetEnd(_, _) => true | SUnittestEnd(_, _) => true
-  | SShareBegin(_, _) => true | SShareEnd(_, _) => true
   | _ => false
 
-(* sp blanked in sats, dats and the shared implements *)
+(* sp blanked in sats and dats *)
 fn emit_blank_span {ls:agz}{ns:pos}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, sp: !span(ns),
-   sats: !$B.rope, dats: !$B.rope, inst: !$B.rope): void = let
+   sats: !$B.rope, dats: !$B.rope): void = let
   val @(ss, se) = span_range(sp)
   val () = emit_blanks_v(src, ss, se, src_max, sats)
-  val () = emit_blanks_v(src, ss, se, src_max, inst)
 in emit_blanks_v(src, ss, se, src_max, dats) end
 
-(* sp to sats, dats and the shared implements: blanked in a blanked block
-   (ts > 0) or when it is a block marker; inside a shared implement (sh)
-   its code goes to the shared implements instead of the dats
-   (keyword: share-instance); the number of errors it adds *)
+(* sp to sats and dats: blanked in a blanked block (ts > 0) or when it
+   is a block marker; the number of errors it adds *)
 fn emit_one {ls:agz}{ns:pos}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, sp: !span(ns),
-   sats: !$B.rope, dats: !$B.rope, inst: !$B.rope,
-   is_unsafe: bool, ts: int, sh: bool): int =
+   sats: !$B.rope, dats: !$B.rope,
+   is_unsafe: bool, ts: int): int =
   if ts > 0 then let
-    val () = emit_blank_span(src, src_max, sp, sats, dats, inst)
+    val () = emit_blank_span(src, src_max, sp, sats, dats)
   in 0 end
   else if is_marker(sp) then let
-    val () = emit_blank_span(src, src_max, sp, sats, dats, inst)
+    val () = emit_blank_span(src, src_max, sp, sats, dats)
   in 0 end
-  else if sh then let
-    val @(ss, se) = span_range(sp)
-    val () = emit_blanks_v(src, ss, se, src_max, dats)
-  in
-    case+ sp of
-    | SStaload(s1, e1) => let
-        val () = emit_inst_staload(src, s1, e1, src_max, inst)
-        val () = emit_blanks_v(src, s1, e1, src_max, sats)
-      in 0 end
-    | _ => emit_code_span(src, src_max, sp, sats, inst, is_unsafe)
-  end
-  else let
-    val () = emit_inst_span(src, src_max, sp, inst)
-  in emit_code_span(src, src_max, sp, sats, dats, is_unsafe) end
-
-(* Whether the code after sp is inside a shared implement *)
-fn next_share {n:int} (sp: !span(n), sh: bool): bool =
-  case+ sp of
-  | SShareBegin(_, _) => true
-  | SShareEnd(_, _) => false
-  | _ => sh
+  else emit_code_span(src, src_max, sp, sats, dats, is_unsafe)
 
 (* The staload of a #use not in a blanked block (ts = 0), to prelude:
    for the sats (with its alias) or the dats; 1 when there was one *)
@@ -489,36 +393,36 @@ fn prelude_line {ls:agz}{ns:pos}
    errors, added to errors. *)
 fun emit_spans {ls:agz}{ns:pos}{k:nat} .<k>.
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   sats: !$B.rope, dats: !$B.rope, inst: !$B.rope,
-   build_target: target, is_unsafe: bool, errors: int, ts: int, sh: bool): int =
+   sats: !$B.rope, dats: !$B.rope,
+   build_target: target, owner: module_owner, is_unsafe: bool, errors: int, ts: int): int =
   case+ xs of
   | spans_nil() => errors
   | spans_cons(sp, tl) => let
-      val e1 = emit_one(src, src_max, sp, sats, dats, inst, is_unsafe, ts, sh)
-    in emit_spans(src, src_max, tl, sats, dats, inst, build_target, is_unsafe, errors + e1,
-                  next_state(sp, ts, build_target), next_share(sp, sh)) end
+      val e1 = emit_one(src, src_max, sp, sats, dats, is_unsafe, ts)
+    in emit_spans(src, src_max, tl, sats, dats, build_target, owner, is_unsafe, errors + e1,
+                  next_state(sp, ts, build_target, owner)) end
 
 (* Build dats prelude: a staload of each #use dependency, not in a
    blanked block; the number of them *)
 fun build_prelude {ls:agz}{ns:pos}{k:nat} .<k>.
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   prelude: !$B.rope, build_target: target, ts: int): int =
+   prelude: !$B.rope, build_target: target, owner: module_owner, ts: int): int =
   case+ xs of
   | spans_nil() => 0
   | spans_cons(sp, tl) => let
       val c = prelude_line(src, src_max, sp, prelude, ts, false)
-    in c + build_prelude(src, src_max, tl, prelude, build_target, next_state(sp, ts, build_target)) end
+    in c + build_prelude(src, src_max, tl, prelude, build_target, owner, next_state(sp, ts, build_target, owner)) end
 
 (* Build sats prelude: staload ALIAS = "pkg/src/lib.sats" for each #use
    not in a blanked block *)
 fun build_prelude_sats {ls:agz}{ns:pos}{k:nat} .<k>.
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   prelude: !$B.rope, build_target: target, ts: int): void =
+   prelude: !$B.rope, build_target: target, owner: module_owner, ts: int): void =
   case+ xs of
   | spans_nil() => ()
   | spans_cons(sp, tl) => let
       val _ = prelude_line(src, src_max, sp, prelude, ts, true)
-    in build_prelude_sats(src, src_max, tl, prelude, build_target, next_state(sp, ts, build_target)) end
+    in build_prelude_sats(src, src_max, tl, prelude, build_target, owner, next_state(sp, ts, build_target, owner)) end
 
 (* ============================================================
    Test functions: each "fn <name> ()" of a $UNITTEST.run block
@@ -662,13 +566,13 @@ fn put_dispatch_decl {l:agz}{nt:pos}{tlen:nat | tlen <= nt}
     val () = put_dispatch(t, tlen, 0, tlen, 0, dats)
   in rbput(dats, "false\n") end
 
-(* In check and test mode, a module with tests declares
+(* A module that keeps its tests (keeps_unittest) declares
    __bats_test (i: int): bool, which runs its i-th test (in source
    order), for bats test's runner to call *)
 fn put_test_dispatch {ls:agz}{ns:pos}{k:nat}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   sats: !$B.rope, dats: !$B.rope): void =
-  if ~is_test_mode() then () else let
+   owner: module_owner, sats: !$B.rope, dats: !$B.rope): void =
+  if ~keeps_unittest(owner) then () else let
   var tb : $B.builder_v = $B.create()
   val k = collect_tests(src, src_max, xs, tb)
   val @(ta, tlen) = $B.into_arr(tb)
@@ -678,23 +582,98 @@ fn put_test_dispatch {ls:agz}{ns:pos}{k:nat}
 in $A.free<byte>($A.thaw<byte>(fz_t)) end
 
 (* Top-level emit: the module's .sats text appended to sats, its .dats
-   text to dats (which holds its two self-staload lines), its shared
-   implements to inst, line for line with the .bats (keyword:
-   share-instance); @(the lines of the dats prelude, both self-staloads
-   included, the number of errors) *)
+   text to dats (which holds its two self-staload lines); @(the lines of the
+   dats prelude, both self-staloads included, the number of errors) *)
 
 
 
 
 
-implement do_emit (src, src_max, xs, build_target, is_unsafe, sats, dats, inst) = let
+implement do_emit (src, src_max, xs, build_target, owner, is_unsafe, sats, dats) = let
   (* The staload of each dependency, to the dats (after its self-staload
      line) and, with its alias, to the sats *)
-  val dep_count = build_prelude(src, src_max, xs, dats, build_target, 0)
-  val () = build_prelude_sats(src, src_max, xs, sats, build_target, 0)
+  val dep_count = build_prelude(src, src_max, xs, dats, build_target, owner, 0)
+  val () = build_prelude_sats(src, src_max, xs, sats, build_target, owner, 0)
   val () = !g_main0_renamed := false
-  val emit_errors = emit_spans(src, src_max, xs, sats, dats, inst, build_target, is_unsafe, 0, 0, false)
+  val emit_errors = emit_spans(src, src_max, xs, sats, dats, build_target, owner, is_unsafe, 0, 0)
   (* The entry point was renamed in the dats (emit_code_v); declare it *)
   val () = put_main0_decl(sats)
-  val () = put_test_dispatch(src, src_max, xs, sats, dats)
+  val () = put_test_dispatch(src, src_max, xs, owner, sats, dats)
 in @(dep_count + 2, emit_errors) end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

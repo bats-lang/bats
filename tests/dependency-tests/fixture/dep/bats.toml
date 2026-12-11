@@ -1,0 +1,7 @@
+[package]
+name = "utdep"
+kind = "lib"
+
+[dependencies]
+"array" = ""
+"file" = ""

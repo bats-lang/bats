@@ -1493,6 +1493,28 @@ in
   | ~NameHere(root) => let val whole2 = project_add_package(whole, root) in @(true, whole2) end
 end
 
+(* dependency tests: a dependency's module is emitted in a test build as in the build of its target, its
+   $UNITTEST blocks blanked, so a fact of it is live in a test build where it is live in that target's build *)
+fn dependency_live (live: variants_live): variants_live =
+  @{native= live.native, native_test= live.native, wasm= live.wasm, wasm_test= live.wasm}
+
+fn dependency_fact (fact: file_fact): file_fact =
+  case+ fact of
+  | ~DeclaresName(live, name) => DeclaresName(dependency_live(live), name)
+  | ~DeclaresTemplate(live, name) => DeclaresTemplate(dependency_live(live), name)
+  | ~DeclaresType(live, name) => DeclaresType(dependency_live(live), name)
+  | ~ImplementsName(live, q, name, inst) => ImplementsName(dependency_live(live), q, name, inst)
+  | ~UsesPackage(live, root, alias) => UsesPackage(dependency_live(live), root, alias)
+  | ~AliasesFile(live, alias, path) => AliasesFile(dependency_live(live), alias, path)
+  | ~StaloadsFile(live, path) => StaloadsFile(dependency_live(live), path)
+  | ~OversizedName(live) => OversizedName(dependency_live(live))
+
+(* dependency tests: the facts of a dependency's file, each live in the builds its emission keeps it in *)
+fun dependency_facts {k:nat} .<k>. (facts: file_facts(k)): file_facts(k) =
+  case+ facts of
+  | ~file_facts_nil() => file_facts_nil()
+  | ~file_facts_cons(fact, rest) => file_facts_cons(dependency_fact(fact), dependency_facts(rest))
+
 implement project_add_dependency_file (whole, owner, file_offset, path, facts) = let
   val idx = marker_in(path)
   val m = path_length(path)
@@ -1501,7 +1523,7 @@ implement project_add_dependency_file (whole, owner, file_offset, path, facts) =
 in
   case+ rel of
   | ~NameAbsent() => let val () = file_facts_free(facts) in whole end
-  | ~NameHere(r) => project_add_file(whole, owner, DependencyListing(), file_offset, r, facts)
+  | ~NameHere(r) => project_add_file(whole, owner, DependencyListing(), file_offset, r, dependency_facts(facts))
 end
 
 fun has_oversized {k:nat} .<k>. (facts: !file_facts(k)): bool =
@@ -1967,3 +1989,70 @@ implement foreign_hits_of {np} (whole, deny) = let
   val () = queries_free(qs)
   prval () = fold@(whole)
 in hits end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -25,7 +25,8 @@
 set -u
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 . "$(dirname "$0")/../keep-on-fail.sh"
-unset BATS_CACHE_DIR BATS_COMMIT BATS_COLD BATS_MEMO_DIR XDG_CACHE_HOME
+unset BATS_COMMIT BATS_COLD BATS_MEMO_DIR XDG_CACHE_HOME
+export BATS_CACHE_DIR=
 fail() { echo "FAIL: $*" >&2; exit 1; }
 P=$TMP/proj
 mkdir -p "$P/src" "$TMP/tmp"

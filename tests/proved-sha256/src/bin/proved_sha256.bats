@@ -272,9 +272,11 @@ fn spawn_wait (command: $B.builder_v, out_cfg: $P.stream_config(false), err_cfg:
         val () = $P.pipe_end_close(out_end)
         val () = $P.pipe_end_close(err_end)
       in
-        case+ $P.child_wait(child) of
-        | ~$R.ok(n) => n
-        | ~$R.err(_) => ~1
+        case+ $P.child_wait_outcome(child) of
+        | ~$P.child_exited(n) => n
+        | ~$P.child_signaled(_) => ~1
+        | ~$P.child_wait_failed(_) => ~1
+        | ~$P.child_wait_unexpected(_) => ~1
       end): int
   val () = $A.cborrow_drop(fz, bv)
   val () = $A.barr_free($A.barr_thaw(fz))
@@ -317,10 +319,10 @@ fn put_bats (command: !$B.builder_v >> $B.builder_v, t: !tool): void = let
   prval () = fold@(t)
 in put_byte_v(command, 10) end
 
-(* bats runs with BATS_CACHE_DIR unset, as the cases need a build/ of their own; tail is the words after it *)
+(* bats runs with BATS_CACHE_DIR empty (no cache; unset is the default cache, bats#742), as the cases need a build/ of their own; tail is the words after it *)
 fn bats_cmd {sn:nat} (t: !tool, tail: string sn): $B.builder_v = let
   var c : $B.builder_v = $B.create()
-  val () = put(c, "env\n-u\nBATS_CACHE_DIR\n")
+  val () = put(c, "env\nBATS_CACHE_DIR=\n")
   val () = put_bats(c, t)
   val () = put(c, tail)
 in c end
