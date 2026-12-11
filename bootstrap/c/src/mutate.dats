@@ -1485,18 +1485,18 @@ fun lemmas_walk {lo,ls,la:agz}{co,cs:pos}{k:nat | k <= co; k <= cs}{t:nat | t <=
 
 (* bv[a, b) put on the rope: the line feeds in it *)
 fn rope_span {l:agz}{c:pos}{k:nat | k <= c}{a,b:nat | a <= b; b <= k}
-  (r: !$B.rope, bv: !$A.borrow(byte, l, c), k: int k, a: int a, b: int b): int = let
-  val () = $B.rope_copy(r, bv, a, b)
+  (r: !$B.sized_rope, bv: !$A.borrow(byte, l, c), k: int k, a: int a, b: int b): int = let
+  val () = $B.sized_rope_copy(r, bv, a, b)
 in feeds(bv, k, a, b, 0) end
 
 (* bv[a, b) put on the rope when a < b: the line feeds in it *)
 fn rope_between {l:agz}{c:pos}{k:nat | k <= c}
-  (r: !$B.rope, bv: !$A.borrow(byte, l, c), k: int k, a: ps(k), b: ps(k)): int =
+  (r: !$B.sized_rope, bv: !$A.borrow(byte, l, c), k: int k, a: ps(k), b: ps(k)): int =
   if a < b then rope_span(r, bv, k, a, b) else 0
 
 (* x[i, n) put on the rope, each run of spaces as one space (re.sub('  +', ' ')): the line feeds in it *)
 fun rope_collapsed {l:agz}{c:pos}{n:nat | n <= c}{i:nat | i <= n} .<n - i>.
-  (r: !$B.rope, x: !$A.arr(byte, l, c), n: int n, i: int i, space: bool, nl: int): int =
+  (r: !$B.sized_rope, x: !$A.arr(byte, l, c), n: int n, i: int i, space: bool, nl: int): int =
   if i >= n then nl
   else let
     val v = byte2int0($A.get<byte>(x, i))
@@ -1509,7 +1509,7 @@ fun rope_collapsed {l:agz}{c:pos}{n:nat | n <= c}{i:nat | i <= n} .<n - i>.
 
 (* x[i, n) put on the rope *)
 fun rope_arr {l:agz}{c:pos}{n:nat | n <= c}{i:nat | i <= n} .<n - i>.
-  (r: !$B.rope, x: !$A.arr(byte, l, c), n: int n, i: int i): void =
+  (r: !$B.sized_rope, x: !$A.arr(byte, l, c), n: int n, i: int i): void =
   if i >= n then ()
   else let val () = rput(r, byte2int0($A.get<byte>(x, i))) in rope_arr(r, x, n, i + 1) end
 
@@ -1566,14 +1566,14 @@ in put_span(s, k, a, b, out) end
 
 (* The body o[p, b) put on the rope with the lemma name w[wa, wb) as the copy's name: the line feeds in it *)
 fun rope_body {l:agz}{c:pos}{k:nat | k <= c}{a,p,b:nat | a <= p; p <= b; b <= k}{wa,wb:nat | wa < wb; wb <= k} .<b - p>.
-  (r: !$B.rope, o: !$A.borrow(byte, l, c), k: int k, a: int a, p: int p, b: int b, wa: int wa, wb: int wb,
+  (r: !$B.sized_rope, o: !$A.borrow(byte, l, c), k: int k, a: int a, p: int p, b: int b, wa: int wa, wb: int wb,
    num: int, nl: int): int =
   if p >= b then nl
   else if (if p + (wb - wa) <= b then word_at(o, k, a, p, b, wa, wb) else false) then
     (if p + (wb - wa) <= b then let
       var nb : $B.builder_v = $B.create()
       val () = put_private_name(o, k, wa, wb, num, nb)
-      val () = $B.rope_append(r, nb)
+      val () = $B.sized_rope_append(r, nb)
     in rope_body(r, o, k, a, p + (wb - wa), b, wa, wb, num, nl) end
     else nl)
   else let
@@ -1608,7 +1608,7 @@ in bput_v(out, " =") end
 
 (* The copy of a mutant after a blank line: "\n\n(* label *)\nHEAD\nBODY\n" on the rope; the line feeds in it *)
 fn rope_mutant {lo,ls:agz}{co,cs:pos}{k:nat | k <= co; k <= cs}{lp,lt,le:agz}{cp,ct,ce:pos}{np:nat | np <= cp}{nt:nat | nt <= ct}{ne:nat | ne <= ce}
-  (r: !$B.rope, o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, lm: lemma(k), num: int, control: bool,
+  (r: !$B.sized_rope, o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, lm: lemma(k), num: int, control: bool,
    opa: !$A.arr(byte, lp, cp), on: int np, st: !$A.arr(byte, lt, ct), sn: int nt, ex: !$A.arr(byte, le, ce), en: int ne): int = let
   val @(na, nb) = lm.name
   val @(ba, bb) = lm.body
@@ -1638,7 +1638,7 @@ fn chosen (round: int, inplace: bool, usable: bool, control: bool, status: int):
 
 (* The mutants of one lemma written after it; each written one gets its lines *)
 fun emit_mutants {lo,ls:agz}{co,cs:pos}{k:nat | k <= co; k <= cs}{m:nat} .<m>.
-  (r: !$B.rope, o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, lm: lemma(k), usable: bool,
+  (r: !$B.sized_rope, o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, lm: lemma(k), usable: bool,
    ms: !mlist(m), round: int, pos: ps(k), nl: int): @(ps(k), int) =
   case+ ms of
   | mnil() => @(pos, nl)
@@ -1658,7 +1658,7 @@ fun emit_mutants {lo,ls:agz}{co,cs:pos}{k:nat | k <= co; k <= cs}{m:nat} .<m>.
     in res end
 
 fun emit_lemmas {lo,ls:agz}{co,cs:pos}{k:nat | k <= co; k <= cs}{n:nat} .<n>.
-  (r: !$B.rope, o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, lms: !lemmalist(k, n),
+  (r: !$B.sized_rope, o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, lms: !lemmalist(k, n),
    round: int, pos: ps(k), nl: int): @(ps(k), int) =
   case+ lms of
   | lnil() => @(pos, nl)
@@ -1699,7 +1699,7 @@ in @(arr, m) end
 
 (* The rope written to the module file; false (and said) when it could not be *)
 fn write_rope {la:agz}{t:nat | t <= 65536}{a,b:nat | a <= b; b <= t}
-  (abv: !$A.borrow(byte, la, 65536), t: int t, a: int a, b: int b, r: $B.rope): bool = let
+  (abv: !$A.borrow(byte, la, 65536), t: int t, a: int a, b: int b, r: $B.sized_rope): bool = let
   val cs = rope_text(r)
   val @(pa, pn) = arg_path(abv, t, a, b)
   val @(fz, pbv) = $A.freeze<byte>(pa)
@@ -1726,7 +1726,7 @@ end
 fn emit_round {lo,ls,la:agz}{co,cs:pos}{k:nat | k <= co; k <= cs}{n:nat}{t:nat | t <= 65536}{fa,fb:nat | fa <= fb; fb <= t}
   (o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, lms: !lemmalist(k, n), round: int,
    abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb): bool = let
-  val r = $B.rope_create()
+  val r = $B.sized_rope_create()
   val @(pos, _) = emit_lemmas(r, o, s, k, lms, round, 0, 0)
   val _ = rope_between(r, o, k, pos, k)
 in write_rope(abv, t, fa, fb, r) end
@@ -1736,11 +1736,11 @@ in write_rope(abv, t, fa, fb, r) end
 fn emit_inplace {lo,la:agz}{co:pos}{k:nat | k <= co}{lt,le:agz}{ct,ce:pos}{nt:nat | nt <= ct}{ne:nat | ne <= ce}{t:nat | t <= 65536}{fa,fb:nat | fa <= fb; fb <= t}
   (o: !$A.borrow(byte, lo, co), k: int k, lm: lemma(k), st: !$A.arr(byte, lt, ct), sn: int nt, ex: !$A.arr(byte, le, ce), en: int ne,
    abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb): @(bool, int) = let
-  val r = $B.rope_create()
+  val r = $B.sized_rope_create()
   val @(ra, rb) = lm.result
   val dq = lm.decl_qe
   val iq = lm.impl_qe
-  fn extra (r: !$B.rope, ex: !$A.arr(byte, le, ce), en: int ne): void =
+  fn extra (r: !$B.sized_rope, ex: !$A.arr(byte, le, ce), en: int ne): void =
     if en > 0 then let val () = rbput(r, " ") in rope_arr(r, ex, en, 0) end else ()
   val () = (if lm.decl_first then let
       val _ = rope_between(r, o, k, 0, dq)
