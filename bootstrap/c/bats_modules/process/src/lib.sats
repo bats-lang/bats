@@ -63,6 +63,33 @@ datavtype spawn_pipes(sin:bool, sout:bool, serr:bool) =
     )
 
 
+
+
+
+datavtype unreaped_child =
+  | {p:pos} unreaped_child_mk of (int p)
+
+
+datavtype spawned(sin:bool, sout:bool, serr:bool) =
+  | spawned_mk(sin, sout, serr) of (
+      unreaped_child,
+      pipe_end(sin),
+      pipe_end(sout),
+      pipe_end(serr)
+    )
+
+
+
+
+
+
+
+datavtype spawn_outcome(sin:bool, sout:bool, serr:bool) =
+  | spawn_started(sin, sout, serr) of (spawn_pipes(sin, sout, serr))
+  | spawn_failed(sin, sout, serr) of (int)
+  | spawn_directory_failed(sin, sout, serr) of (int)
+
+
 stadef ARG_ENTRY_MAX = 524288
 
 
@@ -117,6 +144,56 @@ fn child_wait_outcome(c: child): child_outcome
 
 
 fn child_try_wait_outcome(c: !child): child_poll
+
+
+
+datatype signal_name =
+  | signal_hangup of ()
+  | signal_interrupt of ()
+  | signal_quit of ()
+  | signal_kill of ()
+  | signal_terminate of ()
+  | signal_user1 of ()
+  | signal_user2 of ()
+  | signal_stop of ()
+  | signal_continue of ()
+
+
+
+
+
+datavtype signal_outcome =
+  | signal_sent of ()
+  | signal_no_process of ()
+  | signal_not_permitted of ()
+  | signal_unexpected of (int)
+
+
+
+
+
+fn child_signal(c: !unreaped_child, s: signal_name): signal_outcome
+
+
+
+datavtype unreaped_poll =
+  | unreaped_running of (unreaped_child)
+  | unreaped_ended of (child_outcome)
+
+
+
+fn unreaped_wait(c: unreaped_child): child_outcome
+
+
+
+fn unreaped_try_wait(c: unreaped_child): unreaped_poll
+
+
+fn unreaped_pid(c: !unreaped_child): [p:pos] int p
+
+
+
+fn pid_signal {p:pos} (pid: int p, s: signal_name): signal_outcome
 
 
 fn child_wait(c: child): $R.result(int, int)
@@ -231,12 +308,836 @@ fn spawn_inherit_env_proved
   : $R.result(spawn_pipes(sin, sout, serr), int)
 
 
+fn spawn_unreaped
+  {sin:bool}{sout:bool}{serr:bool}
+  {lp:agz}{np:pos}{cs:$A.cells}{k:nat | k < np}
+  (nul: NUL_AT(cs, np, k) | path: !$A.cborrow(lp, np, cs),
+   argv: $L.listv(arg_entry),
+   envp: $L.listv(arg_entry),
+   stdin_cfg: stream_config(sin),
+   stdout_cfg: stream_config(sout),
+   stderr_cfg: stream_config(serr))
+  : $R.result(spawned(sin, sout, serr), int)
+
+
+
+fn spawn_inherit_env_with_unreaped
+  {sin:bool}{sout:bool}{serr:bool}
+  {lp:agz}{np:pos}{cs:$A.cells}{k:nat | k < np}
+  (nul: NUL_AT(cs, np, k) | path: !$A.cborrow(lp, np, cs),
+   argv: $L.listv(arg_entry),
+   extra: $L.listv(arg_entry),
+   stdin_cfg: stream_config(sin),
+   stdout_cfg: stream_config(sout),
+   stderr_cfg: stream_config(serr))
+  : $R.result(spawned(sin, sout, serr), int)
+
+
+
+fn spawn_inherit_env_unreaped
+  {sin:bool}{sout:bool}{serr:bool}
+  {lp:agz}{np:pos}{cs:$A.cells}{k:nat | k < np}
+  (nul: NUL_AT(cs, np, k) | path: !$A.cborrow(lp, np, cs),
+   argv: $L.listv(arg_entry),
+   stdin_cfg: stream_config(sin),
+   stdout_cfg: stream_config(sout),
+   stderr_cfg: stream_config(serr))
+  : $R.result(spawned(sin, sout, serr), int)
+
+
+
+
+
+fn spawn_inherit_env_with_address_limit
+  {sin:bool}{sout:bool}{serr:bool}
+  {lp:agz}{np:pos}{cs:$A.cells}{k:nat | k < np}{bytes:pos}
+  (nul: NUL_AT(cs, np, k) | path: !$A.cborrow(lp, np, cs),
+   argv: $L.listv(arg_entry),
+   extra: $L.listv(arg_entry),
+   address_limit_bytes: int bytes,
+   stdin_cfg: stream_config(sin),
+   stdout_cfg: stream_config(sout),
+   stderr_cfg: stream_config(serr))
+  : $R.result(spawn_pipes(sin, sout, serr), int)
+
+
+
+
+
+
+fn spawn_in_directory_proved
+  {sin:bool}{sout:bool}{serr:bool}
+  {lp:agz}{np:pos}{cs:$A.cells}{k:nat | k < np}
+  {ld:agz}{nd:pos}{ds:$A.cells}{kd:nat | kd < nd}
+  (nul: NUL_AT(cs, np, k), directory_nul: NUL_AT(ds, nd, kd) |
+   path: !$A.cborrow(lp, np, cs),
+   directory: !$A.cborrow(ld, nd, ds),
+   argv: $L.listv(arg_entry),
+   extra: $L.listv(arg_entry),
+   stdin_cfg: stream_config(sin),
+   stdout_cfg: stream_config(sout),
+   stderr_cfg: stream_config(serr))
+  : spawn_outcome(sin, sout, serr)
+
+
 fn exec_inherit_env_with
   {lp:agz}{np:pos}{cs:$A.cells}{k:nat | k < np}
   (nul: NUL_AT(cs, np, k) | path: !$A.cborrow(lp, np, cs),
    argv: $L.listv(arg_entry),
    extra: $L.listv(arg_entry))
   : [e:pos] int e
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+datavtype monotonic_reading =
+  | {ns:nat | ns < 1000000000} monotonic_at of (llint, int ns)
+  | monotonic_failed of (int)
+  | monotonic_unexpected of (llint, llint)
+
+
+
+
+datavtype wall_reading =
+  | {ns:nat | ns < 1000000000} wall_at of (llint, int ns)
+  | wall_failed of (int)
+  | wall_unexpected of (llint, llint)
+
+
+
+datavtype clock_wait_outcome =
+  | clock_waited of ()
+  | clock_wait_failed of (int)
+
+
+fn monotonic_now(): monotonic_reading
+
+
+fn wall_now(): wall_reading
+
+
+
+fn clock_wait {s:nat}{ns:nat | ns < 1000000000}
+  (seconds: int s, nanoseconds: int ns): clock_wait_outcome
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+datavtype run_end =
+  | run_not_started of (int)
+  | run_exited of (int)
+  | run_signaled of (int)
+  | run_wait_failed of (int)
+  | run_wait_unexpected of (int)
+  | run_output_failed of (int)
+  | run_output_too_long of ()
+  | run_output_unexpected of (int)
+
+
+
+datavtype run_failure =
+  | run_failure_mk of ($B.sized_rope, run_end, $B.sized_rope)
+
+
+
+
+
+
+
+
+
+
+fn run_or_fail {sn:nat | sn < $B.BUILDER_CAP}
+  (program: string sn, arguments: $L.listv(arg_entry)): $R.result($B.sized_rope, run_failure)
+
+
+
+
+fn run_failure_message (f: run_failure): $B.sized_rope
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
