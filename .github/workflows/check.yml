@@ -276,7 +276,7 @@ jobs:
         run: ~/bats-bin/bats fixture-shards plan src/fixture_shards.txt tests "$GITHUB_OUTPUT"
 
   # One job for each shard (a matrix over the shards `plan` listed), each on its own runner:
-  # it builds the compiler and runs its groups with tests/run-fixtures.sh, whose first line
+  # it builds the compiler and runs its groups with tests/run-fixtures (a bats program), whose first line
   # of output is the list of the groups of the shard and which names the group that failed
   fixtures:
     name: fixtures (shard ${{ matrix.shard }})
@@ -326,6 +326,11 @@ jobs:
         run: |
           export PATH=~/bats-bin:$PATH
           bats build --repository ~/repository
+
+      # The fixture runner is written in bats (bats#775): built, then run by `fixture-shards run`
+      - name: Build the fixture runner
+        working-directory: tests/run-fixtures
+        run: ~/bats-bin/bats build --repository ~/repository
 
       - name: Fixture tests of shard ${{ matrix.shard }}
         # fixture-times: each group and each ok case prints its seconds as it ends, and the ten slowest groups are summarised (bats-lang/bats#595)
