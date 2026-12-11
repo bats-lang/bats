@@ -1112,37 +1112,6 @@ fn write_settle {lp:agz}{n:pos}{m:nat | m <= n}
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-fn touch_sats_stamp (): int
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn file_has_bytes_m {lp:agz}{lb:agz}{np:pos}{pm:nat | pm <= np; pm <= 524288}{nb:pos}{len:nat | len <= nb; len <= 524288}
   (path_bv: !$A.borrow(byte, lp, np), pm: int pm, bv: !$A.borrow(byte, lb, nb), len: int len): bool
 
@@ -4118,19 +4087,6 @@ fn jobs_effective (): [j:pos | j <= 256] int j
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn cc_pool_wait {lo:agz}{no:pos}{om:nat | om <= no; om <= 524288}
   (out_bv: !$A.borrow(byte, lo, no), om: int om): void
 
@@ -4142,14 +4098,6 @@ fn cc_pool_wait {lo:agz}{no:pos}{om:nat | om <= no; om <= 524288}
 
 
 fn cc_pool_drain (): void
-
-
-
-
-
-
-
-
 
 
 
@@ -4273,97 +4221,6 @@ fn self_exe_note (): void
 
 
 
-
-
-
-
-
-
-
-
-
-
-datavtype emit_lock =
-  | EmitLocked of ($F.fd)
-  | EmitNotNeeded of ()   (* an emit in bats itself: no child runs beside it *)
-  | EmitUnlocked of ()   (* refused: the child exits with bit 8, said by its parent *)
-
-
-
-
-fn emit_lock_refused (): bool
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-fn emit_lock_held (lk: !emit_lock): bool
-
-
-
-
-
-
-
-fn emit_lock_take (): emit_lock
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-fn emit_lock_give (lk: emit_lock): void
 
 
 
@@ -5201,51 +5058,6 @@ fn read_manifest (): $R.result($T.toml_doc, toml_failure)
 
 
 
-fn sats_stamp_save (): whole_file
-
-
-
-
-
-
-
-
-
-fn sats_stamp_end (saved: whole_file, back: bool): void
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -5336,63 +5148,6 @@ fn dats_when {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn, b: 
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-fn sats_moved {lp:agz}{np:pos}{pm:nat | pm <= np; pm <= 524288}
-  (before: whole_file, path: !$A.borrow(byte, lp, np), pm: int pm): bool
 
 
 

@@ -103,7 +103,7 @@ fun line_end {l:agz}{n:pos}{i,k:nat} .<max(n - i, 0)>.
 
 (* Writes build/src/_bats_facts.sats and .dats when a module names them
    (each only when its bytes change; the .sats, which never changes,
-   stamps a .sats change the first time, before it is written), or removes them when none
+   is written only the first time), or removes them when none
    does. A commit git cannot name is an error, which says so. *)
 
 
@@ -172,7 +172,7 @@ implement write_facts () =
       val () = bput_v(sats, "datavtype commit_count =\n  | {n:pos} CommitCounted of int n\n  | CommitHistoryShallow of ()\n\n")
       val () = bput_v(sats, "fun bats_commit_count (): commit_count\n")
       val sats_new = write_sats_changed("build/src/_bats_facts.sats", sats)
-      (* the stamp, then the .sats, then the .dats, as build.bats (stamp, write errors): a write
+      (* the .sats, then the .dats, as build.bats (write errors): a write
          that fails is said and stops the module, so nothing after it is written *)
       val sats_ok = (case+ sats_new of
         | FileWritten() => true
