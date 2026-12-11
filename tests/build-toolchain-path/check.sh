@@ -34,6 +34,8 @@ make_clang() { # <dir>: the compiler's binary and resource directory, the librar
   mkdir -p "$1/bin" "$1/lib/clang"
   cp "$REAL_BIN" "$1/bin/clang"
   for f in "$LLVM_LIB"/lib*.so*; do ln -s "$f" "$1/lib/$(basename "$f")"; done
+  # the plugin ld loads for a release link (-flto, bats#265), found as <bin>/../lib/LLVMgold.so
+  ln -s "$LLVM_LIB/LLVMgold.so" "$1/lib/LLVMgold.so"
   cp -R "$RESOURCE" "$1/lib/clang/$RES_NAME"
   "$1/bin/clang" -print-resource-dir | grep -q "^$1/" ||
     fail "the copy of clang does not use its own resource directory"

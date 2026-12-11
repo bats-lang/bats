@@ -1,7 +1,7 @@
 staload A = "array/src/lib.sats"
 staload B = "builder/src/lib.sats"
 staload E = "env/src/lib.sats"
-staload F = "file/src/lib.sats"
+staload L = "list/src/lib.sats"
 staload R = "result/src/lib.sats"
 
 
@@ -15,6 +15,7 @@ staload R = "result/src/lib.sats"
 
 staload "helpers.sats"
 staload "pins.sats"
+staload "merge_proof.sats"
 
 
 
@@ -136,10 +137,189 @@ staload "pins.sats"
 
 
 
-fn lint_main (): bool
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn merge_group_run_main (): bool
 
 
 

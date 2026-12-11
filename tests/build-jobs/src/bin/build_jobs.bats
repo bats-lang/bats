@@ -267,9 +267,11 @@ fn spawn_wait (command: $B.builder_v, out_cfg: $P.stream_config(false), err_cfg:
         val () = $P.pipe_end_close(out_end)
         val () = $P.pipe_end_close(err_end)
       in
-        case+ $P.child_wait(child) of
-        | ~$R.ok(n) => n
-        | ~$R.err(_) => ~1
+        case+ $P.child_wait_outcome(child) of
+        | ~$P.child_exited(n) => n
+        | ~$P.child_signaled(_) => ~1
+        | ~$P.child_wait_failed(_) => ~1
+        | ~$P.child_wait_unexpected(_) => ~1
       end): int
   val () = $A.cborrow_drop(fz, bv)
   val () = $A.barr_free($A.barr_thaw(fz))
@@ -384,10 +386,10 @@ fn put_env {sn:nat} (out: !$B.builder_v >> $B.builder_v, name: string sn): void 
 in $A.free<byte>(na) end
 
 (* bats runs with the stand-in clang and getconf first in PATH (dist/debug of this project, seen from work/<project>),
-   BATS_CACHE_DIR, BATS_SLOTS and BATS_LOCK_DIR unset; env is NAME=VALUE lines, then the bats words *)
+   BATS_CACHE_DIR empty, BATS_SLOTS and BATS_LOCK_DIR unset; env is NAME=VALUE lines, then the bats words *)
 fn bats_cmd {se,sw:nat} (t: !tool, env: string se, words: string sw): $B.builder_v = let
   var c : $B.builder_v = $B.create()
-  val () = put(c, "env\n-u\nBATS_CACHE_DIR\n-u\nBATS_SLOTS\n-u\nBATS_LOCK_DIR\nPATH=../../dist/debug:")
+  val () = put(c, "env\n-u\nBATS_SLOTS\n-u\nBATS_LOCK_DIR\nBATS_CACHE_DIR=\nPATH=../../dist/debug:")
   val () = put_env(c, "PATH")
   val () = put(c, "\nSTANDIN_DIR=../../dist/debug\n")
   val () = put(c, env)
@@ -601,10 +603,13 @@ fun find_nul {l:agz}{k:nat | k <= 4096}{p:nat | p <= k} .<k - p>.
 
 datavtype given = given_none | given_some of tool
 
-(* The second word of the arguments in buf[0, k), copied: it follows the first NUL; it must be an absolute path *)
-fn tool_of_buf {l:agz}{k:nat | k <= 4096} (buf: !$A.arr(byte, l, 4096), k: int k): given = let
-  val zero = find_nul(buf, k, 0)
-  val start = (if zero < k then zero + 1 else k): [s:nat | s <= k] int s
+(* Where the word after the next NUL from p starts, k when there is none *)
+fn after_nul {l:agz}{k:nat | k <= 4096}{p:nat | p <= k} (buf: !$A.arr(byte, l, 4096), k: int k, p: int p): [s:nat | s <= k] int s = let
+  val zero = find_nul(buf, k, p)
+in (if zero < k then zero + 1 else k) end
+
+(* The word of the arguments in buf[0, k) that starts at start, copied; it must be an absolute path *)
+fn tool_of_buf {l:agz}{k:nat | k <= 4096}{s:nat | s <= k} (buf: !$A.arr(byte, l, 4096), k: int k, start: int s): given = let
   val stop = find_nul(buf, k, start)
   fun copy {l:agz}{la:agz}{n:pos}{s,e:nat | s <= e; e <= 4096}{j:nat | j <= n} .<n - j>.
     (src: !$A.arr(byte, l, 4096), dst: !$A.arr(byte, la, n), s: int s, e: int e, j: int j, n: int n): void =
@@ -626,10 +631,11 @@ in
   else given_none()
 end
 
+(* The bats under test: the second word of the arguments *)
 fn tool_of_args (): given = let
   val buf = $A.alloc<byte>(4096)
   val k = (case+ $E.args_read(buf, 4096) of | ~$R.some(k) => k | ~$R.none() => 0): [k:nat | k <= 4096] int k
-  val result = tool_of_buf(buf, k)
+  val result = tool_of_buf(buf, k, after_nul(buf, k, 0))
   val () = $A.free<byte>(buf)
 in result end
 
@@ -661,6 +667,213 @@ fn case_jobs_wasm (t: !tool): void = let
   val () = overlap_is("wasm_two.log", 2, "--only wasm --jobs 2")
 in (if path_exists(join("wasm_two", "/dist/debug/web.wasm")) then () else die("--only wasm --jobs 2: no dist/debug/web.wasm", "")) end
 
+(* The words of a command for the bats under test, run with the real clang: tool and words *)
+fn plain_bats {sw:nat} (t: !tool, words: string sw): $B.builder_v = let
+  var c : $B.builder_v = $B.create()
+  val () = put(c, "env\n-u\nBATS_CACHE_DIR\n-u\nBATS_SLOTS\n-u\nBATS_LOCK_DIR\n")
+  val () = put_bats(c, t)
+  val () = put(c, words)
+in c end
+
+(* The driver run with the stand-in clang, which fails both compiles; how many compiles of the log ran at once *)
+fn twice_run {sw,sg,sl:nat} (which: string sw, env: string sg, log: string sl, expected: int): void = let
+  var c : $B.builder_v = $B.create()
+  val () = put(c, "env\nPATH=../../dist/debug:")
+  val () = put_env(c, "PATH")
+  val () = put(c, "\nSTANDIN_DIR=../../dist/debug\nCC_WAIT_FOR=2\nCC_FAIL_A=one_dats.c\nCC_FAIL_B=two_dats.c\n")
+  val () = put(c, env)
+  val () = put(c, "./dist/debug/twice\n")
+  val () = put(c, which)
+  val _ = run_split("twice", c, "twice.out", "twice.err")
+in overlap_is(log, expected, which) end
+
+(* jobs-twice: a second submission of one object waits for the first (bats#567): the driver, built with a copy of
+   bats's helpers module and the checkout's lock and locked bats_modules (so no repository is fetched), submits one
+   object twice with --jobs 2 and the two compiles never run at once; two objects do, so the wait is of the object,
+   not of the pool *)
+fn case_jobs_twice (t: !tool): void = let
+  val () = setup(builder_of("rm\n-rf\ntwice"), "rm twice")
+  val () = setup(builder_of("mkdir\n-p\ntwice/src/bin"), "mkdir twice")
+  val () = setup(builder_of("cp\n../../../src/helpers.bats\ntwice/src/helpers.bats"), "copy the helpers module")
+  val () = setup(builder_of("cp\n../../../bats.lock\ntwice/bats.lock"), "copy the lock")
+  val () = setup(builder_of("cp\n-R\n../../../bats_modules\ntwice/bats_modules"), "copy the locked packages")
+  val () = setup(builder_of("cp\n../driver/twice.bats\ntwice/src/bin/twice.bats"), "copy the driver")
+  val () = put_file("twice", "/bats.toml", builder_of("[package]\nname = \"twice\"\nkind = \"bin\"\n\n[dependencies]\n\"argparse\" = \"\"\n\"arith\" = \"\"\n\"array\" = \"\"\n\"builder\" = \"\"\n\"env\" = \"\"\n\"file\" = \"\"\n\"list\" = \"\"\n\"path\" = \"\"\n\"process\" = \"\"\n\"result\" = \"\"\n\"sha256\" = \"\"\n\"str\" = \"\"\n\"toml\" = \"\"\n"))
+  val c = plain_bats(t, "build\n--only\ndebug\n--only\nnative")
+  val status = run_split("twice", c, "twice_build.out", "twice_build.err")
+  val () = (if status = 0 then () else die_file("the driver of jobs-twice did not build", "", "twice_build.out"))
+  val () = twice_run("same", "CC_LOG=../twice_same.log\n", "twice_same.log", 1)
+  val () = has("twice.out", "^stand-in clang: one_dats.c failed$", "same: the compiler's message")
+in twice_run("apart", "CC_LOG=../twice_apart.log\n", "twice_apart.log", 2) end
+
+(* The project of six modules, the .dats of m2 and m5 a directory each, so their emits fail at the write (keyword: emit jobs) *)
+fn emit_failing_project {sd:nat} (dir: string sd): void = let
+  val () = project(dir)
+  val () = setup(dir_command("mkdir\n-p\n", dir, "/build/src/m2.dats"), "mkdir m2.dats")
+in setup(dir_command("mkdir\n-p\n", dir, "/build/src/m5.dats"), "mkdir m5.dats") end
+
+(* jobs-emit: a check whose emits run as children (--jobs 3) says the two failed emits, each write's error and
+   its note, in module order, exactly as --jobs 1 does in bats itself, fails with 1, and leaves the same build/ *)
+fn case_jobs_emit (t: !tool): void = let
+  val () = emit_failing_project("emit_one")
+  val s1 = bats_split(t, "emit_one", "", "check\n--jobs\n1", "emit_one.out", "emit_one.err")
+  val () = emit_failing_project("emit_three")
+  val s3 = bats_split(t, "emit_three", "", "check\n--jobs\n3", "emit_three.out", "emit_three.err")
+  val () = (if s1 = 1 && s3 = 1 then () else die_file("a check with two failing emits did not fail with 1", "", "emit_three.out"))
+  val () = text_is("emit_three.out", "warning: preprocess failed for src/m2.bats\nwarning: preprocess failed for src/m5.bats\n", "the notes of --jobs 3, in module order")
+  val () = text_is("emit_three.err", "error: cannot write 'build/src/m2.dats': Is a directory (os error 21)\nerror: cannot write 'build/src/m5.dats': Is a directory (os error 21)\n", "the write errors of --jobs 3, in module order")
+  val () = same_file("emit_one.out", "emit_three.out", "stdout of failing emits, --jobs 1 and 3")
+  val () = same_file("emit_one.err", "emit_three.err", "stderr of failing emits, --jobs 1 and 3")
+in same_tree("emit_one/build", "emit_three/build", "build/ of failing emits, --jobs 1 and 3") end
+
+(* Module n of dir changed so that its .sats changes: a second public function (keyword: emit jobs) *)
+fn changed_module {sd,sn:nat} (dir: string sd, n: string sn): void = let
+  var path : $B.builder_v = $B.create()
+  val () = put(path, dir)
+  val () = put(path, "/src/m")
+  val () = put(path, n)
+  val () = put(path, ".bats")
+  var text : $B.builder_v = $B.create()
+  val () = put(text, "#include \"share/atspre_staload.hats\"\n\n#pub fn f_")
+  val () = put(text, n)
+  val () = put(text, " (): int\n\n#pub fn g_")
+  val () = put(text, n)
+  val () = put(text, " (): int\n\nimplement f_")
+  val () = put(text, n)
+  val () = put(text, " () = ")
+  val () = put(text, n)
+  val () = put(text, "\n\nimplement g_")
+  val () = put(text, n)
+  val () = put(text, " () = 0\n")
+in (if write_text(path, text) then () else die("cannot write a module of ", dir)) end
+
+(* The project in dir, checked once with --jobs 1, so its build/ and stamp are there for the next check *)
+fn checked_project {sd:nat} (t: !tool, dir: string sd): void = let
+  val () = project(dir)
+  val s = bats_split(t, dir, "", "check\n--jobs\n1", "first.out", "first.err")
+in (if s = 0 then () else die_file("the first check of ", dir, "first.err")) end
+
+(* The mode of dir/build set; false when it cannot be *)
+fn build_mode {sd:nat} (dir: string sd, mode: int): bool = let
+  val @(pa, pn) = exact_path(join(dir, "/build"))
+  val @(fz, bv) = $A.freeze<byte>(pa)
+  val r = $F.file_chmod(bv, pn, mode)
+  val () = $A.drop<byte>(fz, bv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in
+  case+ r of
+  | ~$R.ok(_) => true
+  | ~$R.err(_) => false
+end
+
+(* Whether dir/build can be opened for reading, as bats's lock test opens it (emit_locks_refused) *)
+fn build_opens {sd:nat} (dir: string sd): bool = let
+  val @(pa, pn) = exact_path(join(dir, "/build"))
+  val @(fz, bv) = $A.freeze<byte>(pa)
+  val opened = $F.file_open(bv, pn, $F.ReadOnly(), $F.OpenExisting(), 0)
+  val () = $A.drop<byte>(fz, bv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in
+  case+ opened of
+  | ~$R.ok(fd) => let
+      val () = $R.discard<int><$F.io_error>($F.file_close(fd))
+    in true end
+  | ~$R.err(_) => false
+end
+
+(* jobs-locks-refused: a build/ that cannot be opened, so not locked (EACCES, the arm ENOLCK takes): a --jobs 3
+   check runs every emit in bats itself and says, writes and answers exactly what --jobs 1 does *)
+fn case_jobs_locks_refused (t: !tool): void = let
+  val () = checked_project(t, "locks_one")
+  val () = checked_project(t, "locks_three")
+  val () = (if build_mode("locks_one", 192) && build_mode("locks_three", 192) then ()
+    else die("cannot set the mode of build/ to 0300", ""))
+in
+  if build_opens("locks_three") then let
+    val _ = build_mode("locks_one", 448)
+    val _ = build_mode("locks_three", 448)
+  in println! ("SKIP locks-refused (build/ was opened: run as a user without CAP_DAC_READ_SEARCH)") end
+  else let
+    val () = changed_module("locks_one", "2")
+    val () = changed_module("locks_one", "5")
+    val () = changed_module("locks_three", "2")
+    val () = changed_module("locks_three", "5")
+    val s1 = bats_split(t, "locks_one", "", "check\n--jobs\n1", "locks_one.out", "locks_one.err")
+    val s3 = bats_split(t, "locks_three", "", "check\n--jobs\n3", "locks_three.out", "locks_three.err")
+    val () = (if build_mode("locks_one", 448) && build_mode("locks_three", 448) then ()
+      else die("cannot set the mode of build/ back to 0700", ""))
+    val () = (if s1 = 0 then () else die_file("--jobs 1 with a build/ that refuses its lock failed", "", "locks_one.err"))
+    val () = (if s3 = 0 then () else die_file("--jobs 3 with a build/ that refuses its lock failed", "", "locks_three.err"))
+    val () = same_file("locks_one.out", "locks_three.out", "stdout of a build/ that refuses its lock, --jobs 1 and 3")
+    val () = same_file("locks_one.err", "locks_three.err", "stderr of a build/ that refuses its lock, --jobs 1 and 3")
+  in same_tree("locks_one/build", "locks_three/build", "build/ that refuses its lock, --jobs 1 and 3") end
+end
+
+(* jobs-stamp: five .sats change in one --jobs 3 check, so the children take the emit lock in turn: the stamp,
+   build/ and what is said are those of --jobs 1 *)
+fn case_jobs_stamp (t: !tool): void = let
+  val () = checked_project(t, "stamp_one")
+  val () = checked_project(t, "stamp_three")
+  val () = changed_module("stamp_one", "1")
+  val () = changed_module("stamp_one", "2")
+  val () = changed_module("stamp_one", "3")
+  val () = changed_module("stamp_one", "4")
+  val () = changed_module("stamp_one", "5")
+  val () = changed_module("stamp_three", "1")
+  val () = changed_module("stamp_three", "2")
+  val () = changed_module("stamp_three", "3")
+  val () = changed_module("stamp_three", "4")
+  val () = changed_module("stamp_three", "5")
+  val s1 = bats_split(t, "stamp_one", "", "check\n--jobs\n1", "stamp_one.out", "stamp_one.err")
+  val s3 = bats_split(t, "stamp_three", "", "check\n--jobs\n3", "stamp_three.out", "stamp_three.err")
+  val () = (if s1 = 0 && s3 = 0 then () else die_file("a check of five changed .sats failed", "", "stamp_three.err"))
+  val () = same_file("stamp_one/build/.sats_changed", "stamp_three/build/.sats_changed", "the stamp of five changed .sats, --jobs 1 and 3")
+  val () = same_file("stamp_one.out", "stamp_three.out", "stdout of five changed .sats, --jobs 1 and 3")
+  val () = same_file("stamp_one.err", "stamp_three.err", "stderr of five changed .sats, --jobs 1 and 3")
+in same_tree("stamp_one/build", "stamp_three/build", "build/ of five changed .sats, --jobs 1 and 3") end
+
+(* A module whose implement has the wrong type, so patsopt fails on it *)
+fn bad_module {sd,sn:nat} (dir: string sd, n: string sn): void = let
+  var path : $B.builder_v = $B.create()
+  val () = put(path, dir)
+  val () = put(path, "/src/m")
+  val () = put(path, n)
+  val () = put(path, ".bats")
+  var text : $B.builder_v = $B.create()
+  val () = put(text, "#include \"share/atspre_staload.hats\"\n\n#pub fn f_")
+  val () = put(text, n)
+  val () = put(text, " (): int\n\nimplement f_")
+  val () = put(text, n)
+  val () = put(text, " () = \"not an int\"\n")
+in (if write_text(path, text) then () else die("cannot write a module of ", dir)) end
+
+fn failing_project {sd:nat} (dir: string sd): void = let
+  val () = setup(dir_command("rm\n-rf\n", dir, ""), "rm project")
+  val () = setup(dir_command("mkdir\n-p\n", dir, "/src/bin"), "mkdir project")
+  val () = put_file(dir, "/bats.toml", builder_of("[package]\nname = \"tf\"\nkind = \"bin\"\n"))
+  val () = module(dir, "1")
+  val () = bad_module(dir, "2")
+  val () = bad_module(dir, "3")
+  val () = module(dir, "4")
+  val () = bad_module(dir, "5")
+in put_file(dir, "/src/bin/tf.bats", builder_of("#include \"share/atspre_staload.hats\"\nstaload \"m1.sats\"\nstaload \"m2.sats\"\nstaload \"m3.sats\"\nstaload \"m4.sats\"\nstaload \"m5.sats\"\nimplement main0 () = println! (f_1 () + f_2 () + f_3 () + f_4 () + f_5 ())\n")) end
+
+(* jobs-patsopt-failure (bats#563): three of five modules fail in patsopt, run with --jobs 4: the build fails with 1, the first failure
+   in module order is said once and mapped to its .bats file, and what is said and what is written are those of --jobs 1 *)
+fn case_jobs_patsopt_failure (t: !tool): void = let
+  val () = failing_project("pf")
+  val s1 = bats_split(t, "pf", "", "build\n--only\ndebug\n--only\nnative\n--jobs\n1", "pf_one.out", "pf_one.err")
+  (* the same directory again, with no build/ (a message names the directory); the first run's build/ is kept to be compared *)
+  val () = setup(builder_of("rm\n-rf\npf_one_build"), "rm pf_one_build")
+  val () = setup(builder_of("mv\npf/build\npf_one_build"), "mv pf/build")
+  val s4 = bats_split(t, "pf", "", "build\n--only\ndebug\n--only\nnative\n--jobs\n4", "pf_four.out", "pf_four.err")
+  val () = (if s1 = 1 then () else die_file("--jobs 1 with failing modules did not fail with 1", "", "pf_one.err"))
+  val () = (if s4 = 1 then () else die_file("--jobs 4 with failing modules did not fail with 1", "", "pf_four.err"))
+  val () = has("pf_four.err", "m2.bats", "the first failing module is said, mapped to its .bats file")
+  val () = same_file("pf_one.out", "pf_four.out", "stdout of failing patsopt runs, --jobs 1 and 4")
+  val () = same_file("pf_one.err", "pf_four.err", "stderr of failing patsopt runs, --jobs 1 and 4")
+in same_tree("pf_one_build", "pf/build", "build/ of failing patsopt runs, --jobs 1 and 4") end
+
 fn run_all (t: !tool): void = let
   val () = case_jobs_count(t)
   val () = case_jobs_short(t)
@@ -670,9 +883,14 @@ fn run_all (t: !tool): void = let
   val () = case_jobs_same(t)
   val () = case_jobs_invalid(t)
   val () = case_jobs_failure(t)
+  val () = case_jobs_patsopt_failure(t)
   val () = case_jobs_stderr(t)
   val () = case_jobs_noisy(t)
-in case_jobs_wasm(t) end
+  val () = case_jobs_emit(t)
+  val () = case_jobs_locks_refused(t)
+  val () = case_jobs_stamp(t)
+  val () = case_jobs_wasm(t)
+in case_jobs_twice(t) end
 
 implement main0 () = let
   val given = tool_of_args()
