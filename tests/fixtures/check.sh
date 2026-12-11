@@ -136,8 +136,10 @@ set -u
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 . "$(dirname "$0")/../keep-on-fail.sh"
 . "$(dirname "$0")/../text.sh"
-unset BATS_CACHE_DIR BATS_COMMIT BATS_COLD BATS_MEMO_DIR XDG_CACHE_HOME
+unset BATS_COMMIT BATS_COLD BATS_MEMO_DIR XDG_CACHE_HOME
+export BATS_CACHE_DIR=
 ONLY=${3:-}
+REPOSITORY_ARG=${2:-}
 T_START=$(date +%s)
 fail() { echo "FAIL: $*" >&2; [ -z "${TIMES:-}" ] || cat "$TMP/times" 2>/dev/null >&2; exit 1; }
 P=$TMP/proj
@@ -1054,6 +1056,9 @@ rm -rf "$MPS" "$MWS" "$MS"
 
 # ---- --list-affected (bats-lang/bats#570): its own script
 "$(dirname "$0")/list.sh" "$BATS" "${2:-}" || fail "list.sh"
+
+# ---- a fixture that is a package (bats-lang/bats#543): its own script (REPOSITORY_ARG: the `set --` at "free" overwrites $2)
+"$(dirname "$0")/package.sh" "$BATS" "$REPOSITORY_ARG" || fail "package.sh"
 
 [ -z "${TIMES:-}" ] || cat "$TMP/times"
 echo "ok"
