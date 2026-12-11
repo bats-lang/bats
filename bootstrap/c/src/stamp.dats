@@ -3,7 +3,6 @@ staload BATS_SELF = "./stamp.sats"
 staload "array/src/lib.dats"
 staload "builder/src/lib.dats"
 staload "env/src/lib.dats"
-staload "file/src/lib.dats"
 staload "list/src/lib.dats"
 staload "process/src/lib.dats"
 staload "result/src/lib.dats"
@@ -71,7 +70,6 @@ staload "sha256/src/lib.dats"
 staload A = "array/src/lib.sats"
 staload B = "builder/src/lib.sats"
 staload E = "env/src/lib.sats"
-staload F = "file/src/lib.sats"
 staload L = "list/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
@@ -88,20 +86,20 @@ staload "_bats_inputs.sats"
    so a change to the flags there is a change of bats whether or not
    this text follows; this line says which flags a stamp was made with,
    for whoever reads it (flags keyword; `pre` is the preprocessed text the key of an
-   object holds, preprocess keyword, bats#477). The profile's choice (-O2, or -g -O0) is in
+   object holds, preprocess keyword, bats#477). The profile's choice (-O2 -flto=thin, or -g -O0) is in
    the template, since one build/ holds both profiles' work. The text is written by
    put_flags_common and then put_flags_native or put_flags_wasm, in pieces that fit a line. *)
 fn put_flags_common (st: !$B.builder_v >> $B.builder_v): void = let
   val () = bput_v(st, "patsopt -IATS build -IATS build/src -IATS build/bats_modules -o OUT -d IN; ")
-  val () = bput_v(st, "cc clang -c -o OUT IN [-O2 | -g -O0] -I$(PATSHOME) ")
+  val () = bput_v(st, "cc clang -c -o OUT IN [-O2 -flto=thin | -g -O0] -I$(PATSHOME) ")
   val () = bput_v(st, "-I$(PATSHOME)/ccomp/runtime; pre clang -E -P -frewrite-includes -H ")
-  val () = bput_v(st, "-o OUT.i WRAP [-O2 | -g -O0] ")
+  val () = bput_v(st, "-o OUT.i WRAP [-O2 -flto=thin | -g -O0] ")
   val () = bput_v(st, "-I$(PATSHOME) -I$(PATSHOME)/ccomp/runtime; ")
 in end
 
 fn put_flags_native (st: !$B.builder_v >> $B.builder_v): void = let
   val () = bput_v(st, "runtime clang -c -o build/_bats_native_runtime.o ")
-  val () = bput_v(st, "build/_bats_native_runtime.c; link clang -o BIN OBJECTS [-O2 | -g -O0]")
+  val () = bput_v(st, "build/_bats_native_runtime.c; link clang -o BIN OBJECTS [-O2 -flto=thin | -g -O0]")
 in end
 
 fn put_flags_wasm (st: !$B.builder_v >> $B.builder_v): void = let
@@ -229,8 +227,9 @@ in r.0 = 0 end
    - LLD_VERSION: read only by lld's ELF writer for the .comment text, and
      wasm-ld does not read it (the string is the ELF code linked in); bats
      links native with the system's clang and never lld's ELF.
-   - LLVM_OVERRIDE_PRODUCER: the bitcode producer string; no bitcode is
-     produced (no -flto in either flag template).
+   - LLVM_OVERRIDE_PRODUCER: the bitcode producer string of the release
+     objects (-flto=thin, lto keyword); it names the producer in the bitcode and changes no
+     code the linker makes.
 
    Left out, each reads no compiled output: TMPDIR, TEMP and TMP (temporary
    files), CLANG_MODULE_CACHE_PATH (the module cache, used with -fmodules
@@ -370,104 +369,7 @@ fn put_link_digest (out: !$B.builder_v >> $B.builder_v): bool = put_file_digest(
    (no .bats_target and no stamp): the new stamp is put in place. Else
    the first of the format, the lines in order, and the mark that
    differs is named on stdout, and build/ but its stash goes. *)
-#define JUDGE "cd build || exit 1\nif [ ! -f .bats_target ] && [ ! -f .bats_stamp ]; then mv -f .bats_stamp.new .bats_stamp; exit 0; fi\nwhy=\nif [ ! -f .bats_stamp ]; then why='no stamp'\nelif [ \"$(sed -n 1p .bats_stamp)\" != 'bats-stamp 2' ] || sed -n '2,$p' .bats_stamp | grep -q -v -E '^[^ ]+ .+$'; then why='the stamp format differs'\nelse\n  for n in bats patsopt cc libs link flags mark; do\n    a=$(sed -n \"s/^$n //p\" .bats_stamp); b=$(sed -n \"s/^$n //p\" .bats_stamp.new)\n    if [ \"$a\" != \"$b\" ]; then why=\"$n differs\"; break; fi\n  done\nfi\nif [ -z \"$why\" ] && [ \"$(cat .bats_target 2>/dev/null)\" != \"$1\" ]; then why='mark differs'; fi\nif [ -z \"$why\" ] && ! cmp -s .bats_stamp .bats_stamp.new; then why='the stamp differs'; fi\nif [ -n \"$why\" ]; then\n  echo \"bats: dropping build/ (made by another bats: $why)\"\n  find . -mindepth 1 -maxdepth 1 ! -name .stash ! -name .bats_valid ! -name .bats_stamp.new ! -name .bats_cc -exec rm -rf {} +\n  mkdir -p src/bin bats_modules\nfi\nmv -f .bats_stamp.new .bats_stamp\n"
-
-(* The cpu part of the flags line (cpu-features keyword): for each package of the build (the project, written
-   ".", then each directory of bats_modules, which readdir lists sorted) that names CPU features for this
-   target's architecture, "<package>=<features>; ", after " cpu <architecture>:". Nothing when no package
-   names any, so a project that asks for none keeps the stamp it had. *)
-fn cpu_part {l:agz}{n:pos}{m:nat | m <= n; m <= 524288}
-  (label: !$A.borrow(byte, l, n), ll: int m, label_from: pos_t, path: $B.builder_v, code: int,
-   out: !$B.builder_v >> $B.builder_v): void = let
-  val @(pa, pl) = $B.into_arr(path)
-  var feat : $B.builder_v = $B.create()
-  val () = cpu_features_put(pa, pl, code, feat)
-  val @(fa, fl) = $B.into_arr(feat)
-  val @(fz_f, bv_f) = $A.freeze<byte>(fa)
-  val () = (if fl > 0 then let
-      val () = copy_to_builder_v(label, label_from, ll, ll, out)
-      val () = bput_v(out, "=")
-      val () = copy_to_builder_v(bv_f, 0, fl, fl, out)
-      val () = bput_v(out, "; ")
-    in end else ())
-  val () = $A.drop<byte>(fz_f, bv_f)
-  val () = $A.free<byte>($A.thaw<byte>(fz_f))
-in end
-
-fun cpu_each {l:agz}{n:pos}{m:nat | m <= n; m <= 524288}{i:nat | i <= m} .<m - i>.
-  (names: !$A.borrow(byte, l, n), m: int m, i: int i, code: int,
-   out: !$B.builder_v >> $B.builder_v): void =
-  if i >= m then ()
-  else let
-    val e = nul_in(names, i, m)
-    (* "." and ".." are no package: with code 0 nothing is read of them *)
-    val c = (if peek(names, i, m) = 46 then 0 else code): int
-    var pb : $B.builder_v = $B.create()
-    val () = bput_v(pb, "bats_modules/")
-    val () = copy_to_builder_v(names, i, e, m, pb)
-    val () = bput_v(pb, "/bats.toml")
-    val () = put_char_v(pb, 0)
-    val () = cpu_part(names, e, i, pb, c, out)
-  in if e >= m then () else cpu_each(names, m, e + 1, code, out) end
-
-fn bput_when {sn:nat} (b: !$B.builder_v >> $B.builder_v, on: bool, s: string sn): void =
-  if on then bput_v(b, s) else ()
-
-fn put_cpu_flags (st: !$B.builder_v >> $B.builder_v): void = let
-  val code = cpu_arch_code()
-in
-  if code = 0 then ()
-  else let
-    var parts : $B.builder_v = $B.create()
-    val @(dot, dl) = str_into_arr(".")
-    val @(fz_d, bv_d) = $A.freeze<byte>(dot)
-    var rb : $B.builder_v = $B.create()
-    val () = bput_v(rb, "bats.toml")
-    val () = put_char_v(rb, 0)
-    val () = cpu_part(bv_d, 1, 0, rb, code, parts)
-    val () = $A.drop<byte>(fz_d, bv_d)
-    val () = $A.free<byte>($A.thaw<byte>(fz_d))
-    val @(md, mdl) = str_into_arr("bats_modules")
-    val @(fz_m, bv_m) = $A.freeze<byte>(md)
-    val () = (case+ dir_read_m(bv_m, mdl) of
-      | ~$R.err(_) => ()
-      | ~$R.ok(d) => let
-          var names : $B.builder_v = $B.create()
-          fun gather {k:nat}{i:nat | i <= k} .<k - i>.
-            (d: !$F.entries(k), i: int i, k: int k, names: !$B.builder_v >> $B.builder_v): void =
-            if i >= k then ()
-            else let
-              val e = $A.alloc<byte>(1024)
-              val el = $F.entries_name(d, i, e, 1024)
-              val @(fz_e, bv_e) = $A.freeze<byte>(e)
-              val () = copy_to_builder_v(bv_e, 0, el, 1024, names)
-              val () = put_char_v(names, 0)
-              val () = $A.drop<byte>(fz_e, bv_e)
-              val () = $A.free<byte>($A.thaw<byte>(fz_e))
-            in gather(d, i + 1, k, names) end
-          val () = gather(d, 0, $F.entries_count(d), names)
-          val () = $F.entries_free(d)
-          val @(na, nl) = $B.into_arr(names)
-          val @(fz_n, bv_n) = $A.freeze<byte>(na)
-          val () = cpu_each(bv_n, nl, 0, code, parts)
-          val () = $A.drop<byte>(fz_n, bv_n)
-          val () = $A.free<byte>($A.thaw<byte>(fz_n))
-        in end)
-    val () = $A.drop<byte>(fz_m, bv_m)
-    val () = $A.free<byte>($A.thaw<byte>(fz_m))
-    val @(pa, pn) = $B.into_arr(parts)
-    val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-    val () = (if pn > 0 then let
-        val () = bput_v(st, "; cpu ")
-        val () = bput_when(st, code = 1, "x86_64")
-        val () = bput_when(st, code <> 1, "aarch64")
-        val () = bput_v(st, ": ")
-        val () = copy_to_builder_v(bv_p, 0, pn, pn, st)
-      in end else ())
-    val () = $A.drop<byte>(fz_p, bv_p)
-    val () = $A.free<byte>($A.thaw<byte>(fz_p))
-  in end
-end
+#define JUDGE "cd build || exit 1\nif [ ! -f .bats_target ] && [ ! -f .bats_stamp ]; then mv -f .bats_stamp.new .bats_stamp; exit 0; fi\nwhy=\nif [ ! -f .bats_stamp ]; then why='no stamp'\nelif [ \"$(sed -n 1p .bats_stamp)\" != 'bats-stamp 2' ] || sed -n '2,$p' .bats_stamp | grep -q -v -E '^[^ ]+ .+$'; then why='the stamp format differs'\nelse\n  for n in bats patsopt cc libs link flags mark; do\n    a=$(sed -n \"s/^$n //p\" .bats_stamp); b=$(sed -n \"s/^$n //p\" .bats_stamp.new)\n    if [ \"$a\" != \"$b\" ]; then why=\"$n differs\"; break; fi\n  done\nfi\nif [ -z \"$why\" ] && [ \"$(cat .bats_target 2>/dev/null)\" != \"$1\" ]; then why='mark differs'; fi\nif [ -z \"$why\" ] && ! cmp -s .bats_stamp .bats_stamp.new; then why='the stamp differs'; fi\nif [ -n \"$why\" ]; then\n  echo \"bats: dropping build/ (made by another bats: $why)\"\n  find . -mindepth 1 -maxdepth 1 ! -name .stash ! -name .bats_valid ! -name .bats_stamp.new -exec rm -rf {} +\n  mkdir -p src/bin bats_modules\nfi\nmv -f .bats_stamp.new .bats_stamp\n"
 
 (* What became of the stamp this bats would write for the mark, into
    build/.bats_stamp.new: written; a part of it could not be had (said
@@ -492,8 +394,7 @@ fn stamp_write {lph:agz}
   val link = (if link_listed(mark) then put_link_digest(st) else false): bool
   val () = bput_v(st, "\nflags ")
   val () = (let val () = put_flags_common(st) in
-    if mark_is_wasm(mark) then put_flags_wasm(st) else let
-      val () = put_flags_native(st) in put_cpu_flags(st) end end)
+    if mark_is_wasm(mark) then put_flags_wasm(st) else put_flags_native(st) end)
   val () = bput_v(st, "\nmark ")
   val () = put_int_v(st, mark)
   val () = put_char_v(st, 10)
@@ -502,7 +403,9 @@ fn stamp_write {lph:agz}
   val @(fz_p, bv_p) = $A.freeze<byte>(p)
   val stv = st
   val made = (if ok then
-      (if write_settle(bv_p, p_len, write_file_from_builder_m(bv_p, p_len, stv)) = 0 then StampMade() else StampNotWritten())
+      (case+ write_settled(bv_p, p_len, write_file_from_builder_m(bv_p, p_len, stv)) of
+        | ~Settled() => StampMade()
+        | ~Failed() => StampNotWritten())
     else let val () = $B.builder_free(stv) in StampPartMissing() end): stamp_made
   val () = $A.drop<byte>(fz_p, bv_p)
   val () = $A.free<byte>($A.thaw<byte>(fz_p))
@@ -516,7 +419,7 @@ implement stamp_check (ph, phlen, mark) =
   | StampPartMissing() => let
     val () = set_build_err()
   in prerr! ("error: the stamp of build/ (bats, the toolchain and the C compiler) cannot be made: a part of it could not be read (the C compiler's version or environment, patsopt's shared libraries or the linker; a message above says which)\n") end
-  (* write_settle said why, and failed the build *)
+  (* write_settled said why, and failed the build *)
   | StampNotWritten() => ()
   | StampMade() => let
     var d : $B.builder_v = $B.create()

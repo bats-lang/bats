@@ -1,0 +1,7 @@
+[package]
+name = "utapp"
+kind = "bin"
+
+[dependencies]
+"utdep" = { path = "../dep" }
+"ns.example/utnamed" = { path = "../named" }
