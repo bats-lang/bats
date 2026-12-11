@@ -8,6 +8,8 @@
 #  * a changed tracked module lists the fixture put into it, as --list-affected of its path does;
 #  * a deleted path (a reject's expect, which its memo key does not hold) lists its fixture;
 #  * an untracked path (the same expect, never added) lists its fixture;
+#  * a deleted tracked module, and an untracked module (one the last commit no longer holds while
+#    it stays in the working tree), list the fixtures that read it;
 #  * no change lists nothing;
 #  * an unknown revision, and a project in no repository, are a failure (status 1) with git's
 #    reason and no member listed, never an empty list;
@@ -115,6 +117,23 @@ reject/bad
 ' --changed-since HEAD~1
 same module-base src/other.bats fx/reject/bad/expect
 g checkout -- src/other.bats
+# a deleted tracked module: the fixtures that read src/third.bats
+rm "$P/src/third.bats"
+listed module-deleted 'accept/alone
+reject/bad
+' --changed-since HEAD
+same module-deleted src/third.bats
+g checkout -- src/third.bats
+# an untracked module: src/third.bats taken out of the last commit, kept in the working tree
+g rm -q --cached src/third.bats
+g commit -q -m untrack
+listed module-untracked 'accept/alone
+reject/bad
+' --changed-since HEAD
+same module-untracked src/third.bats
+g add src/third.bats
+g commit -q -m track
+listed module-tracked-again '' --changed-since HEAD
 
 # git fails: never an empty list
 failed unknown-revision 'Needed a single revision' --changed-since no-such-revision
