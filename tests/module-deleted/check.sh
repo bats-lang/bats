@@ -29,7 +29,7 @@ if grep -q probe "$P"/build/src/bin/*.dats 2>/dev/null || grep -rq 'src/probe' "
 got=$("$P/dist/debug/md")
 [ "$got" = "7" ] || { echo "FAIL: printed '$got', expected 7"; exit 1; }
 [ -f "$P/build/src/kept.sats" ] || { echo "FAIL: kept's files were removed"; exit 1; }
-# The seed of a --to-c tree links the modules its Makefile names, not every _dats.c on disk: a deleted
+# The seed of a --to-c tree links the modules the entry reaches, from an archive, not every _dats.c: a deleted
 # module's C left in the tree (a merge that kept bootstrap/c/src/affected_dats.c, bats#790) is not linked
 (cd "$P" && "$BATS" build --to-c "$TMP/seed") > "$TMP/out" 2>&1 || { echo "FAIL: --to-c with probe deleted"; cat "$TMP/out"; exit 1; }
 cp "$TMP/with-probe/src/probe_dats.c" "$TMP/seed/src/probe_dats.c"

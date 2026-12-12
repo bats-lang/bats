@@ -24,7 +24,6 @@ staload "lexer.sats"
 staload "emitter.sats"
 staload "closure.sats"
 staload "lock.sats"
-staload "docs.sats"
 
 (* Preprocess one .bats file: read -> lex -> emit -> write .sats + .dats
    All three path borrows must be null-terminated builder arrays, in their
@@ -725,28 +724,6 @@ fn put_runtime_macros (b: !$B.builder_v >> $B.builder_v): void = let
   val () = bput_v(b, "{ return (char *)base + nbytes; }\nstatic inline atstype_ptr atspre_add_ptr1_bsz(atstype_ptr base, atstype_size nbytes)\n{ return (char *)base + nbytes; }\n#undef BATS_FN1\n#undef BATS_FN2\n\n/* Memory: blocks are the C library's (wasm: the runtime's own). */\n#define ATS_MALLOC(nbytes) bats_alloc(nbytes)\n")
   val () = bput_v(b, "#define ATS_MFREE(block) free(block)\n#define atspre_cloptr_free(clo) ATS_MFREE(clo)\n#define atspre_ptr_alloc_tsz(nbytes) ATS_MALLOC(nbytes)\n#define atspre_strlen strlen\n")
 in end
-
-(* Whether the path lst[s, e) ends in _dats.c (bats#790) *)
-fn path_is_dats_c {l:agz}{n:pos}{fm:nat | fm <= n}{s,e:nat | s <= e; e <= fm}
-  (lst: !$A.borrow(byte, l, n), fm: int fm, s: int s, e: int e): bool = let
-  var dats_c = @[char][7]('_', 'd', 'a', 't', 's', '.', 'c')
-in
-  if e - s < 7 then false else lit_at(lst, e - 7, fm, dats_c, 7)
-end
-
-(* The Makefile lines of the seed's sources (bats#790): each _dats.c of the
-   sorted NUL-separated list lst[off, fm), its first k bytes (the --to-c directory) written as "." *)
-fun put_seed_sources {l:agz}{n:pos}{fm:nat | fm <= n}{off:nat | off <= fm}{k:nat} .<fm - off>.
-  (lst: !$A.borrow(byte, l, n), fm: int fm, off: int off, k: int k, mf: !$B.builder_v >> $B.builder_v): void =
-  if off >= fm then ()
-  else let
-    val e = nul_in(lst, off, fm)
-    val () = (if path_is_dats_c(lst, fm, off, e) then let
-        val () = bput_v(mf, "\t.")
-        val () = copy_to_builder_v(lst, off + k, e, fm, mf)
-      in bput_v(mf, " \\\n") end
-      else ())
-  in if e >= fm then () else put_seed_sources(lst, fm, e + 1, k, mf) end
 
 (* The native bootstrap's runtime header: the same macros, over libc
    (bootstrap/c, bats#283). The generated C is compiled with
@@ -3482,23 +3459,16 @@ in
                 val () = bput_v(mf, "./bats_modules/%_debug.o: ./bats_modules/%.c\n\t$(CC) -c -o $@ $< -g -O1 $(ATSFLAGS)\n\n")
                 val () = bput_v(mf, "%_debug.o: %.c\n\t$(CC) -c -o $@ $< -g -O0 $(ATSFLAGS)\n\n")
                 val () = bput_v(mf, "%_release.o: %.c\n\t$(CC) -c -o $@ $< -O2 $(ATSFLAGS)\n\n")
-                (* the C this build wrote, named, never every _dats.c on disk: one a merge left in
-                   bootstrap/c is not linked (bats#790) *)
-                val () = bput_v(mf, "SRCS := \\\n")
-                var seed_dir : $B.builder_v = $B.create()
-                val () = copy_to_builder_v(to_c, 0, tclen, 4096, seed_dir)
-                val seed_dir_len = $B.length(seed_dir)
-                val @(seed_list, seed_len) = sorted_files_m(seed_dir)
-                val @(fz_sl, bv_sl) = $A.freeze<byte>(seed_list)
-                val () = put_seed_sources(bv_sl, seed_len, 0, seed_dir_len, mf)
-                val () = $A.drop<byte>(fz_sl, bv_sl)
-                val () = $A.free<byte>($A.thaw<byte>(fz_sl))
-                val () = bput_v(mf, "\t_bats_native_runtime.c\n")
+                val () = bput_v(mf, "SRCS := $(shell find . -name '*_dats.c') _bats_native_runtime.c\n")
                 val () = bput_v(mf, "DEBUG_OBJS := $(SRCS:.c=_debug.o)\n")
                 val () = bput_v(mf, "RELEASE_OBJS := $(SRCS:.c=_release.o)\n\n")
+                (* the modules are linked from an archive, so the linker takes only those the entry reaches: a
+                   deleted module's C that a merge left in bootstrap/c is not linked (bats#790) *)
+                val () = bput_v(mf, "# The entry and the runtime are linked; the modules come from an archive, which links only\n# those the entry reaches, so the C of a module that no longer exists is left out (bats#790)\n")
+                val () = bput_v(mf, "LINKED := _bats_entry_% _bats_native_runtime_%\n\n")
                 val () = bput_v(mf, "all: debug/bats release/bats\n\n")
-                val () = bput_v(mf, "debug/bats: $(DEBUG_OBJS)\n\tmkdir -p debug\n\t$(CC) -o $@ $^ -g -O0\n\n")
-                val () = bput_v(mf, "release/bats: $(RELEASE_OBJS)\n\tmkdir -p release\n\t$(CC) -o $@ $^ -O2\n\n")
+                val () = bput_v(mf, "debug/bats: $(DEBUG_OBJS)\n\tmkdir -p debug\n\trm -f debug/modules.a\n\t$(AR) rcs debug/modules.a $(filter-out $(LINKED),$^)\n\t$(CC) -o $@ $(filter $(LINKED),$^) debug/modules.a -g -O0\n\n")
+                val () = bput_v(mf, "release/bats: $(RELEASE_OBJS)\n\tmkdir -p release\n\trm -f release/modules.a\n\t$(AR) rcs release/modules.a $(filter-out $(LINKED),$^)\n\t$(CC) -o $@ $(filter $(LINKED),$^) release/modules.a -O2\n\n")
                 (* make install: the compiler beside the ATS2 toolchain
                    bats keeps in ~/.bats, so ~/.bats/bin on PATH, once, is
                    all a machine needs (bats-lang/bats#250) *)
