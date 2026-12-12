@@ -34,6 +34,7 @@ staload "lexer.sats"
 staload "emitter.sats"
 staload "closure.sats"
 staload "lock.sats"
+staload "docs.sats"
 
 
 
@@ -661,6 +662,28 @@ fn emit_main (): emit_call
 
 
 fn do_clean(): void
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -1412,6 +1435,17 @@ fn do_build {lt:agz}
 
 
 fn do_build_plain(release: profile, build_target: target): void
+
+
+
+
+
+
+
+
+
+
+
 
 
 
