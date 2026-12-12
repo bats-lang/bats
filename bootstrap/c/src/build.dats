@@ -1407,73 +1407,6 @@ fn target_mark (build_target: target, test_mode: bool): int = let
   val base = (case+ build_target of Native() => 0 | Wasm() => 1): int
 in if test_mode then base + 2 else base end
 
-(* the seed (bats#756; keyword: runtime-header): the files of directory <to_c><sub> that a module none of owners names owns are removed, the
-   entries i to n of its listing. With prefixed, the files are those of the entry of a bin (_bats_entry_<name>.dats and
-   its C), and every other file of the directory is kept. *)
-fun purge_loop {n,i:nat | i <= n}{lt:agz}{sd:nat}{m:nat} .<n - i>.
-  (es: !$F.entries(n), i: int i, n: int n, to_c: !$A.borrow(byte, lt, 4096), tclen: int,
-   sub: string sd, owners: !deps(m), prefixed: bool): void =
-  if i >= n then ()
-  else let
-    val ent = $A.alloc<byte>(1024)
-    val elen = $F.entries_name(es, i, ent, 1024)
-    val @(fz_ent, bv_ent) = $A.freeze<byte>(ent)
-    var entry_c = @[char][12]('_', 'b', 'a', 't', 's', '_', 'e', 'n', 't', 'r', 'y', '_')
-    val gone = (if ~prefixed then unowned_file(owners, bv_ent, 0, elen)
-      else if elen < 12 then false
-      else if lit_at(bv_ent, 0, 1024, entry_c, 12) then unowned_file(owners, bv_ent, 12, elen)
-      else false): bool
-    val () = (if gone then let
-        var pb : $B.builder_v = $B.create()
-        val () = copy_to_builder_v(to_c, 0, tclen, 4096, pb)
-        val () = bput_v(pb, sub)
-        val () = bput_v(pb, "/")
-        val () = copy_to_builder_v(bv_ent, 0, elen, 1024, pb)
-        val () = put_char_v(pb, 0)
-        val @(pa, pl) = $B.into_arr(pb)
-        val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-        val () = remove_output_m(bv_p, pl, pl)
-        val () = $A.drop<byte>(fz_p, bv_p)
-      in $A.free<byte>($A.thaw<byte>(fz_p)) end
-      else ())
-    val () = $A.drop<byte>(fz_ent, bv_ent)
-    val () = $A.free<byte>($A.thaw<byte>(fz_ent))
-  in purge_loop(es, i + 1, n, to_c, tclen, sub, owners, prefixed) end
-
-fn purge_directory {lt:agz}{sd,m:nat}
-  (to_c: !$A.borrow(byte, lt, 4096), tclen: int, sub: string sd, owners: !deps(m), prefixed: bool): void = let
-  var db : $B.builder_v = $B.create()
-  val () = copy_to_builder_v(to_c, 0, tclen, 4096, db)
-  val () = bput_v(db, sub)
-  val () = put_char_v(db, 0)
-  val @(da, dl) = $B.into_arr(db)
-  val @(fz, bv) = $A.freeze<byte>(da)
-  val dr = dir_read_m(bv, dl)
-  val () = $A.drop<byte>(fz, bv)
-  val () = $A.free<byte>($A.thaw<byte>(fz))
-in
-  case+ dr of
-  | ~$R.ok(es) => let
-      val () = purge_loop(es, 0, $F.entries_count(es), to_c, tclen, sub, owners, prefixed)
-    in $F.entries_free(es) end
-  | ~$R.err(_) => ()
-end
-
-(* the seed (bats#756; keyword: runtime-header): of the C that `--to-c` copied, only the modules src/bin/bats.bats reaches, and that bin
-   and its entry, stay: the Makefile links every _dats.c, so another bin's C would be a second main *)
-fn purge_to_c {lt:agz} (to_c: !$A.borrow(byte, lt, 4096), tclen: int): void = let
-  val @(entry_arr, entry_len) = str_into_arr("build/src/bin/bats.dats")
-  val @(fz_entry, bv_entry) = $A.freeze<byte>(entry_arr)
-  val modules = module_reach(bv_entry, entry_len)
-  val bins = seed_bin()
-  val () = purge_directory(to_c, tclen, "/src", modules, false)
-  val () = purge_directory(to_c, tclen, "/src/bin", bins, false)
-  val () = purge_directory(to_c, tclen, "", bins, true)
-  val () = deps_free(modules)
-  val () = deps_free(bins)
-  val () = $A.drop<byte>(fz_entry, bv_entry)
-in $A.free<byte>($A.thaw<byte>(fz_entry)) end
-
 (* to_c: the --to-c directory in to_c[0, tclen); tclen is 0 when it was
    not given. *)
 
@@ -2250,22 +2183,17 @@ in
                     val cl = dep_closure(bv_sd, len_bv_sd)
                     val () = put_dep_dynloads(cl, entry, ph, phlen)
                     val () = deps_free(cl)
-                    (* the seed (bats#756; keyword: runtime-header): the seed's entry dynloads only the modules the seed bin reaches *)
-                    val seed_reach = (is_to_c() && read_seed_flag() && is_seed_bin(bv_e, stem_len))
-                    val reach = (if seed_reach then module_reach(bv_sd, len_bv_sd) else deps_nil()): [r:nat] deps(r)
                     (* dynload src/*.dats shared modules, in sorted order *)
-                    fun add_src_dynloads {n,i:nat | i <= n}{r:nat} .<n - i>.
+                    fun add_src_dynloads {n,i:nat | i <= n} .<n - i>.
                       (es: !$F.entries(n), i: int i, n: int n,
-                       eb: !$B.builder_v >> $B.builder_v,
-                       limited: bool, reach: !deps(r)): void =
+                       eb: !$B.builder_v >> $B.builder_v): void =
                       if i >= n then ()
                       else let
                         val de_sm = $A.alloc<byte>(1024)
                         val dl_sm = $F.entries_name(es, i, de_sm, 1024)
                         val is_d = has_dats_ext(de_sm, dl_sm, 1024)
                         val @(fz_dsme, bv_dsme) = $A.freeze<byte>(de_sm)
-                        val wanted = (if is_d then (if limited then reached_dats(reach, bv_dsme, dl_sm) else true) else false): bool
-                        val () = (if wanted then let
+                        val () = (if is_d then let
                             val () = bput_v(eb, "dynload \"./src/")
                             val () = copy_to_builder_v(bv_dsme, 0, dl_sm, 1024,
                               eb)
@@ -2273,15 +2201,14 @@ in
                           else ())
                         val () = $A.drop<byte>(fz_dsme, bv_dsme)
                         val () = $A.free<byte>($A.thaw<byte>(fz_dsme))
-                      in add_src_dynloads(es, i + 1, n, eb, limited, reach) end
+                      in add_src_dynloads(es, i + 1, n, eb) end
                     val @(dsm_arr, dsm_arr_len) = str_into_arr("build/src")
                     val @(fz_dsm, bv_dsm) = $A.freeze<byte>(dsm_arr)
                     val () = (case+ dir_read_m(bv_dsm, dsm_arr_len) of
                       | ~$R.ok(es) => let
-                          val () = add_src_dynloads(es, 0, $F.entries_count(es), entry, seed_reach, reach)
-                          val () = deps_free(reach)
+                          val () = add_src_dynloads(es, 0, $F.entries_count(es), entry)
                         in $F.entries_free(es) end
-                      | ~$R.err(_) => deps_free(reach))
+                      | ~$R.err(_) => ())
                     val () = $A.drop<byte>(fz_dsm, bv_dsm)
                     val () = $A.free<byte>($A.thaw<byte>(fz_dsm))
                     val () = bput_v(entry, "dynload \"./src/bin/")
@@ -3531,8 +3458,6 @@ in
                 val _ = run_cmd(nul_rme | bv_rme, rm_argv)
                 val () = $A.cborrow_drop(fz_rme, bv_rme)
                 val () = $A.barr_free($A.barr_thaw(fz_rme))
-                (* a seed project keeps only what its seed bin reaches (bats#756; keyword: runtime-header) *)
-                val () = (if read_seed_flag() then purge_to_c(to_c, tclen) else ())
                 (* Generate Makefile *)
                 var mf : $B.builder_v = $B.create()
                 (* The C is compiled with bats's own runtime header and not ATS2's
@@ -3549,9 +3474,12 @@ in
                 val () = bput_v(mf, "SRCS := $(shell find . -name '*_dats.c') _bats_native_runtime.c\n")
                 val () = bput_v(mf, "DEBUG_OBJS := $(SRCS:.c=_debug.o)\n")
                 val () = bput_v(mf, "RELEASE_OBJS := $(SRCS:.c=_release.o)\n\n")
+                (* modules from an archive: only those the entry reaches link, not a deleted one's C (bats#790) *)
+                val () = bput_v(mf, "# Modules from an archive: only those the entry reaches link, not a deleted module's C (bats#790)\n")
+                val () = bput_v(mf, "LINKED := _bats_entry_% _bats_native_runtime_%\n\n")
                 val () = bput_v(mf, "all: debug/bats release/bats\n\n")
-                val () = bput_v(mf, "debug/bats: $(DEBUG_OBJS)\n\tmkdir -p debug\n\t$(CC) -o $@ $^ -g -O0\n\n")
-                val () = bput_v(mf, "release/bats: $(RELEASE_OBJS)\n\tmkdir -p release\n\t$(CC) -o $@ $^ -O2\n\n")
+                val () = bput_v(mf, "debug/bats: $(DEBUG_OBJS)\n\tmkdir -p debug\n\trm -f debug/modules.a\n\t$(AR) rcs debug/modules.a $(filter-out $(LINKED),$^)\n\t$(CC) -o $@ $(filter $(LINKED),$^) debug/modules.a -g -O0\n\n")
+                val () = bput_v(mf, "release/bats: $(RELEASE_OBJS)\n\tmkdir -p release\n\trm -f release/modules.a\n\t$(AR) rcs release/modules.a $(filter-out $(LINKED),$^)\n\t$(CC) -o $@ $(filter $(LINKED),$^) release/modules.a -O2\n\n")
                 (* make install: the compiler beside the ATS2 toolchain
                    bats keeps in ~/.bats, so ~/.bats/bin on PATH, once, is
                    all a machine needs (bats-lang/bats#250) *)
