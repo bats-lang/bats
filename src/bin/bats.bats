@@ -29,6 +29,7 @@ staload "merge_group_run.sats"
 staload "pins_check.sats"
 staload "check_push.sats"
 staload "prcheck.sats"
+staload "text_lint.sats"
 staload "fixture_shards.sats"
 staload "mutate.sats"
 staload "_bats_inputs.sats"
@@ -144,6 +145,8 @@ fn print_usage(): void = let
   val () = println! ("  prcheck --checklist [--checks \"1 2 ..\"]")
   val () = println! ("                               Print <n>. <the rule> for each check that is on (the text its finding uses); no --diff, --body, --ticket or --resolve (keyword: prcheck checklist)")
   val () = println! ("                               Fail a pull request for what reviews keep finding by hand: comment rules, shell of ours, symlinks, floating pins, test assertions, the closing line, rule paths, the ticket's Done when (keyword: prcheck)")
+  val () = println! ("  text-lint body <file> <phrases> <head SHA> | review <file> <phrases> | brief <file> <phrases> <ticket file>")
+  val () = println! ("                               Exit 1 with one line for each finding: a phrase of the phrases file, or the form of a PR body, a review comment or a brief with its ticket's Done when (keyword: text-lint)")
   val () = println! ("  fixture-shards plan <pins file> <tests dir> <output file>")
   val () = println! ("                               Check the pins file of the fixture groups, print the groups of every shard and append shards=[1,2,...] to the output file (keyword: fixture-shards)")
   val () = println! ("  fixture-shards run <pins file> <tests dir> <shard> <bats> <repository>")
@@ -830,7 +833,7 @@ implement main0 () = let
         val () = prerr! ("error: the arguments of _emit are longer than 8192 bytes\n")
       in exit_void (3) end
     | ~EmitNotCalled() =>
-      if with_env_main () then () else if fixtures_main () then () else if pins_main () then () else if affected_main () then () else if merge_proof_main () then () else if review_template_main () then () else if merge_group_run_main () then () else if mutate_main () then () else if pins_check_main () then () else if check_push_main () then () else if prcheck_main () then () else if fixture_shards_main () then () else bats_main ())
+      if with_env_main () then () else if fixtures_main () then () else if pins_main () then () else if affected_main () then () else if merge_proof_main () then () else if review_template_main () then () else if merge_group_run_main () then () else if mutate_main () then () else if pins_check_main () then () else if check_push_main () then () else if prcheck_main () then () else if text_lint_main () then () else if fixture_shards_main () then () else bats_main ())
 in
   if has_build_err () then exit_void (if get_cap_exit () <> 0 then get_cap_exit () else 1)
   else if get_exit_code () <> 0 then exit_void (get_exit_code ())
