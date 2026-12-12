@@ -206,6 +206,15 @@ jobs:
         working-directory: tests/dependency-tests
         run: dist/debug/dependency_tests ${{ github.workspace }}/dist/debug/bats ~/repository
 
+      # The run-stdio test is written in bats (bats#748), with the driver of tests/driver: built, then run on the compiler under test
+      - name: Build the run-stdio test
+        working-directory: tests/run-stdio
+        run: ~/bats-bin/bats build --repository ~/repository
+
+      - name: Fixture test run-stdio
+        working-directory: tests/run-stdio
+        run: dist/debug/run_stdio ${{ github.workspace }}/dist/debug/bats ~/repository
+
       - name: Verify bootstrap/c matches sources
         id: verify-bootstrap
         run: |
@@ -248,6 +257,7 @@ jobs:
             tests/build-jobs/work
             tests/proved-sha256/work
             tests/dependency-tests/work
+            tests/run-stdio/work
           include-hidden-files: true
           if-no-files-found: ignore
 

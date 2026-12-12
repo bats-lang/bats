@@ -1,0 +1,10 @@
+[package]
+name = "run-stdio"
+kind = "bin"
+
+[dependencies]
+"testdrive" = { path = "../driver" }
+"array" = ""
+"builder" = ""
+"list" = ""
+"process" = ""
