@@ -1360,8 +1360,8 @@ global:
 */
 ATSextern()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
 tmpsub = None()
 */
 atstkind_t0ype(atstype_bool)
@@ -1379,12 +1379,12 @@ ATSINSflab(__patsflab_eq_g0int_int):
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12285(line=635, offs=29) -- 12296(line=635, offs=40)
 */
-ATSINSmove(tmp18, PMVtmpltcst(g0int2int<S2Eextkind(atstype_int), S2Evar(tk(8203))>)(arg1)) ;
+ATSINSmove(tmp18, PMVtmpltcst(g0int2int<S2Eextkind(atstype_int), S2Evar(tk(8224))>)(arg1)) ;
 
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12268(line=635, offs=12) -- 12298(line=635, offs=42)
 */
-ATSINSmove(tmpret17, PMVtmpltcst(g0int_eq<S2Evar(tk(8203))>)(arg0, tmp18)) ;
+ATSINSmove(tmpret17, PMVtmpltcst(g0int_eq<S2Evar(tk(8224))>)(arg0, tmp18)) ;
 
 ATSfunbody_end()
 ATSreturn(tmpret17) ;
@@ -1402,9 +1402,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__1(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -1443,9 +1443,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__2(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -1484,9 +1484,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__3(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -1525,9 +1525,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__4(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -1566,9 +1566,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__5(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -1697,8 +1697,8 @@ global:
 */
 ATSextern()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
 tmpsub = None()
 */
 atstkind_t0ype(atstype_bool)
@@ -1716,12 +1716,12 @@ ATSINSflab(__patsflab_gte_g1int_int):
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12784(line=663, offs=30) -- 12795(line=663, offs=41)
 */
-ATSINSmove(tmp32, PMVtmpltcst(g1int2int<S2Eextkind(atstype_int), S2Evar(tk(8215))>)(arg1)) ;
+ATSINSmove(tmp32, PMVtmpltcst(g1int2int<S2Eextkind(atstype_int), S2Evar(tk(8236))>)(arg1)) ;
 
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12766(line=663, offs=12) -- 12797(line=663, offs=43)
 */
-ATSINSmove(tmpret31, PMVtmpltcst(g1int_gte<S2Evar(tk(8215))>)(arg0, tmp32)) ;
+ATSINSmove(tmpret31, PMVtmpltcst(g1int_gte<S2Evar(tk(8236))>)(arg0, tmp32)) ;
 
 ATSfunbody_end()
 ATSreturn(tmpret31) ;
@@ -1739,9 +1739,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__1(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -1921,9 +1921,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__2(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -1962,9 +1962,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__6(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -2003,9 +2003,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__7(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -2044,9 +2044,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__8(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -2174,9 +2174,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__3(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -2304,9 +2304,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__4(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -2345,9 +2345,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__9(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -2616,9 +2616,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__5(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -2657,9 +2657,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__6(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -2698,9 +2698,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__10(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -2739,9 +2739,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__11(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -2780,9 +2780,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__12(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -2821,9 +2821,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__13(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -2862,9 +2862,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__14(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -3045,8 +3045,8 @@ global:
 */
 ATSextern()
 /*
-imparg = tk(8202)
-tmparg = S2Evar(tk(8202))
+imparg = tk(8223)
+tmparg = S2Evar(tk(8223))
 tmpsub = None()
 */
 atstkind_t0ype(atstype_bool)
@@ -3064,12 +3064,12 @@ ATSINSflab(__patsflab_gte_g0int_int):
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12205(line=630, offs=30) -- 12216(line=630, offs=41)
 */
-ATSINSmove(tmp100, PMVtmpltcst(g0int2int<S2Eextkind(atstype_int), S2Evar(tk(8202))>)(arg1)) ;
+ATSINSmove(tmp100, PMVtmpltcst(g0int2int<S2Eextkind(atstype_int), S2Evar(tk(8223))>)(arg1)) ;
 
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12187(line=630, offs=12) -- 12218(line=630, offs=43)
 */
-ATSINSmove(tmpret99, PMVtmpltcst(g0int_gte<S2Evar(tk(8202))>)(arg0, tmp100)) ;
+ATSINSmove(tmpret99, PMVtmpltcst(g0int_gte<S2Evar(tk(8223))>)(arg0, tmp100)) ;
 
 ATSfunbody_end()
 ATSreturn(tmpret99) ;
@@ -3087,9 +3087,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8202)
-tmparg = S2Evar(tk(8202))
-tmpsub = Some(tk(8202) -> S2Eextkind(atstype_int))
+imparg = tk(8223)
+tmparg = S2Evar(tk(8223))
+tmpsub = Some(tk(8223) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g0int_int__37__1(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -3129,8 +3129,8 @@ global:
 */
 ATSextern()
 /*
-imparg = tk(8200)
-tmparg = S2Evar(tk(8200))
+imparg = tk(8221)
+tmparg = S2Evar(tk(8221))
 tmpsub = None()
 */
 atstkind_t0ype(atstype_bool)
@@ -3148,12 +3148,12 @@ ATSINSflab(__patsflab_lte_g0int_int):
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12046(line=621, offs=30) -- 12057(line=621, offs=41)
 */
-ATSINSmove(tmp104, PMVtmpltcst(g0int2int<S2Eextkind(atstype_int), S2Evar(tk(8200))>)(arg1)) ;
+ATSINSmove(tmp104, PMVtmpltcst(g0int2int<S2Eextkind(atstype_int), S2Evar(tk(8221))>)(arg1)) ;
 
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12028(line=621, offs=12) -- 12059(line=621, offs=43)
 */
-ATSINSmove(tmpret103, PMVtmpltcst(g0int_lte<S2Evar(tk(8200))>)(arg0, tmp104)) ;
+ATSINSmove(tmpret103, PMVtmpltcst(g0int_lte<S2Evar(tk(8221))>)(arg0, tmp104)) ;
 
 ATSfunbody_end()
 ATSreturn(tmpret103) ;
@@ -3171,9 +3171,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8200)
-tmparg = S2Evar(tk(8200))
-tmpsub = Some(tk(8200) -> S2Eextkind(atstype_int))
+imparg = tk(8221)
+tmparg = S2Evar(tk(8221))
+tmpsub = Some(tk(8221) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__lte_g0int_int__40__1(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -3212,9 +3212,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8202)
-tmparg = S2Evar(tk(8202))
-tmpsub = Some(tk(8202) -> S2Eextkind(atstype_int))
+imparg = tk(8223)
+tmparg = S2Evar(tk(8223))
+tmpsub = Some(tk(8223) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g0int_int__37__2(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -3253,9 +3253,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8200)
-tmparg = S2Evar(tk(8200))
-tmpsub = Some(tk(8200) -> S2Eextkind(atstype_int))
+imparg = tk(8221)
+tmparg = S2Evar(tk(8221))
+tmpsub = Some(tk(8221) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__lte_g0int_int__40__2(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -3294,9 +3294,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8202)
-tmparg = S2Evar(tk(8202))
-tmpsub = Some(tk(8202) -> S2Eextkind(atstype_int))
+imparg = tk(8223)
+tmparg = S2Evar(tk(8223))
+tmpsub = Some(tk(8223) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g0int_int__37__3(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -3335,9 +3335,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8200)
-tmparg = S2Evar(tk(8200))
-tmpsub = Some(tk(8200) -> S2Eextkind(atstype_int))
+imparg = tk(8221)
+tmparg = S2Evar(tk(8221))
+tmpsub = Some(tk(8221) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__lte_g0int_int__40__3(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -3543,9 +3543,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__7(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -3584,9 +3584,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8202)
-tmparg = S2Evar(tk(8202))
-tmpsub = Some(tk(8202) -> S2Eextkind(atstype_int))
+imparg = tk(8223)
+tmparg = S2Evar(tk(8223))
+tmpsub = Some(tk(8223) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g0int_int__37__4(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -3626,8 +3626,8 @@ global:
 */
 ATSextern()
 /*
-imparg = tk(8199)
-tmparg = S2Evar(tk(8199))
+imparg = tk(8220)
+tmparg = S2Evar(tk(8220))
 tmpsub = None()
 */
 atstkind_t0ype(atstype_bool)
@@ -3645,12 +3645,12 @@ ATSINSflab(__patsflab_lt_g0int_int):
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 11967(line=617, offs=29) -- 11978(line=617, offs=40)
 */
-ATSINSmove(tmp130, PMVtmpltcst(g0int2int<S2Eextkind(atstype_int), S2Evar(tk(8199))>)(arg1)) ;
+ATSINSmove(tmp130, PMVtmpltcst(g0int2int<S2Eextkind(atstype_int), S2Evar(tk(8220))>)(arg1)) ;
 
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 11950(line=617, offs=12) -- 11980(line=617, offs=42)
 */
-ATSINSmove(tmpret129, PMVtmpltcst(g0int_lt<S2Evar(tk(8199))>)(arg0, tmp130)) ;
+ATSINSmove(tmpret129, PMVtmpltcst(g0int_lt<S2Evar(tk(8220))>)(arg0, tmp130)) ;
 
 ATSfunbody_end()
 ATSreturn(tmpret129) ;
@@ -3668,9 +3668,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8199)
-tmparg = S2Evar(tk(8199))
-tmpsub = Some(tk(8199) -> S2Eextkind(atstype_int))
+imparg = tk(8220)
+tmparg = S2Evar(tk(8220))
+tmpsub = Some(tk(8220) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__lt_g0int_int__52__1(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -3710,8 +3710,8 @@ global:
 */
 ATSextern()
 /*
-imparg = tk(8201)
-tmparg = S2Evar(tk(8201))
+imparg = tk(8222)
+tmparg = S2Evar(tk(8222))
 tmpsub = None()
 */
 atstkind_t0ype(atstype_bool)
@@ -3729,12 +3729,12 @@ ATSINSflab(__patsflab_gt_g0int_int):
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12126(line=626, offs=29) -- 12137(line=626, offs=40)
 */
-ATSINSmove(tmp134, PMVtmpltcst(g0int2int<S2Eextkind(atstype_int), S2Evar(tk(8201))>)(arg1)) ;
+ATSINSmove(tmp134, PMVtmpltcst(g0int2int<S2Eextkind(atstype_int), S2Evar(tk(8222))>)(arg1)) ;
 
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12109(line=626, offs=12) -- 12139(line=626, offs=42)
 */
-ATSINSmove(tmpret133, PMVtmpltcst(g0int_gt<S2Evar(tk(8201))>)(arg0, tmp134)) ;
+ATSINSmove(tmpret133, PMVtmpltcst(g0int_gt<S2Evar(tk(8222))>)(arg0, tmp134)) ;
 
 ATSfunbody_end()
 ATSreturn(tmpret133) ;
@@ -3752,9 +3752,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8201)
-tmparg = S2Evar(tk(8201))
-tmpsub = Some(tk(8201) -> S2Eextkind(atstype_int))
+imparg = tk(8222)
+tmparg = S2Evar(tk(8222))
+tmpsub = Some(tk(8222) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gt_g0int_int__55__1(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -3793,9 +3793,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8202)
-tmparg = S2Evar(tk(8202))
-tmpsub = Some(tk(8202) -> S2Eextkind(atstype_int))
+imparg = tk(8223)
+tmparg = S2Evar(tk(8223))
+tmpsub = Some(tk(8223) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g0int_int__37__5(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -3834,9 +3834,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8202)
-tmparg = S2Evar(tk(8202))
-tmpsub = Some(tk(8202) -> S2Eextkind(atstype_int))
+imparg = tk(8223)
+tmparg = S2Evar(tk(8223))
+tmpsub = Some(tk(8223) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g0int_int__37__6(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -4024,9 +4024,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__8(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -4065,9 +4065,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8202)
-tmparg = S2Evar(tk(8202))
-tmpsub = Some(tk(8202) -> S2Eextkind(atstype_int))
+imparg = tk(8223)
+tmparg = S2Evar(tk(8223))
+tmpsub = Some(tk(8223) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g0int_int__37__7(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -4106,9 +4106,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8199)
-tmparg = S2Evar(tk(8199))
-tmpsub = Some(tk(8199) -> S2Eextkind(atstype_int))
+imparg = tk(8220)
+tmparg = S2Evar(tk(8220))
+tmpsub = Some(tk(8220) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__lt_g0int_int__52__2(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -4147,9 +4147,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8202)
-tmparg = S2Evar(tk(8202))
-tmpsub = Some(tk(8202) -> S2Eextkind(atstype_int))
+imparg = tk(8223)
+tmparg = S2Evar(tk(8223))
+tmpsub = Some(tk(8223) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g0int_int__37__8(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -4188,9 +4188,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8202)
-tmparg = S2Evar(tk(8202))
-tmpsub = Some(tk(8202) -> S2Eextkind(atstype_int))
+imparg = tk(8223)
+tmparg = S2Evar(tk(8223))
+tmpsub = Some(tk(8223) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g0int_int__37__9(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -4375,9 +4375,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__9(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -4416,9 +4416,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__15(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -4457,9 +4457,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__16(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -4498,9 +4498,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__17(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -4639,9 +4639,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__18(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -4680,9 +4680,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8202)
-tmparg = S2Evar(tk(8202))
-tmpsub = Some(tk(8202) -> S2Eextkind(atstype_int))
+imparg = tk(8223)
+tmparg = S2Evar(tk(8223))
+tmpsub = Some(tk(8223) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g0int_int__37__10(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -4721,9 +4721,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8200)
-tmparg = S2Evar(tk(8200))
-tmpsub = Some(tk(8200) -> S2Eextkind(atstype_int))
+imparg = tk(8221)
+tmparg = S2Evar(tk(8221))
+tmpsub = Some(tk(8221) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__lte_g0int_int__40__4(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -4817,8 +4817,8 @@ global:
 */
 ATSextern()
 /*
-imparg = tk(8221)
-tmparg = S2Evar(tk(8221))
+imparg = tk(8242)
+tmparg = S2Evar(tk(8242))
 tmpsub = None()
 */
 atstkind_t0ype(atstype_bool)
@@ -4836,12 +4836,12 @@ ATSINSflab(__patsflab_neq_g1int_int):
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12943(line=672, offs=30) -- 12954(line=672, offs=41)
 */
-ATSINSmove(tmp199, PMVtmpltcst(g1int2int<S2Eextkind(atstype_int), S2Evar(tk(8221))>)(arg1)) ;
+ATSINSmove(tmp199, PMVtmpltcst(g1int2int<S2Eextkind(atstype_int), S2Evar(tk(8242))>)(arg1)) ;
 
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12925(line=672, offs=12) -- 12956(line=672, offs=43)
 */
-ATSINSmove(tmpret198, PMVtmpltcst(g1int_neq<S2Evar(tk(8221))>)(arg0, tmp199)) ;
+ATSINSmove(tmpret198, PMVtmpltcst(g1int_neq<S2Evar(tk(8242))>)(arg0, tmp199)) ;
 
 ATSfunbody_end()
 ATSreturn(tmpret198) ;
@@ -4859,9 +4859,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8221)
-tmparg = S2Evar(tk(8221))
-tmpsub = Some(tk(8221) -> S2Eextkind(atstype_int))
+imparg = tk(8242)
+tmparg = S2Evar(tk(8242))
+tmpsub = Some(tk(8242) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__neq_g1int_int__79__1(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -5254,9 +5254,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__10(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -5296,8 +5296,8 @@ global:
 */
 ATSextern()
 /*
-imparg = tk(8204)
-tmparg = S2Evar(tk(8204))
+imparg = tk(8225)
+tmparg = S2Evar(tk(8225))
 tmpsub = None()
 */
 atstkind_t0ype(atstype_bool)
@@ -5315,12 +5315,12 @@ ATSINSflab(__patsflab_neq_g0int_int):
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12364(line=639, offs=30) -- 12375(line=639, offs=41)
 */
-ATSINSmove(tmp210, PMVtmpltcst(g0int2int<S2Eextkind(atstype_int), S2Evar(tk(8204))>)(arg1)) ;
+ATSINSmove(tmp210, PMVtmpltcst(g0int2int<S2Eextkind(atstype_int), S2Evar(tk(8225))>)(arg1)) ;
 
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12346(line=639, offs=12) -- 12377(line=639, offs=43)
 */
-ATSINSmove(tmpret209, PMVtmpltcst(g0int_neq<S2Evar(tk(8204))>)(arg0, tmp210)) ;
+ATSINSmove(tmpret209, PMVtmpltcst(g0int_neq<S2Evar(tk(8225))>)(arg0, tmp210)) ;
 
 ATSfunbody_end()
 ATSreturn(tmpret209) ;
@@ -5338,9 +5338,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8204)
-tmparg = S2Evar(tk(8204))
-tmpsub = Some(tk(8204) -> S2Eextkind(atstype_int))
+imparg = tk(8225)
+tmparg = S2Evar(tk(8225))
+tmpsub = Some(tk(8225) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__neq_g0int_int__84__1(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -5380,8 +5380,8 @@ global:
 */
 ATSextern()
 /*
-imparg = tk(8209)
-tmparg = S2Evar(tk(8209))
+imparg = tk(8230)
+tmparg = S2Evar(tk(8230))
 tmpsub = None()
 */
 atstkind_t0ype(atstype_bool)
@@ -5399,12 +5399,12 @@ ATSINSflab(__patsflab_lte_g1int_int):
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12625(line=654, offs=30) -- 12636(line=654, offs=41)
 */
-ATSINSmove(tmp228, PMVtmpltcst(g1int2int<S2Eextkind(atstype_int), S2Evar(tk(8209))>)(arg1)) ;
+ATSINSmove(tmp228, PMVtmpltcst(g1int2int<S2Eextkind(atstype_int), S2Evar(tk(8230))>)(arg1)) ;
 
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12607(line=654, offs=12) -- 12638(line=654, offs=43)
 */
-ATSINSmove(tmpret227, PMVtmpltcst(g1int_lte<S2Evar(tk(8209))>)(arg0, tmp228)) ;
+ATSINSmove(tmpret227, PMVtmpltcst(g1int_lte<S2Evar(tk(8230))>)(arg0, tmp228)) ;
 
 ATSfunbody_end()
 ATSreturn(tmpret227) ;
@@ -5422,9 +5422,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8209)
-tmparg = S2Evar(tk(8209))
-tmpsub = Some(tk(8209) -> S2Eextkind(atstype_int))
+imparg = tk(8230)
+tmparg = S2Evar(tk(8230))
+tmpsub = Some(tk(8230) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__lte_g1int_int__87__1(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -5463,9 +5463,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8199)
-tmparg = S2Evar(tk(8199))
-tmpsub = Some(tk(8199) -> S2Eextkind(atstype_int))
+imparg = tk(8220)
+tmparg = S2Evar(tk(8220))
+tmpsub = Some(tk(8220) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__lt_g0int_int__52__3(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -5504,9 +5504,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8201)
-tmparg = S2Evar(tk(8201))
-tmpsub = Some(tk(8201) -> S2Eextkind(atstype_int))
+imparg = tk(8222)
+tmparg = S2Evar(tk(8222))
+tmpsub = Some(tk(8222) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gt_g0int_int__55__2(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -5659,9 +5659,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__11(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -5700,9 +5700,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__12(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -5860,9 +5860,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8209)
-tmparg = S2Evar(tk(8209))
-tmpsub = Some(tk(8209) -> S2Eextkind(atstype_int))
+imparg = tk(8230)
+tmparg = S2Evar(tk(8230))
+tmpsub = Some(tk(8230) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__lte_g1int_int__87__2(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -5901,9 +5901,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__19(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -6113,9 +6113,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__13(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -6155,8 +6155,8 @@ global:
 */
 ATSextern()
 /*
-imparg = tk(8218)
-tmparg = S2Evar(tk(8218))
+imparg = tk(8239)
+tmparg = S2Evar(tk(8239))
 tmpsub = None()
 */
 atstkind_t0ype(atstype_bool)
@@ -6174,12 +6174,12 @@ ATSINSflab(__patsflab_eq_g1int_int):
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12864(line=668, offs=29) -- 12875(line=668, offs=40)
 */
-ATSINSmove(tmp270, PMVtmpltcst(g1int2int<S2Eextkind(atstype_int), S2Evar(tk(8218))>)(arg1)) ;
+ATSINSmove(tmp270, PMVtmpltcst(g1int2int<S2Eextkind(atstype_int), S2Evar(tk(8239))>)(arg1)) ;
 
 /*
 emit_instr: loc0 = $(PATSHOME)/prelude/DATS/integer.dats({$PATSPRE}/DATS/integer.dats): 12847(line=668, offs=12) -- 12877(line=668, offs=42)
 */
-ATSINSmove(tmpret269, PMVtmpltcst(g1int_eq<S2Evar(tk(8218))>)(arg0, tmp270)) ;
+ATSINSmove(tmpret269, PMVtmpltcst(g1int_eq<S2Evar(tk(8239))>)(arg0, tmp270)) ;
 
 ATSfunbody_end()
 ATSreturn(tmpret269) ;
@@ -6197,9 +6197,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8218)
-tmparg = S2Evar(tk(8218))
-tmpsub = Some(tk(8218) -> S2Eextkind(atstype_int))
+imparg = tk(8239)
+tmparg = S2Evar(tk(8239))
+tmpsub = Some(tk(8239) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g1int_int__100__1(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -6238,9 +6238,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__14(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -8768,9 +8768,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__15(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -8809,9 +8809,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__20(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -8850,9 +8850,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__21(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -8891,9 +8891,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__22(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -8932,9 +8932,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__23(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -8973,9 +8973,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__24(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -9014,9 +9014,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__25(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -9055,9 +9055,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8200)
-tmparg = S2Evar(tk(8200))
-tmpsub = Some(tk(8200) -> S2Eextkind(atstype_int))
+imparg = tk(8221)
+tmparg = S2Evar(tk(8221))
+tmpsub = Some(tk(8221) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__lte_g0int_int__40__5(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -9096,9 +9096,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8201)
-tmparg = S2Evar(tk(8201))
-tmpsub = Some(tk(8201) -> S2Eextkind(atstype_int))
+imparg = tk(8222)
+tmparg = S2Evar(tk(8222))
+tmpsub = Some(tk(8222) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gt_g0int_int__55__3(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -9137,9 +9137,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__26(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -9178,9 +9178,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__27(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -9219,9 +9219,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__28(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -9260,9 +9260,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__29(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -9301,9 +9301,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__30(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -9342,9 +9342,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__31(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -10352,9 +10352,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__16(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -10393,9 +10393,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__32(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -10434,9 +10434,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__33(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -10475,9 +10475,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__34(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -10516,9 +10516,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__35(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -10557,9 +10557,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__36(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -10598,9 +10598,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__37(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -10639,9 +10639,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__38(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -10680,9 +10680,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__39(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -10721,9 +10721,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__40(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -10762,9 +10762,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__41(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -10803,9 +10803,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8202)
-tmparg = S2Evar(tk(8202))
-tmpsub = Some(tk(8202) -> S2Eextkind(atstype_int))
+imparg = tk(8223)
+tmparg = S2Evar(tk(8223))
+tmpsub = Some(tk(8223) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g0int_int__37__11(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -10844,9 +10844,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8200)
-tmparg = S2Evar(tk(8200))
-tmpsub = Some(tk(8200) -> S2Eextkind(atstype_int))
+imparg = tk(8221)
+tmparg = S2Evar(tk(8221))
+tmpsub = Some(tk(8221) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__lte_g0int_int__40__6(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -10885,9 +10885,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__42(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -10926,9 +10926,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8203)
-tmparg = S2Evar(tk(8203))
-tmpsub = Some(tk(8203) -> S2Eextkind(atstype_int))
+imparg = tk(8224)
+tmparg = S2Evar(tk(8224))
+tmpsub = Some(tk(8224) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__eq_g0int_int__4__43(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -11074,9 +11074,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = tk(8215)
-tmparg = S2Evar(tk(8215))
-tmpsub = Some(tk(8215) -> S2Eextkind(atstype_int))
+imparg = tk(8236)
+tmparg = S2Evar(tk(8236))
+tmpsub = Some(tk(8236) -> S2Eextkind(atstype_int))
 */
 atstkind_t0ype(atstype_bool)
 ATSLIB_056_prelude__gte_g1int_int__13__17(atstkind_t0ype(atstype_int) arg0, atstkind_t0ype(atstype_int) arg1)
@@ -11336,8 +11336,8 @@ global:
 */
 ATSextern()
 /*
-imparg = a(12945)
-tmparg = S2Evar(a(12945))
+imparg = a(12966)
+tmparg = S2Evar(a(12966))
 tmpsub = None()
 */
 postiats_tyrec_1
@@ -11374,9 +11374,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = a(12945)
-tmparg = S2Evar(a(12945))
-tmpsub = Some(a(12945) -> S2Ecst(byte_t0ype))
+imparg = a(12966)
+tmparg = S2Evar(a(12966))
+tmpsub = Some(a(12966) -> S2Ecst(byte_t0ype))
 */
 postiats_tyrec_1
 build_057_bats_modules_057_array_057_src_057_lib_056_sats__freeze__141__1(atstkind_type(atstype_ptrk) arg0)
@@ -11412,8 +11412,8 @@ global:
 */
 ATSextern()
 /*
-imparg = a(12980)
-tmparg = S2Evar(a(12980))
+imparg = a(13001)
+tmparg = S2Evar(a(13001))
 tmpsub = None()
 */
 atsvoid_t0ype
@@ -11447,9 +11447,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = a(12980)
-tmparg = S2Evar(a(12980))
-tmpsub = Some(a(12980) -> S2Ecst(byte_t0ype))
+imparg = a(13001)
+tmparg = S2Evar(a(13001))
+tmpsub = Some(a(13001) -> S2Ecst(byte_t0ype))
 */
 atsvoid_t0ype
 build_057_bats_modules_057_array_057_src_057_lib_056_sats__drop__143__1(atsrefarg0_type(atstkind_type(atstype_ptrk)) arg0, atstkind_type(atstype_ptrk) arg1)
@@ -11482,8 +11482,8 @@ global:
 */
 ATSextern()
 /*
-imparg = a(12955)
-tmparg = S2Evar(a(12955))
+imparg = a(12976)
+tmparg = S2Evar(a(12976))
 tmpsub = None()
 */
 atstkind_type(atstype_ptrk)
@@ -11517,9 +11517,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = a(12955)
-tmparg = S2Evar(a(12955))
-tmpsub = Some(a(12955) -> S2Ecst(byte_t0ype))
+imparg = a(12976)
+tmparg = S2Evar(a(12976))
+tmpsub = Some(a(12976) -> S2Ecst(byte_t0ype))
 */
 atstkind_type(atstype_ptrk)
 build_057_bats_modules_057_array_057_src_057_lib_056_sats__thaw__145__1(atstkind_type(atstype_ptrk) arg0)
@@ -11551,9 +11551,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = a(12945)
-tmparg = S2Evar(a(12945))
-tmpsub = Some(a(12945) -> S2Ecst(byte_t0ype))
+imparg = a(12966)
+tmparg = S2Evar(a(12966))
+tmpsub = Some(a(12966) -> S2Ecst(byte_t0ype))
 */
 postiats_tyrec_1
 build_057_bats_modules_057_array_057_src_057_lib_056_sats__freeze__141__2(atstkind_type(atstype_ptrk) arg0)
@@ -11588,9 +11588,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = a(12980)
-tmparg = S2Evar(a(12980))
-tmpsub = Some(a(12980) -> S2Ecst(byte_t0ype))
+imparg = a(13001)
+tmparg = S2Evar(a(13001))
+tmpsub = Some(a(13001) -> S2Ecst(byte_t0ype))
 */
 atsvoid_t0ype
 build_057_bats_modules_057_array_057_src_057_lib_056_sats__drop__143__2(atsrefarg0_type(atstkind_type(atstype_ptrk)) arg0, atstkind_type(atstype_ptrk) arg1)
@@ -11622,9 +11622,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = a(12955)
-tmparg = S2Evar(a(12955))
-tmpsub = Some(a(12955) -> S2Ecst(byte_t0ype))
+imparg = a(12976)
+tmparg = S2Evar(a(12976))
+tmpsub = Some(a(12976) -> S2Ecst(byte_t0ype))
 */
 atstkind_type(atstype_ptrk)
 build_057_bats_modules_057_array_057_src_057_lib_056_sats__thaw__145__2(atstkind_type(atstype_ptrk) arg0)
@@ -11898,9 +11898,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = a(12945)
-tmparg = S2Evar(a(12945))
-tmpsub = Some(a(12945) -> S2Ecst(byte_t0ype))
+imparg = a(12966)
+tmparg = S2Evar(a(12966))
+tmpsub = Some(a(12966) -> S2Ecst(byte_t0ype))
 */
 postiats_tyrec_1
 build_057_bats_modules_057_array_057_src_057_lib_056_sats__freeze__141__3(atstkind_type(atstype_ptrk) arg0)
@@ -11935,9 +11935,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = a(12980)
-tmparg = S2Evar(a(12980))
-tmpsub = Some(a(12980) -> S2Ecst(byte_t0ype))
+imparg = a(13001)
+tmparg = S2Evar(a(13001))
+tmpsub = Some(a(13001) -> S2Ecst(byte_t0ype))
 */
 atsvoid_t0ype
 build_057_bats_modules_057_array_057_src_057_lib_056_sats__drop__143__3(atsrefarg0_type(atstkind_type(atstype_ptrk)) arg0, atstkind_type(atstype_ptrk) arg1)
@@ -11969,9 +11969,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = a(12955)
-tmparg = S2Evar(a(12955))
-tmpsub = Some(a(12955) -> S2Ecst(byte_t0ype))
+imparg = a(12976)
+tmparg = S2Evar(a(12976))
+tmpsub = Some(a(12976) -> S2Ecst(byte_t0ype))
 */
 atstkind_type(atstype_ptrk)
 build_057_bats_modules_057_array_057_src_057_lib_056_sats__thaw__145__3(atstkind_type(atstype_ptrk) arg0)
@@ -12003,9 +12003,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = a(12945)
-tmparg = S2Evar(a(12945))
-tmpsub = Some(a(12945) -> S2Ecst(byte_t0ype))
+imparg = a(12966)
+tmparg = S2Evar(a(12966))
+tmpsub = Some(a(12966) -> S2Ecst(byte_t0ype))
 */
 postiats_tyrec_1
 build_057_bats_modules_057_array_057_src_057_lib_056_sats__freeze__141__4(atstkind_type(atstype_ptrk) arg0)
@@ -12040,9 +12040,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = a(12980)
-tmparg = S2Evar(a(12980))
-tmpsub = Some(a(12980) -> S2Ecst(byte_t0ype))
+imparg = a(13001)
+tmparg = S2Evar(a(13001))
+tmpsub = Some(a(13001) -> S2Ecst(byte_t0ype))
 */
 atsvoid_t0ype
 build_057_bats_modules_057_array_057_src_057_lib_056_sats__drop__143__4(atsrefarg0_type(atstkind_type(atstype_ptrk)) arg0, atstkind_type(atstype_ptrk) arg1)
@@ -12074,9 +12074,9 @@ global:
 */
 ATSstatic()
 /*
-imparg = a(12955)
-tmparg = S2Evar(a(12955))
-tmpsub = Some(a(12955) -> S2Ecst(byte_t0ype))
+imparg = a(12976)
+tmparg = S2Evar(a(12976))
+tmpsub = Some(a(12976) -> S2Ecst(byte_t0ype))
 */
 atstkind_type(atstype_ptrk)
 build_057_bats_modules_057_array_057_src_057_lib_056_sats__thaw__145__4(atstkind_type(atstype_ptrk) arg0)
