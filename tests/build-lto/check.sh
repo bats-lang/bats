@@ -10,7 +10,7 @@
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 . "$(dirname "$0")/../keep-on-fail.sh"
-unset BATS_CACHE_DIR
+export BATS_CACHE_DIR=
 mkdir -p "$TMP/p/src/bin"
 printf '[package]\nname = "lto"\nkind = "bin"\n' > "$TMP/p/bats.toml"
 printf '#include "share/atspre_staload.hats"\n\n#pub fn bump (x: int): int\n\nimplement bump (x) = x + 1\n' > "$TMP/p/src/m.bats"

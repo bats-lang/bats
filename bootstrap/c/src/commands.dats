@@ -1092,11 +1092,11 @@ implement do_upload {lr} (repo, rplen) =
 implement do_completions(target) =
   case+ target of
   | Bash() =>
-    print_string "# bash completions\ncomplete -W 'build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins affected merge-proof pins-check check-push completions with-env fixtures fixture-shards' bats\n"
+    print_string "# bash completions\ncomplete -W 'build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins merge-proof pins-check check-push completions with-env fixtures fixture-shards' bats\n"
   | Zsh() =>
-    print_string "#compdef bats\n_bats_cmds=(build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins affected merge-proof pins-check check-push completions with-env fixtures fixture-shards)\ncompadd $_bats_cmds\n"
+    print_string "#compdef bats\n_bats_cmds=(build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins merge-proof pins-check check-push completions with-env fixtures fixture-shards)\ncompadd $_bats_cmds\n"
   | Fish() =>
-    print_string "# fish completions\nfor c in build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins affected merge-proof pins-check check-push completions with-env fixtures fixture-shards; complete -c bats -n __fish_use_subcommand -a $c; end\n"
+    print_string "# fish completions\nfor c in build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins merge-proof pins-check check-push completions with-env fixtures fixture-shards; complete -c bats -n __fish_use_subcommand -a $c; end\n"
 
 (* Check if a file exists by trying to open it *)
 
@@ -1510,10 +1510,7 @@ in
         | ~$R.err(_) => 0): int
       val fcr = $F.file_close(stdout_fd)
       val () = $R.discard<int><$F.io_error>(fcr)
-      val wait_r = $P.child_wait(child)
-      val exit_code = (case+ wait_r of
-        | ~$R.ok(n) => n
-        | ~$R.err(_) => ~1): int
+      val exit_code = wait_exit_status(child)
       val () = print! ("  process: ")
       val () = print_arr(out_buf, 0, out_len, 256)
       val () = println! ("  exit code: ", exit_code)

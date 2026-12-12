@@ -1771,6 +1771,27 @@ fn spawn_child
 
 
 
+
+
+fn wait_exit_status (c: $P.child): int
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 datavtype program_run = Exited of int | NotStarted
 
 
@@ -1792,12 +1813,9 @@ fn run_program {le:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
 
 
 
-
 fn run_cmd {le:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
   (nul: $P.NUL_AT(cs, ne, k) | exec_bv: !$A.cborrow(le, ne, cs),
    argv: $L.listv($P.arg_entry)): int
-
-
 
 
 
@@ -1852,42 +1870,6 @@ fn parse_decimal {l:agz}{n:pos}
 
 
 fn timestamp_to_calver(ts: int): @(int, int, int, int)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-fn run_cmd_capture {le:agz}{lo:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
-  (nul: $P.NUL_AT(cs, ne, k) | exec_bv: !$A.cborrow(le, ne, cs),
-   argv: $L.listv($P.arg_entry),
-   outbuf: !$A.arr(byte, lo, 4096)): @(int, [k:nat | k <= 4096] int k)
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -2012,6 +1994,8 @@ fn run_cmd_capture_outcome {le:agz}{lo:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
 
 
 
+
+
 fn tool_output {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
   (name: string sn, rest: $L.listv($P.arg_entry), out: !$A.arr(byte, lo, 4096))
   : @(int, [k:nat | k <= 4096] int k)
@@ -2040,7 +2024,6 @@ fn tool_output {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
 fn tool_output_wide {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
   (name: string sn, rest: $L.listv($P.arg_entry), out: !$A.arr(byte, lo, 65536))
   : @(int, [k:nat | k <= 65536] int k, bool)
-
 
 
 
@@ -3453,10 +3436,6 @@ fn remove_output_m {lo:agz}{n:pos}{m:nat | m <= n}
 
 
 
-
-
-
-
 fn wasm_cc_argv {li:agz}{lo:agz}{ni:pos}{no:pos}{im:nat | im <= ni}{om:nat | om <= no}
   (in_bv: !$A.borrow(byte, li, ni), in_len: int im,
    out_bv: !$A.borrow(byte, lo, no), out_len: int om, pre: bool): $L.listv($P.arg_entry)
@@ -4084,7 +4063,52 @@ fn jobs_effective (): [j:pos | j <= 256] int j
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn cc_pool_wait {lo:agz}{no:pos}{om:nat | om <= no; om <= 524288}
+  (out_bv: !$A.borrow(byte, lo, no), om: int om): void
+
+
+
+
+
+
+
+
 fn cc_pool_drain (): void
+
 
 
 
@@ -4440,6 +4464,8 @@ fn emit_start {ls,ln:agz}{ns,nn:pos}{ms:nat | ms <= ns; ms <= 524288}{nm:nat | n
 
 
 
+
+
 datatype heavy_command =
   | HeavyCheck | HeavyBuild | HeavyTest | HeavyRun | NotHeavy
 
@@ -4455,6 +4481,8 @@ fn machine_slot_take (heavy: heavy_command): machine_slot
 fn machine_slot_release (slot: machine_slot): void
 
 fn machine_slot_refused (slot: !machine_slot): bool
+
+
 
 
 

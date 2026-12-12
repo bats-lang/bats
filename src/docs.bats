@@ -185,16 +185,16 @@ fn path_at_m {l:agz}{n:pos}{len:nat | len <= n} (lst: !$A.borrow(byte, l, n), of
 in @(pa, pl) end
 
 (* Appends dir/<name> for each entry of dir, NUL-terminated: directories
-   to dirs, .bats files to files. dir is NUL-terminated at dlen, in its
+   to dirs, .bats files to files (every file when every). dir is NUL-terminated at dlen, in its
    first dm bytes. *)
 fn list_dir {ld:agz}{nd:pos}{dm:nat | dm <= nd; dm <= 524288}
-  (dir: !$A.borrow(byte, ld, nd), dm: int dm, dlen: pos_t,
+  (dir: !$A.borrow(byte, ld, nd), dm: int dm, dlen: pos_t, every: bool,
    dirs: !$B.builder_v >> $B.builder_v, files: !$B.builder_v >> $B.builder_v): void = let
   val dr = dir_read_m(dir, dm)
 in case+ dr of
   | ~$R.ok(d) => let
       fun loop {n,i:nat | i <= n} .<n - i>.
-        (d: !$F.entries(n), i: int i, n: int n, dir: !$A.borrow(byte, ld, nd), dm: int dm, dlen: pos_t,
+        (d: !$F.entries(n), i: int i, n: int n, dir: !$A.borrow(byte, ld, nd), dm: int dm, dlen: pos_t, every: bool,
          dirs: !$B.builder_v >> $B.builder_v, files: !$B.builder_v >> $B.builder_v): void =
         if i >= n then ()
         else let
@@ -204,10 +204,10 @@ in case+ dr of
           val c1 = peek_arr(e, 1, 1024)
         in
           if el = 0 then let val () = $A.free<byte>(e)
-            in loop(d, i + 1, n, dir, dm, dlen, dirs, files) end
+            in loop(d, i + 1, n, dir, dm, dlen, every, dirs, files) end
           else if el <= 2 && c0 = 46 && (el = 1 || c1 = 46) then let
             val () = $A.free<byte>(e)
-          in loop(d, i + 1, n, dir, dm, dlen, dirs, files) end
+          in loop(d, i + 1, n, dir, dm, dlen, every, dirs, files) end
           else let
             val is_bats = has_bats_ext(e, el, 1024)
             val @(fz_e, bv_e) = $A.freeze<byte>(e)
@@ -225,13 +225,13 @@ in case+ dr of
               | ~$R.ok(cd) => let val () = $R.discard<int><$F.io_error>($F.dir_close(cd)) in true end
               | ~$R.err(_) => false): bool
             val () = (if is_dir then copy_to_builder_v(bv_c, 0, cl, cl, dirs)
-                      else if is_bats then copy_to_builder_v(bv_c, 0, cl, cl, files)
+                      else if is_bats || every then copy_to_builder_v(bv_c, 0, cl, cl, files)
                       else ())
             val () = $A.drop<byte>(fz_c, bv_c)
             val () = $A.free<byte>($A.thaw<byte>(fz_c))
-          in loop(d, i + 1, n, dir, dm, dlen, dirs, files) end
+          in loop(d, i + 1, n, dir, dm, dlen, every, dirs, files) end
         end
-      val () = loop(d, 0, $F.entries_count(d), dir, dm, dlen, dirs, files)
+      val () = loop(d, 0, $F.entries_count(d), dir, dm, dlen, every, dirs, files)
     in $F.entries_free(d) end
   | ~$R.err(_) => ()
 end
@@ -239,24 +239,24 @@ end
 (* Lists every directory in the NUL-separated list lvl[off, len): their
    subdirectories to next, their .bats files to files *)
 fun walk_level {l:agz}{n:pos}{len:nat | len <= n}{off:nat | off <= len} .<len - off>.
-  (lvl: !$A.borrow(byte, l, n), off: int off, len: int len,
+  (lvl: !$A.borrow(byte, l, n), off: int off, len: int len, every: bool,
    next: !$B.builder_v >> $B.builder_v, files: !$B.builder_v >> $B.builder_v): void =
   if off >= len then ()
   else let
     val e = nul_in(lvl, off, len)
     val @(da, dl) = path_at_m(lvl, off, len)
     val @(fz_d, bv_d) = $A.freeze<byte>(da)
-    val () = list_dir(bv_d, dl, e - off, next, files)
+    val () = list_dir(bv_d, dl, e - off, every, next, files)
     val () = $A.drop<byte>(fz_d, bv_d)
     val () = $A.free<byte>($A.thaw<byte>(fz_d))
-  in if e >= len then () else walk_level(lvl, e + 1, len, next, files) end
+  in if e >= len then () else walk_level(lvl, e + 1, len, every, next, files) end
 
 (* The directories lvl, then the next level down, until no directories
    are left, at most depth levels (Rust's find_bats_files has no limit,
    and recursed until its stack overflowed on a directory cycle); deeper
    directories are an error *)
 fun walk_levels {d:nat} .<d>.
-  (lvl: $B.builder_v, files: !$B.builder_v >> $B.builder_v, depth: int d): void = let
+  (lvl: $B.builder_v, every: bool, files: !$B.builder_v >> $B.builder_v, depth: int d): void = let
   val @(la, llen) = $B.into_arr(lvl)
 in
   if llen <= 0 then $A.free<byte>(la)
@@ -267,10 +267,10 @@ in
   else let
     val @(fz_l, bv_l) = $A.freeze<byte>(la)
     var next : $B.builder_v = $B.create()
-    val () = walk_level(bv_l, 0, llen, next, files)
+    val () = walk_level(bv_l, 0, llen, every, next, files)
     val () = $A.drop<byte>(fz_l, bv_l)
     val () = $A.free<byte>($A.thaw<byte>(fz_l))
-  in walk_levels(next, files, depth - 1) end
+  in walk_levels(next, every, files, depth - 1) end
 end
 
 (* The paths of a NUL-separated list, each by its range [s, e) *)
@@ -348,11 +348,11 @@ fun put_paths {l:agz}{n:pos}{m:nat | m <= n}{k:nat} .<k>.
 
 (* The .bats files under dir, recursively, NUL-separated and sorted as
    Rust's PathBuf sorts them (project::find_bats_files) *)
-fn sorted_list (dir: $B.builder_v): $B.builder_v = let
+fn sorted_list (dir: $B.builder_v, every: bool): $B.builder_v = let
   var root = dir
   val () = put_char_v(root, 0)
   var files : $B.builder_v = $B.create()
-  val () = walk_levels(root, files, 64)
+  val () = walk_levels(root, every, files, 64)
   val @(fa, flen) = $B.into_arr(files)
   val @(fz_f, bv_f) = $A.freeze<byte>(fa)
   val xs = sorted_paths(bv_f, flen, flen)
@@ -369,7 +369,15 @@ in out end
   : [n:nat | n <= $B.BUILDER_CAP][cap:pos | n <= cap; cap <= $B.BUILDER_CAP][l:agz] @($A.arr(byte, l, cap), int n)
 
 implement sorted_bats_files_m (dir) = let
-  val @(a, n) = $B.into_arr(sorted_list(dir))
+  val @(a, n) = $B.into_arr(sorted_list(dir, false))
+in @(a, n) end
+
+(* ... every file under dir, not only the .bats ones (keyword: mutate memo, bats#787) *)
+#pub fn sorted_files_m (dir: $B.builder_v)
+  : [n:nat | n <= $B.BUILDER_CAP][cap:pos | n <= cap; cap <= $B.BUILDER_CAP][l:agz] @($A.arr(byte, l, cap), int n)
+
+implement sorted_files_m (dir) = let
+  val @(a, n) = $B.into_arr(sorted_list(dir, true))
 in @(a, n) end
 
 (* ============================================================
@@ -495,7 +503,7 @@ implement generate_docs(name, nlen, max) = let
   val () = bput_v(root, "src")
   val () = put_char_v(root, 0)
   var files : $B.builder_v = $B.create()
-  val () = walk_levels(root, files, 64)
+  val () = walk_levels(root, false, files, 64)
   val @(fa, flen) = $B.into_arr(files)
   val @(fz_f, bv_f) = $A.freeze<byte>(fa)
   var idx : $B.builder_v = $B.create()

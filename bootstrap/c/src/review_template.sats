@@ -16,8 +16,29 @@ staload R = "result/src/lib.sats"
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 staload "helpers.sats"
 staload "pins.sats"
+staload "merge_proof.sats"
 
 
 
@@ -155,10 +176,193 @@ staload "pins.sats"
 
 
 
-fn affected_main (): bool
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn review_form_problems {l:agz}{n:pos}{m:nat | m <= n}
+  (bv: !$A.borrow(byte, l, n), m: int m): int
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn review_template_main (): bool
 
 
 

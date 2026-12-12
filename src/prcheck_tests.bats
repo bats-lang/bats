@@ -175,7 +175,7 @@ fn test_checklist_rule_4 (): bool =
 fn test_checklist_rule_5 (): bool = prcheck_rule_is(5, "a symlink escapes the checkout and the review: none is added")
 
 fn test_checklist_rule_6 (): bool =
-  prcheck_rule_is(6, "a workflow or action file has no floating pin (a runner, action or version that moves): check-pins reads it")
+  prcheck_rule_is(6, "a workflow or action file has no floating pin (a runner, action or version that moves): pitboss lint pins reads it")
 
 fn test_checklist_rule_7 (): bool =
   prcheck_rule_is(7, "a test asserts no literal, sleeps for no fixed time and bounds no duration with a number")

@@ -2,7 +2,7 @@
 # bats merge-proof <reviewed-sha> <head> (bats-lang/bats#530): OK only for a head that is the reviewed head
 # plus a merge of main whose pull-request diff is unchanged and whose bootstrap/c regenerates to itself;
 # a hand-resolved conflict prints its resolved hunks and nothing else. Detail: .claude/rules/merge-proof.md.
-# The fixtures plant git repositories with git, as tests/affected does.
+# The fixtures plant git repositories with git.
 # usage: tests/merge-proof/check.sh <bats-binary> <repository-dir>
 set -u
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")

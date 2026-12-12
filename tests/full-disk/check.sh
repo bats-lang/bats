@@ -33,7 +33,8 @@ unmount_full() {
 }
 KEEP_ON_FAIL_TEARDOWN=unmount_full
 . "$(dirname "$0")/../keep-on-fail.sh"
-unset BATS_CACHE_DIR BATS_COLD BATS_COMMIT
+unset BATS_COLD BATS_COMMIT
+export BATS_CACHE_DIR=
 # the real ATS2 of this machine, behind a patsopt that lifts the limit
 REAL=$HOME/.bats/ats2
 H=$TMP/home
