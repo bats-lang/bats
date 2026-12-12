@@ -1448,7 +1448,7 @@ in
 end
 
 (* the seed (bats#756; keyword: runtime-header): of the C that `--to-c` copied, only the modules src/bin/bats.bats reaches, and that bin
-   and its entry, stay: the Makefile links every _dats.c, so another bin's C would be a second main *)
+   and its entry, stay: the Makefile compiles every _dats.c into debug/modules.a, so another bin's C would be built for nothing *)
 fn purge_to_c {lt:agz} (to_c: !$A.borrow(byte, lt, 4096), tclen: int): void = let
   val @(entry_arr, entry_len) = str_into_arr("build/src/bin/bats.dats")
   val @(fz_entry, bv_entry) = $A.freeze<byte>(entry_arr)
