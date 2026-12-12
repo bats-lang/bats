@@ -3462,9 +3462,8 @@ in
                 val () = bput_v(mf, "SRCS := $(shell find . -name '*_dats.c') _bats_native_runtime.c\n")
                 val () = bput_v(mf, "DEBUG_OBJS := $(SRCS:.c=_debug.o)\n")
                 val () = bput_v(mf, "RELEASE_OBJS := $(SRCS:.c=_release.o)\n\n")
-                (* the modules are linked from an archive, so the linker takes only those the entry reaches: a
-                   deleted module's C that a merge left in bootstrap/c is not linked (bats#790) *)
-                val () = bput_v(mf, "# The entry and the runtime are linked; the modules come from an archive, which links only\n# those the entry reaches, so the C of a module that no longer exists is left out (bats#790)\n")
+                (* modules from an archive: only those the entry reaches link, not a deleted one's C (bats#790) *)
+                val () = bput_v(mf, "# Modules from an archive: only those the entry reaches link, not a deleted module's C (bats#790)\n")
                 val () = bput_v(mf, "LINKED := _bats_entry_% _bats_native_runtime_%\n\n")
                 val () = bput_v(mf, "all: debug/bats release/bats\n\n")
                 val () = bput_v(mf, "debug/bats: $(DEBUG_OBJS)\n\tmkdir -p debug\n\trm -f debug/modules.a\n\t$(AR) rcs debug/modules.a $(filter-out $(LINKED),$^)\n\t$(CC) -o $@ $(filter $(LINKED),$^) debug/modules.a -g -O0\n\n")
