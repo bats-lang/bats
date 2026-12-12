@@ -3474,13 +3474,9 @@ in
                 val () = bput_v(mf, "SRCS := $(shell find . -name '*_dats.c') _bats_native_runtime.c\n")
                 val () = bput_v(mf, "DEBUG_OBJS := $(SRCS:.c=_debug.o)\n")
                 val () = bput_v(mf, "RELEASE_OBJS := $(SRCS:.c=_release.o)\n\n")
-                (* the modules are linked from an archive, so the linker takes only those the entry reaches: a
-                   deleted module's C that a merge left in bootstrap/c is not linked (bats#790) *)
-                val () = bput_v(mf, "# The entry and the runtime are linked; the modules come from an archive, which links only\n# those the entry reaches, so the C of a module that no longer exists is left out (bats#790)\n")
-                val () = bput_v(mf, "LINKED := _bats_entry_% _bats_native_runtime_%\n\n")
                 val () = bput_v(mf, "all: debug/bats release/bats\n\n")
-                val () = bput_v(mf, "debug/bats: $(DEBUG_OBJS)\n\tmkdir -p debug\n\trm -f debug/modules.a\n\t$(AR) rcs debug/modules.a $(filter-out $(LINKED),$^)\n\t$(CC) -o $@ $(filter $(LINKED),$^) debug/modules.a -g -O0\n\n")
-                val () = bput_v(mf, "release/bats: $(RELEASE_OBJS)\n\tmkdir -p release\n\trm -f release/modules.a\n\t$(AR) rcs release/modules.a $(filter-out $(LINKED),$^)\n\t$(CC) -o $@ $(filter $(LINKED),$^) release/modules.a -O2\n\n")
+                val () = bput_v(mf, "debug/bats: $(DEBUG_OBJS)\n\tmkdir -p debug\n\t$(CC) -o $@ $^ -g -O0\n\n")
+                val () = bput_v(mf, "release/bats: $(RELEASE_OBJS)\n\tmkdir -p release\n\t$(CC) -o $@ $^ -O2\n\n")
                 (* make install: the compiler beside the ATS2 toolchain
                    bats keeps in ~/.bats, so ~/.bats/bin on PATH, once, is
                    all a machine needs (bats-lang/bats#250) *)

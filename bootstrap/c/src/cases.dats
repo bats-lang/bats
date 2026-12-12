@@ -98,12 +98,18 @@ fn scrub_span {l:agz}{o:addr}{m:nat} (a: !$A.arrx(byte, l, m, o), sp: !span(m)):
   | SDeprecated(s, e, _, _) => bound_range(a, s, e)
   | SLexError(_, _, _, _, _) => ()
 
-fun scrub_spans {l:agz}{o:addr}{m:nat}{k:nat} .<k>. (a: !$A.arrx(byte, l, m, o), xs: !spans(m, k)): void =
-  case+ xs of
-  | spans_nil() => ()
-  | spans_cons(sp, tl) => let
-      val () = scrub_span(a, sp)
-    in scrub_spans(a, tl) end
+(* The text of a file with its comments blanked and its strings and characters made digits, as
+   closed-cases and wide literal read it *)
+
+
+implement scrub_spans (a, xs) = let
+  fun loop {l:agz}{o:addr}{m:nat}{k:nat} .<k>. (a: !$A.arrx(byte, l, m, o), xs: !spans(m, k)): void =
+    case+ xs of
+    | spans_nil() => ()
+    | spans_cons(sp, tl) => let
+        val () = scrub_span(a, sp)
+      in loop(a, tl) end
+in loop(a, xs) end
 
 (* ============================================================
    Tokens of the blanked text (closed-cases)
