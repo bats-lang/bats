@@ -1,7 +1,8 @@
 (* mutate -- bats mutate: the false variants of each lemma of a module must be rejected by the compiler
    (bats-lang/bats#663, from quire's tests/static/mutation_check.py, quire#594; keyword: mutate).
 
-   bats mutate [--list] [--inplace] [--known <file>] [--only <lemma>]... [--repository <dir>] <module.bats>...
+   bats mutate [--list] [--inplace] [--known <file>] [--only <lemma>]... [--diff <base>] [--shard <i>/<n>]
+     [--memo <dir>] [--repository <dir>] <module.bats>...
 
    Each lemma of a module (a prfun or prfn with a body, or a #pub prfun or prfn with its primplement)
    is copied after itself as a private `_mutant_<n>_<name>` with its statement (the control, which must
@@ -19,8 +20,10 @@
 #use list as L
 #use process as P
 #use result as R
+#use sha256 as SHA
 
 staload "helpers.sats"
+staload "docs.sats"
 
 (* A position in a text of k bytes (keyword: mutate) *)
 typedef ps(k:int) = [p:nat | p <= k] int p
@@ -1339,6 +1342,18 @@ fun only_scan {la,l:agz}{c:pos}{t:nat | t <= 65536}{p:nat | p <= t}{k:nat | k <=
     else only_scan(abv, t, w + 1, s, k, a, b, seen)
   end
 
+(* Whether the names zbv[p, zn), each ended by a line feed, hold s[a, b) (keyword: mutate diff) *)
+fun name_listed {lz,l:agz}{cz,c:pos}{zn:nat | zn <= cz}{p:nat | p <= zn}{k:nat | k <= c}{a,b:nat | a <= b; b <= k} .<zn - p>.
+  (zbv: !$A.borrow(byte, lz, cz), zn: int zn, p: int p, s: !$A.borrow(byte, l, c), k: int k, a: int a, b: int b): bool =
+  if p >= zn then false
+  else let
+    val e = find_byte(zbv, zn, p, zn, 10)
+  in
+    if same_span(zbv, zn, p, e, s, k, a, b) then true
+    else if e >= zn then false
+    else name_listed(zbv, zn, e + 1, s, k, a, b)
+  end
+
 (* The lemma a private prfun or prfn defines *)
 fn private_lemma {k:nat} (d: decl(k)): lemma(k) = let
   val @(_, cb) = d.chunk
@@ -1449,9 +1464,11 @@ fun lemmalist_reverse {k:int}{n,j:nat} .<n>. (ls: lemmalist(k, n), acc: lemmalis
 
 (* The lemmas of the declarations ds (all: every declaration of the module), newest first, with their mutants
    numbered from num; only those the command line names with --only, when it names any (Python's lemmas_of and build) *)
-fun lemmas_walk {lo,ls,la:agz}{co,cs:pos}{k:nat | k <= co; k <= cs}{t:nat | t <= 65536}{p:nat | p <= t}{n,na,j:nat} .<n>.
+fun lemmas_walk {lo,ls,la,lz:agz}{co,cs,cz:pos}{k:nat | k <= co; k <= cs}{t:nat | t <= 65536}{p:nat | p <= t}{zn:nat | zn <= cz}
+  {n,na,j:nat} .<n>.
   (o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, all: decls(k, na), ds: decls(k, n),
-   abv: !$A.borrow(byte, la, 65536), t: int t, p: int p, num: int, acc: lemmalist(k, j)): [m:nat] lemmalist(k, m) =
+   abv: !$A.borrow(byte, la, 65536), t: int t, p: int p, zbv: !$A.borrow(byte, lz, cz), zn: int zn, zall: bool,
+   num: int, acc: lemmalist(k, j)): [m:nat] lemmalist(k, m) =
   case+ ds of
   | decls_nil() => acc
   | decls_cons(d, rest) => let
@@ -1459,15 +1476,16 @@ fun lemmas_walk {lo,ls,la:agz}{co,cs:pos}{k:nat | k <= co; k <= cs}{t:nat | t <=
       val is_impl = (case+ d.kw of KwPrimplement() => true | _ => false): bool
       val @(found, dd) = (if is_impl then find_decl(s, k, all, na, nb) else @(false, d)): @(bool, decl(k))
       val take = (if ~only_scan(abv, t, p, s, k, na, nb, false) then 0
+        else if ~(zall || name_listed(zbv, zn, 0, s, k, na, nb)) then 0
         else if is_impl then (if found && dd.has_result && ~dd.has_body then (if public_ok(s, k, dd, d) then 2 else 0) else 0)
         else if d.has_body && d.has_result then 1
         else 0): int
     in
-      if take = 0 then lemmas_walk(o, s, k, all, rest, abv, t, p, num, acc)
+      if take = 0 then lemmas_walk(o, s, k, all, rest, abv, t, p, zbv, zn, zall, num, acc)
       else let
         val lm = (if take = 2 then public_lemma(o, k, dd, d) else private_lemma{k}(d)): lemma(k)
         val @(ms, next) = lemma_mutants(s, k, lm, num)
-      in lemmas_walk(o, s, k, all, rest, abv, t, p, next, lcons(lm, false, ms, acc)) end
+      in lemmas_walk(o, s, k, all, rest, abv, t, p, zbv, zn, zall, next, lcons(lm, false, ms, acc)) end
     end
 
 (* ============================================================
@@ -2262,6 +2280,354 @@ fn errs_first {k:nat}{n:nat} (es: errs(k, n)): @(bool, int, span(k)) =
   | errs_nil() => @(false, 0, @(0, 0))
   | errs_cons(x, m, _) => @(true, x, m)
 
+(* ---- The memo of the checks' answers (keyword: mutate memo) ---- *)
+
+(* The path b NUL-ended in an array of its own, and its length (keyword: mutate memo) *)
+fn nul_path (b: $B.builder_v): [l:agz][c:pos][n:nat | n < c; c <= $B.BUILDER_CAP] @($A.arr(byte, l, c), int n) = let
+  var pb = b
+  val () = put_char_v(pb, 0)
+  val @(arr, n) = $B.into_arr(pb)
+  val m = pred_nat(n)
+in @(arr, m) end
+
+(* The sha256 of the file at b to out: whether it could be read (keyword: mutate memo) *)
+fn path_sha (b: $B.builder_v, out: !$B.builder_v >> $B.builder_v): bool = let
+  val @(a, n) = nul_path(b)
+  val @(fz, bv) = $A.freeze<byte>(a)
+  val r = put_file_sha256_m(bv, n, out)
+  val () = $A.drop<byte>(fz, bv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in r end
+
+(* The directory at the path b made, when it is not there (keyword: mutate memo) *)
+fn make_dir (b: $B.builder_v): void = let
+  val @(a, n) = nul_path(b)
+  val @(fz, bv) = $A.freeze<byte>(a)
+  val () = $R.discard<int><$F.io_error>(file_mkdir_m(bv, n, 493))
+  val () = $A.drop<byte>(fz, bv)
+in $A.free<byte>($A.thaw<byte>(fz)) end
+
+(* bv[p, k) copied to buf[0, m) (keyword: mutate memo) *)
+fun copy_chunk {l,lb:agz}{c:pos}{k:nat | k <= c}{p:nat}{m:nat | m <= 65536; p + m <= k}{i:nat | i <= m} .<m - i>.
+  (bv: !$A.borrow(byte, l, c), k: int k, p: int p, buf: !$A.arr(byte, lb, 65536), m: int m, i: int i): void =
+  if i >= m then ()
+  else let
+    val () = $A.set<byte>(buf, i, $A.read<byte>(bv, p + i))
+  in copy_chunk(bv, k, p, buf, m, i + 1) end
+
+fun sha_feed {l,lb:agz}{c:pos}{k:nat | k <= c}{p:nat | p <= k} .<k - p>.
+  (bv: !$A.borrow(byte, l, c), k: int k, p: int p, buf: !$A.arr(byte, lb, 65536), ctx: !$SHA.proved_ctx): void =
+  if p >= k then ()
+  else let
+    val m = (if k - p > 65536 then 65536 else k - p): [m:pos | m <= 65536; p + m <= k] int m
+    val () = copy_chunk(bv, k, p, buf, m, 0)
+    val () = $SHA.proved_update(ctx, buf, m)
+  in sha_feed(bv, k, p + m, buf, ctx) end
+
+(* The sha256 of bv[0, k), as 64 hex digits appended to out (keyword: mutate memo) *)
+fn put_sha {l:agz}{c:pos}{k:nat | k <= c}
+  (bv: !$A.borrow(byte, l, c), k: int k, out: !$B.builder_v >> $B.builder_v): void = let
+  val ctx = $SHA.proved_init()
+  val buf = $A.alloc<byte>(65536)
+  val () = sha_feed(bv, k, 0, buf, ctx)
+  val () = $A.free<byte>(buf)
+  val hex = $A.alloc<byte>(64)
+  val () = $SHA.proved_finish(ctx, hex)
+  val () = put_arr(hex, 64, 0, out)
+in $A.free<byte>(hex) end
+
+(* The sha256 of the program abv[0, a0) names, looked up on PATH (keyword: mutate memo) *)
+fun path_program {la,lp:agz}{t:nat | t <= 65536}{a0:nat | a0 <= t}{cp:pos}{kp:nat | kp <= cp}{p:nat | p <= kp}
+  .<kp - p>.
+  (abv: !$A.borrow(byte, la, 65536), t: int t, a0: int a0, pbv: !$A.borrow(byte, lp, cp), kp: int kp, p: int p,
+   out: !$B.builder_v >> $B.builder_v): bool = let
+  val e = find_byte(pbv, kp, p, kp, 58)
+  var cand : $B.builder_v = $B.create()
+  val () = (if e > p then put_span(pbv, kp, p, e, cand) else put_char_v(cand, 46))
+  val () = put_char_v(cand, 47)
+  val () = put_span(abv, t, 0, a0, cand)
+in
+  if path_sha(cand, out) then true
+  else if e >= kp then false
+  else path_program(abv, t, a0, pbv, kp, e + 1, out)
+end
+
+fn program_sha {la:agz}{t:nat | t <= 65536}{a0:nat | a0 <= t}
+  (abv: !$A.borrow(byte, la, 65536), t: int t, a0: int a0, out: !$B.builder_v >> $B.builder_v): bool =
+  if has_byte(abv, t, 0, a0, 47) then let
+    var b : $B.builder_v = $B.create()
+    val () = put_span(abv, t, 0, a0, b)
+  in path_sha(b, out) end
+  else let
+    var pb : $B.builder_v = $B.create()
+    val found = env_value("PATH", pb)
+    val @(pa, pn) = own(pb)
+    val @(fz, pbv) = $A.freeze<byte>(pa)
+    val r = (if found then path_program(abv, t, a0, pbv, pn, 0, out) else false): bool
+    val () = $A.drop<byte>(fz, pbv)
+    val () = $A.free<byte>($A.thaw<byte>(fz))
+  in r end
+
+(* A key line: a label and a file's sha256, "none" when unreadable (keyword: mutate memo) *)
+fn put_file_line {sl:nat} (label: string sl, path: $B.builder_v, out: !$B.builder_v >> $B.builder_v): bool = let
+  val () = bput_v(out, label)
+  val () = put_char_v(out, 32)
+  val r = path_sha(path, out)
+  val () = (if r then () else bput_v(out, "none"))
+  val () = put_char_v(out, 10)
+in r end
+
+(* "file <path> <sha256>" for each file of the NUL-separated lst[p, n) (keyword: mutate memo) *)
+fun put_files {l:agz}{c:pos}{n:nat | n <= c}{p:nat | p <= n} .<n - p>.
+  (lst: !$A.borrow(byte, l, c), n: int n, p: int p, out: !$B.builder_v >> $B.builder_v): void =
+  if p >= n then ()
+  else let
+    val e = find_byte(lst, n, p, n, 0)
+    val () = (if e > p then let
+        val () = bput_v(out, "file ")
+        val () = put_span(lst, n, p, e, out)
+        var path : $B.builder_v = $B.create()
+        val () = put_span(lst, n, p, e, path)
+      in let val _ = put_file_line("", path, out) in () end end
+      else ())
+  in if e >= n then () else put_files(lst, n, e + 1, out) end
+
+(* The text a key hashes; false when there is no stamp (keyword: mutate memo) *)
+fn memo_key_text {la:agz}{t:nat | t <= 65536}{a0,fa,fb:nat | a0 <= t; fa <= fb; fb <= t}
+  (abv: !$A.borrow(byte, la, 65536), t: int t, a0: int a0, fa: int fa, fb: int fb, has_repo: bool, repo: span(t),
+   out: !$B.builder_v >> $B.builder_v): bool = let
+  val () = bput_v(out, "bats-mutate-memo 1\ncommand ")
+  val () = put_span(abv, t, 0, a0, out)
+  val () = bput_v(out, " check")
+  val @(ra, rb) = repo
+  val () = (if has_repo then let
+      val () = bput_v(out, " --repository ")
+    in put_span(abv, t, ra, rb, out) end
+    else ())
+  val () = bput_v(out, "\ncompiler ")
+  val () = (if program_sha(abv, t, a0, out) then () else bput_v(out, "none"))
+  var home : $B.builder_v = $B.create()
+  val has_home = env_value("HOME", home)
+  val () = bput_v(home, "/.bats/ats2/bin/patsopt")
+  val hb = home
+  val () = bput_v(out, "\n")
+  val _ = (if has_home then put_file_line("patsopt", hb, out)
+    else let
+      val () = $B.builder_free(hb)
+    in put_file_line("patsopt", builder_of(""), out) end): bool
+  val stamped = put_file_line("stamp", builder_of("build/.bats_stamp"), out)
+  val _ = put_file_line("bats.toml", builder_of("bats.toml"), out)
+  val _ = put_file_line("bats.lock", builder_of("bats.lock"), out)
+  var module : $B.builder_v = $B.create()
+  val () = put_span(abv, t, fa, fb, module)
+  val _ = put_file_line("module", module, out)
+  val @(fa, fl) = sorted_files_m(builder_of("src"))
+  val @(ffz, fbv) = $A.freeze<byte>(fa)
+  val () = put_files(fbv, fl, 0, out)
+  val () = $A.drop<byte>(ffz, fbv)
+  val () = $A.free<byte>($A.thaw<byte>(ffz))
+in stamped end
+
+(* An entry's path: <memo>/mutate/<two digits>/<key><suffix> (keyword: mutate memo) *)
+fn entry_path {la,lk:agz}{t:nat | t <= 65536}{ck:pos}{kn:nat | kn <= ck}{sl:nat}
+  (abv: !$A.borrow(byte, la, 65536), t: int t, memo: span(t), kbv: !$A.borrow(byte, lk, ck), kn: int kn,
+   suffix: string sl): $B.builder_v = let
+  val @(ma, mb) = memo
+  var b : $B.builder_v = $B.create()
+  val () = put_span(abv, t, ma, mb, b)
+  val () = bput_v(b, "/mutate/")
+  val () = put_span(kbv, kn, 0, (if kn >= 2 then 2 else kn): [x:nat | x <= kn] int x, b)
+  val () = put_char_v(b, 47)
+  val () = put_span(kbv, kn, 0, kn, b)
+  val () = bput_v(b, suffix)
+in b end
+
+(* The directories of an entry made, the memo's parents first (keyword: mutate memo) *)
+fun memo_parents {la:agz}{t:nat | t <= 65536}{ma,p,mb:nat | ma <= p; p <= mb; mb <= t} .<mb - p>.
+  (abv: !$A.borrow(byte, la, 65536), t: int t, ma: int ma, p: int p, mb: int mb): void =
+  if p >= mb then ()
+  else let
+    val () = (if p > ma && ch(abv, t, p) = 47 then let
+        var b : $B.builder_v = $B.create()
+        val () = put_span(abv, t, ma, p, b)
+      in make_dir(b) end
+      else ())
+  in memo_parents(abv, t, ma, p + 1, mb) end
+
+fn memo_dirs {la,lk:agz}{t:nat | t <= 65536}{ck:pos}{kn:nat | kn <= ck}
+  (abv: !$A.borrow(byte, la, 65536), t: int t, memo: span(t), kbv: !$A.borrow(byte, lk, ck), kn: int kn): void = let
+  val @(ma, mb) = memo
+  val () = memo_parents(abv, t, ma, ma, mb)
+  var d : $B.builder_v = $B.create()
+  val () = put_span(abv, t, ma, mb, d)
+  val () = make_dir(d)
+  var m : $B.builder_v = $B.create()
+  val () = put_span(abv, t, ma, mb, m)
+  val () = bput_v(m, "/mutate")
+  val () = make_dir(m)
+  var e : $B.builder_v = $B.create()
+  val () = put_span(abv, t, ma, mb, e)
+  val () = bput_v(e, "/mutate/")
+  val () = put_span(kbv, kn, 0, (if kn >= 2 then 2 else kn): [x:nat | x <= kn] int x, e)
+in make_dir(e) end
+
+(* bv[0, k) written to the file at the path b: whether it was (keyword: mutate memo) *)
+fn write_bytes {l:agz}{c:pos}{k:nat | k <= c} (path: $B.builder_v, bv: !$A.borrow(byte, l, c), k: int k): bool = let
+  val r = $B.rope_create()
+  val () = $B.rope_copy(r, bv, 0, k)
+  val cs = rope_text(r)
+  val @(pa, pn) = nul_path(path)
+  val @(fz, pbv) = $A.freeze<byte>(pa)
+  val w = write_file_from_rope(pbv, pn, cs)
+  val () = $A.drop<byte>(fz, pbv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+  val () = text_list_free(cs)
+in
+  case+ w of
+  | ~Wrote() => true
+  | ~NotWritten(_) => false
+  | ~WriteTooLarge() => false
+end
+
+(* The file at the path b read whole (keyword: mutate memo) *)
+fn read_path (b: $B.builder_v): whole_file = let
+  val @(pa, pn) = nul_path(b)
+  val @(fz, pbv) = $A.freeze<byte>(pa)
+  val w = read_whole_m(pbv, pn)
+  val () = $A.drop<byte>(fz, pbv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in w end
+
+(* An entry's status when its log is the one its .res names, else ~1 (keyword: mutate memo) *)
+fn memo_serve {lr,ll:agz}{cr,cl:pos}{rn:nat | rn <= cr}{ln:nat | ln <= cl}
+  (rv: !$A.borrow(byte, lr, cr), rn: int rn, lbv: !$A.borrow(byte, ll, cl), ln: int ln): int = let
+  val p = lit_at(rv, rn, 0, rn, "bats-mutate-memo 1\n")
+in
+  if p < 0 then ~1
+  else let
+    val e = digits_at(rv, rn, p, rn)
+  in
+    if e < 0 then ~1
+    else if e + 66 > rn then ~1
+    else if ch(rv, rn, e) <> 10 || ch(rv, rn, e + 65) <> 10 then ~1
+    else let
+      var h : $B.builder_v = $B.create()
+      val () = put_sha(lbv, ln, h)
+      val @(ha, hn) = own(h)
+      val @(hfz, hbv) = $A.freeze<byte>(ha)
+      val same = same_span(hbv, hn, 0, hn, rv, rn, e + 1, e + 65)
+      val () = $A.drop<byte>(hfz, hbv)
+      val () = $A.free<byte>($A.thaw<byte>(hfz))
+    in
+      if ~same then ~1
+      else if write_bytes(builder_of(".bats-mutate.log"), lbv, ln) then digits_value(rv, rn, p, e, 0, 9)
+      else ~1
+    end
+  end
+end
+
+(* The status the memo keeps for the key, its log restored, else ~1 (keyword: mutate memo) *)
+fn memo_lookup {la,lk:agz}{t:nat | t <= 65536}{ck:pos}{kn:nat | kn <= ck}
+  (abv: !$A.borrow(byte, la, 65536), t: int t, memo: span(t), kbv: !$A.borrow(byte, lk, ck), kn: int kn): int =
+  case+ read_path(entry_path(abv, t, memo, kbv, kn, ".res")) of
+  | ~whole_err(_) => ~1
+  | ~whole_ok(rar, rp, _, rn) =>
+    (case+ read_path(entry_path(abv, t, memo, kbv, kn, ".log")) of
+    | ~whole_err(_) => let val () = whole_free(rar, rp) in ~1 end
+    | ~whole_ok(lar, lp, _, ln) => let
+        val @(rfz, rv) = $A.freeze<byte>(rp)
+        val @(lfz, lbv) = $A.freeze<byte>(lp)
+        val code = memo_serve(rv, rn, lbv, ln)
+        val () = $A.drop<byte>(lfz, lbv)
+        val () = whole_free(lar, $A.thaw<byte>(lfz))
+        val () = $A.drop<byte>(rfz, rv)
+        val () = whole_free(rar, $A.thaw<byte>(rfz))
+      in code end)
+
+(* A check's answer kept under the key: the log, then its .res (keyword: mutate memo) *)
+fn memo_store {la,lk:agz}{t:nat | t <= 65536}{ck:pos}{kn:nat | kn <= ck}
+  (abv: !$A.borrow(byte, la, 65536), t: int t, memo: span(t), kbv: !$A.borrow(byte, lk, ck), kn: int kn, code: int): void =
+  case+ read_path(builder_of(".bats-mutate.log")) of
+  | ~whole_err(_) => ()
+  | ~whole_ok(lar, lp, _, ln) => let
+      val () = memo_dirs(abv, t, memo, kbv, kn)
+      val @(lfz, lbv) = $A.freeze<byte>(lp)
+      val kept = write_bytes(entry_path(abv, t, memo, kbv, kn, ".log"), lbv, ln)
+      var res : $B.builder_v = builder_of("bats-mutate-memo 1\n")
+      val () = put_int_v(res, code)
+      val () = put_char_v(res, 10)
+      val () = put_sha(lbv, ln, res)
+      val () = put_char_v(res, 10)
+      val rb = res
+      val () = $A.drop<byte>(lfz, lbv)
+      val () = whole_free(lar, $A.thaw<byte>(lfz))
+      val @(pa, pn) = nul_path(entry_path(abv, t, memo, kbv, kn, ".res"))
+      val @(fz, pbv) = $A.freeze<byte>(pa)
+      val () = (if kept then
+          (case+ write_settled(pbv, pn, write_file_from_builder_m(pbv, pn, rb)) of
+          | ~Settled() => ()
+          | ~Failed() => ())
+        else $B.builder_free(rb))
+      val () = $A.drop<byte>(fz, pbv)
+    in $A.free<byte>($A.thaw<byte>(fz)) end
+
+(* Who answers a check: bats check, or the stand-in of bats test (keyword: mutate memo) *)
+datatype checker = RealCheck | StandInCheck
+
+val g_stand_in_runs = ref<int>(0)
+
+(* The stand-in: its log written, its run counted, the status 1 (keyword: mutate memo) *)
+fn stand_in_check (): int = let
+  val () = !g_stand_in_runs := !g_stand_in_runs + 1
+  val @(pa, pn) = nul_path(builder_of(".bats-mutate.log"))
+  val @(fz, pbv) = $A.freeze<byte>(pa)
+  val () = (case+ write_settled(pbv, pn, write_file_from_builder_m(pbv, pn, builder_of("the stand-in's log\n"))) of
+    | ~Settled() => ()
+    | ~Failed() => ())
+  val () = $A.drop<byte>(fz, pbv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in 1 end
+
+fn checked {la:agz}{t:nat | t <= 65536}{a0:nat | a0 <= t}
+  (how: checker, abv: !$A.borrow(byte, la, 65536), t: int t, a0: int a0, has_repo: bool, repo: span(t)): int =
+  case+ how of
+  | RealCheck() => run_check(abv, t, a0, has_repo, repo)
+  | StandInCheck() => stand_in_check()
+
+(* The key of a check of the module as written; false with no stamp (keyword: mutate memo) *)
+fn memo_key {la:agz}{t:nat | t <= 65536}{a0,fa,fb:nat | a0 <= t; fa <= fb; fb <= t}
+  (abv: !$A.borrow(byte, la, 65536), t: int t, a0: int a0, fa: int fa, fb: int fb, has_repo: bool, repo: span(t),
+   out: !$B.builder_v >> $B.builder_v): bool = let
+  var kt : $B.builder_v = $B.create()
+  val stamped = memo_key_text(abv, t, a0, fa, fb, has_repo, repo, kt)
+  val @(ka, kn) = own(kt)
+  val @(kfz, kbv) = $A.freeze<byte>(ka)
+  val () = put_sha(kbv, kn, out)
+  val () = $A.drop<byte>(kfz, kbv)
+  val () = $A.free<byte>($A.thaw<byte>(kfz))
+in stamped end
+
+(* A check's status: the memo's for its key, else the check's, kept (keyword: mutate memo) *)
+fn answered_check {la:agz}{t:nat | t <= 65536}{a0,fa,fb:nat | a0 <= t; fa <= fb; fb <= t}
+  (how: checker, abv: !$A.borrow(byte, la, 65536), t: int t, a0: int a0, fa: int fa, fb: int fb, has_repo: bool,
+   repo: span(t), has_memo: bool, memo: span(t)): int =
+  if ~has_memo then checked(how, abv, t, a0, has_repo, repo)
+  else let
+    var kh : $B.builder_v = $B.create()
+    val stamped = memo_key(abv, t, a0, fa, fb, has_repo, repo, kh)
+    val @(ha, hn) = own(kh)
+    val @(hfz, hbv) = $A.freeze<byte>(ha)
+    val served = (if stamped then memo_lookup(abv, t, memo, hbv, hn) else ~1): int
+    val code = (if served >= 0 then served
+      else let
+        val c = checked(how, abv, t, a0, has_repo, repo)
+        val () = (if stamped && c >= 0 then memo_store(abv, t, memo, hbv, hn, c) else ())
+      in c end): int
+    val () = $A.drop<byte>(hfz, hbv)
+    val () = $A.free<byte>($A.thaw<byte>(hfz))
+  in code end
+
+
 (* The log of the last check *)
 fn read_log (): whole_file = let
   val @(pa, pn) = log_path()
@@ -2274,8 +2640,8 @@ in w end
 (* The module written for a round and checked: the check's status, ~1 when it could not be written or run *)
 fn run_written {lo,ls,la:agz}{co,cs:pos}{k:nat | k <= co; k <= cs}{n:nat}{t:nat | t <= 65536}{fa,fb,a0:nat | fa <= fb; fb <= t; a0 <= t}
   (o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, lms: !lemmalist(k, n), round: int,
-   abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0, has_repo: bool, repo: span(t)): int =
-  if emit_round(o, s, k, lms, round, abv, t, fa, fb) then run_check(abv, t, a0, has_repo, repo) else ~1
+   abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0, has_repo: bool, repo: span(t), has_memo: bool, memo: span(t)): int =
+  if emit_round(o, s, k, lms, round, abv, t, fa, fb) then answered_check(RealCheck(), abv, t, a0, fa, fb, has_repo, repo, has_memo, memo) else ~1
 
 (* "HARNESS  <file>: " and a count *)
 fn harness_lead {la:agz}{t:nat | t <= 65536}{fa,fb:nat | fa <= fb; fb <= t}
@@ -2288,8 +2654,8 @@ in print! (": ") end
 (* The controls checked: whether the module checks with them, each lemma's usable flag set *)
 fn controls_round {lo,ls,la:agz}{co,cs:pos}{k:nat | k <= co; k <= cs}{n:nat}{t:nat | t <= 65536}{fa,fb,a0:nat | fa <= fb; fb <= t; a0 <= t}
   (o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, lms: !lemmalist(k, n),
-   abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0, has_repo: bool, repo: span(t)): bool = let
-  val code = run_written(o, s, k, lms, 0, abv, t, fa, fb, a0, has_repo, repo)
+   abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0, has_repo: bool, repo: span(t), has_memo: bool, memo: span(t)): bool = let
+  val code = run_written(o, s, k, lms, 0, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo)
 in
   if code < 0 then let
     val () = harness_lead(abv, t, fa, fb)
@@ -2351,34 +2717,34 @@ fn inplace_judged {lk,la,lo,lp,lt:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 6
 fun inplace_mutants {lk,la,lo:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 65536}{fa,fb,a0:nat | fa <= fb; fb <= t; a0 <= t}
   {co:pos}{k:nat | k <= co}{m:nat} .<m>.
   (kbv: !$A.borrow(byte, lk, ck), kn: int kn, abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0,
-   has_repo: bool, repo: span(t), o: !$A.borrow(byte, lo, co), k: int k, lm: lemma(k), ms: !mlist(m)): void =
+   has_repo: bool, repo: span(t), has_memo: bool, memo: span(t), o: !$A.borrow(byte, lo, co), k: int k, lm: lemma(k), ms: !mlist(m)): void =
   case+ ms of
   | mnil() => ()
   | @mcons(_, control, opa, on, st, sn, ex, en, _, _, _, rest) =>
     if control then let
-      val () = inplace_mutants(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, o, k, lm, rest)
+      val () = inplace_mutants(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, o, k, lm, rest)
       prval () = fold@(ms)
     in () end
     else let
       val @(written, last) = emit_inplace(o, k, lm, st, sn, ex, en, abv, t, fa, fb)
-      val code = (if written then run_check(abv, t, a0, has_repo, repo) else ~1): int
+      val code = (if written then answered_check(RealCheck(), abv, t, a0, fa, fb, has_repo, repo, has_memo, memo) else ~1): int
       val () = (if code < 0 then let
           val () = harness_lead(abv, t, fa, fb)
         in print! ("the check could not be run\n") end
         else inplace_judged(code, lm.first + 1, last, kbv, kn, abv, t, fa, fb, o, k, lm.name, opa, on, st, sn))
-      val () = inplace_mutants(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, o, k, lm, rest)
+      val () = inplace_mutants(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, o, k, lm, rest)
       prval () = fold@(ms)
     in () end
 
 fun inplace_lemmas {lk,la,lo:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 65536}{fa,fb,a0:nat | fa <= fb; fb <= t; a0 <= t}
   {co:pos}{k:nat | k <= co}{n:nat} .<n>.
   (kbv: !$A.borrow(byte, lk, ck), kn: int kn, abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0,
-   has_repo: bool, repo: span(t), o: !$A.borrow(byte, lo, co), k: int k, lms: !lemmalist(k, n)): void =
+   has_repo: bool, repo: span(t), has_memo: bool, memo: span(t), o: !$A.borrow(byte, lo, co), k: int k, lms: !lemmalist(k, n)): void =
   case+ lms of
   | lnil() => ()
   | @lcons(lm, _, ms, rest) => let
-      val () = (if lm.inplace then inplace_mutants(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, o, k, lm, ms) else ())
-      val () = inplace_lemmas(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, o, k, rest)
+      val () = (if lm.inplace then inplace_mutants(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, o, k, lm, ms) else ())
+      val () = inplace_lemmas(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, o, k, rest)
       prval () = fold@(lms)
     in () end
 
@@ -2467,12 +2833,12 @@ fun lemmas_said {ll,lk,la,lo:agz}{cl:pos}{ln:nat | ln <= cl}{ck:pos}{kn:nat | kn
 fun pending_rounds {lk,la,lo,ls:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 65536}{fa,fb,a0:nat | fa <= fb; fb <= t; a0 <= t}
   {co,cs:pos}{k:nat | k <= co; k <= cs}{n:nat}{f:nat} .<f>.
   (kbv: !$A.borrow(byte, lk, ck), kn: int kn, abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0,
-   has_repo: bool, repo: span(t), o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, lms: !lemmalist(k, n),
+   has_repo: bool, repo: span(t), has_memo: bool, memo: span(t), o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, lms: !lemmalist(k, n),
    fuel: int f): void =
   if fuel <= 0 then ()
   else if round_count(lms, 1) = 0 then ()
   else let
-    val code = run_written(o, s, k, lms, 1, abv, t, fa, fb, a0, has_repo, repo)
+    val code = run_written(o, s, k, lms, 1, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo)
   in
     if code < 0 then let
       val () = harness_lead(abv, t, fa, fb)
@@ -2489,7 +2855,7 @@ fun pending_rounds {lk,la,lo,ls:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 655
         val () = $A.drop<byte>(lfz, lbv)
         val () = whole_free(ar, $A.thaw<byte>(lfz))
       in
-        if got > 0 then pending_rounds(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, o, s, k, lms, fuel - 1) else ()
+        if got > 0 then pending_rounds(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, o, s, k, lms, fuel - 1) else ()
       end)
   end
 
@@ -2637,40 +3003,576 @@ fun lemmalist_length {k:int}{n:nat} .<n>. (lms: !lemmalist(k, n)): int n =
 fn check_module {lk,la,lo,ls:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 65536}{fa,fb,a0:nat | fa <= fb; fb <= t; a0 <= t}
   {co,cs:pos}{k:nat | k <= co; k <= cs}{n:nat}
   (kbv: !$A.borrow(byte, lk, ck), kn: int kn, abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0,
-   has_repo: bool, repo: span(t), inplace: bool, o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k,
+   has_repo: bool, repo: span(t), has_memo: bool, memo: span(t), inplace: bool, o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k,
    lms: !lemmalist(k, n)): void = let
   val () = nomutant_lines(abv, t, fa, fb, s, k, lms)
   val count = lemmalist_length(lms)
   val any_inplace = skipped_lines(abv, t, fa, fb, o, k, lms, false, @(0, 0), ~inplace, count)
-  val usable = controls_round(o, s, k, lms, abv, t, fa, fb, a0, has_repo, repo)
+  val usable = controls_round(o, s, k, lms, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo)
   val () = (if usable then let
-      val () = (if inplace && any_inplace then inplace_lemmas(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, o, k, lms) else ())
+      val () = (if inplace && any_inplace then inplace_lemmas(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, o, k, lms) else ())
       val fuel = round_count(lms, 1) + 1
-    in pending_rounds(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, o, s, k, lms, (if fuel > 0 then fuel else 1): [x:nat] int x) end
+    in pending_rounds(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, o, s, k, lms, (if fuel > 0 then fuel else 1): [x:nat] int x) end
     else ())
 in
   if emit_round(o, s, k, lms, 2, abv, t, fa, fb) then () else !g_harness := !g_harness + 1
 end
 
-(* The log removed (`rm -f`, as bats removes a file elsewhere: the file package has no unlink; keyword: mutate log) *)
-fn log_remove (): void = let
+(* The file at b3 removed with rm -f: the file package has no unlink (keyword: mutate log) *)
+fn path_remove (b3: $B.builder_v): void = let
   val (nul_x | exec) = $P.path_of_string_proved("rm")
   val @(fz_x, bv_x) = $A.barr_freeze(exec)
   var b1 = $B.create()
   val () = bput_v(b1, "rm")
   var b2 = $B.create()
   val () = bput_v(b2, "-f")
-  var b3 = $B.create()
-  val () = bput_v(b3, ".bats-mutate.log")
   val _ = run_cmd(nul_x | bv_x, $L.list_vt_cons(mk_arg(b1), $L.list_vt_cons(mk_arg(b2),
     $L.list_vt_cons(mk_arg(b3), $L.list_vt_nil()))))
   val () = $A.cborrow_drop(fz_x, bv_x)
 in $A.barr_free($A.barr_thaw(fz_x)) end
 
+fn local_remove {sn:nat} (name: string sn): void = path_remove(builder_of(name))
+
+(* The log removed (keyword: mutate log) *)
+fn log_remove (): void = local_remove(".bats-mutate.log")
+
+(* ---- The lemmas a diff can have made vacuous (keyword: mutate diff) ---- *)
+
+(* Set when a list of names did not fit: then every lemma is taken (keyword: mutate diff) *)
+val g_list_full = ref<bool>(false)
+
+(* The bytes a builder holds, its type kept (keyword: mutate diff) *)
+fn builder_bytes (b: !$B.builder_v >> $B.builder_v): int = $B.length(b)
+
+(* bv[a, b) and a line feed put in out when they fit, else full (keyword: mutate diff) *)
+fn put_listed {l:agz}{c:pos}{k:nat | k <= c}{a,b:nat | a <= b; b <= k}
+  (bv: !$A.borrow(byte, l, c), k: int k, a: int a, b: int b, out: !$B.builder_v >> $B.builder_v): void =
+  if builder_bytes(out) + (b - a) + 1 > 524288 then !g_list_full := true
+  else let
+    val () = put_span(bv, k, a, b, out)
+  in put_char_v(out, 10) end
+
+(* After the groups `{...}` from p and the space after each (keyword: mutate diff) *)
+fun groups_skip {l:agz}{c:pos}{k:nat | k <= c}{p,b:nat | p <= b; b <= k} .<b - p>.
+  (bv: !$A.borrow(byte, l, c), k: int k, p: int p, b: int b): [r:nat | p <= r; r <= b] int r =
+  if p >= b then p
+  else if ch(bv, k, p) <> 123 then p
+  else let
+    val e = find_byte(bv, k, p + 1, b, 125)
+  in
+    if e >= b then p else groups_skip(bv, k, skip_ws(bv, k, e + 1, b), b)
+  end
+
+(* The length of the keyword of a declaration at p (DECLARED's), 0 for none *)
+fn declaring_length {l:agz}{c:pos}{k:nat | k <= c}{p,b:nat | p <= b; b <= k}
+  (bv: !$A.borrow(byte, l, c), k: int k, p: int p, b: int b): [n:nat] int n =
+  if has(bv, k, p, b, "prfun") then 5 else if has(bv, k, p, b, "prfn") then 4
+  else if has(bv, k, p, b, "primplement") then 11 else if has(bv, k, p, b, "dataprop") then 8
+  else if has(bv, k, p, b, "dataview") then 8 else if has(bv, k, p, b, "datasort") then 8
+  else if has(bv, k, p, b, "stadef") then 6 else if has(bv, k, p, b, "absprop") then 7
+  else if has(bv, k, p, b, "propdef") then 7 else if has(bv, k, p, b, "prval") then 5
+  else 0
+
+(* The name a declaration at p names and its end, else ~1 (keyword: mutate diff) *)
+typedef named(p:int, b:int) = [x,y:int | (x == ~1 && y == ~1) || (p < x && x < y && y <= b)] @(int x, int y)
+
+fn declared_by_keyword {l:agz}{c:pos}{k:nat | k <= c}{p,b:nat | p <= b; b <= k}
+  (bv: !$A.borrow(byte, l, c), k: int k, p: int p, b: int b): named(p, b) =
+  if (if p > 0 then is_word(ch(bv, k, p - 1)) else false) then @(~1, ~1)
+  else let
+    val n = declaring_length(bv, k, p, b)
+  in
+    if n = 0 then @(~1, ~1)
+    else if p + n >= b then @(~1, ~1)
+    else if ~is_ws(ch(bv, k, p + n)) then @(~1, ~1)
+    else let
+      val q = skip_ws(bv, k, p + n, b)
+      val g = groups_skip(bv, k, q, b)
+    in
+      if g >= b then @(~1, ~1)
+      else if is_ident_start(ch(bv, k, g)) then let
+        val y = ident_end(bv, k, g + 1, b)
+      in @(g, y) end
+      else @(~1, ~1)
+    end
+  end
+
+(* The end of the name [a, e) without its quotes at the end (keyword: mutate diff) *)
+fun quotes_trim {l:agz}{c:pos}{k:nat | k <= c}{a,e:nat | a < e; e <= k} .<e - a>.
+  (bv: !$A.borrow(byte, l, c), k: int k, a: int a, e: int e): [r:nat | a < r; r <= e] int r =
+  if e - 1 <= a then e
+  else if ch(bv, k, e - 1) = 39 then quotes_trim(bv, k, a, e - 1)
+  else e
+
+(* The constructor a line at p names after its bar, else ~1 (keyword: mutate diff) *)
+fn declared_by_bar {l:agz}{c:pos}{k:nat | k <= c}{p,b:nat | p <= b; b <= k}
+  (bv: !$A.borrow(byte, l, c), k: int k, p: int p, b: int b): named(p, b) =
+  if (if p > 0 then ch(bv, k, p - 1) <> 10 else false) then @(~1, ~1)
+  else let
+    val q = skip_ws(bv, k, p, b)
+  in
+    if q >= b then @(~1, ~1)
+    else if ch(bv, k, q) <> 124 then @(~1, ~1)
+    else let
+      val g = groups_skip(bv, k, skip_ws(bv, k, q + 1, b), b)
+    in
+      if g >= b then @(~1, ~1)
+      else if is_ident_start(ch(bv, k, g)) then let
+        val e = quotes_trim(bv, k, g, ident_end(bv, k, g + 1, b))
+      in @(g, e) end
+      else @(~1, ~1)
+    end
+  end
+
+(* The names the declarations of [p, b) name, a line each (keyword: mutate diff) *)
+fun declared_from {l:agz}{c:pos}{k:nat | k <= c}{p,b:nat | p <= b; b <= k} .<b - p>.
+  (bv: !$A.borrow(byte, l, c), k: int k, p: int p, b: int b, out: !$B.builder_v >> $B.builder_v): void =
+  if p >= b then ()
+  else let
+    val @(x, y) = declared_by_keyword(bv, k, p, b)
+  in
+    if x >= 0 then let
+      val () = put_listed(bv, k, x, y, out)
+    in declared_from(bv, k, y, b, out) end
+    else let
+      val @(x2, y2) = declared_by_bar(bv, k, p, b)
+    in
+      if x2 >= 0 then let
+        val () = put_listed(bv, k, x2, y2, out)
+      in declared_from(bv, k, y2, b, out) end
+      else declared_from(bv, k, p + 1, b, out)
+    end
+  end
+
+(* The names the changed text of one file declares, to out (keyword: mutate diff) *)
+fn declared_in (txt: $B.builder_v, out: !$B.builder_v >> $B.builder_v): void = let
+  val @(a, n) = own(txt)
+  val @(fz, bv) = $A.freeze<byte>(a)
+  val () = declared_from(bv, n, 0, n, out)
+  val () = $A.drop<byte>(fz, bv)
+in $A.free<byte>($A.thaw<byte>(fz)) end
+
+(* The first new line of the hunk header [p, e), c of `+c,d` (keyword: mutate diff) *)
+fn hunk_start {l:agz}{c:pos}{k:nat | k <= c}{p,e:nat | p <= e; e <= k}
+  (bv: !$A.borrow(byte, l, c), k: int k, p: int p, e: int e): int = let
+  val plus = find_byte(bv, k, p, e, 43)
+in
+  if plus >= e then 0
+  else let
+    val d = digits_stop(bv, k, plus + 1, e)
+  in digits_value(bv, k, plus + 1, d, 0, 9) end
+end
+
+(* Whether the line [p, e) starts with x and is no `+++` or `---` (keyword: mutate diff) *)
+fn changed_line {l:agz}{c:pos}{k:nat | k <= c}{p,e:nat | p <= e; e <= k}
+  (bv: !$A.borrow(byte, l, c), k: int k, p: int p, e: int e, x: int): bool =
+  if p >= e then false
+  else if ch(bv, k, p) <> x then false
+  else if p + 2 >= e then true
+  else ~(ch(bv, k, p + 1) = x && ch(bv, k, p + 2) = x)
+
+(* The names the changed lines of each .bats file declare, to out (keyword: mutate diff) *)
+fun diff_names {l:agz}{c:pos}{k:nat | k <= c}{p:nat | p <= k} .<k - p>.
+  (bv: !$A.borrow(byte, l, c), k: int k, p: int p, bats: bool, adding: bool, txt: $B.builder_v,
+   out: !$B.builder_v >> $B.builder_v): void =
+  if p >= k then (if bats then declared_in(txt, out) else $B.builder_free(txt))
+  else let
+    val e = line_stop(bv, k, p)
+    val header = has(bv, k, p, e, "diff --git ")
+    val t1 = (if header then let
+        val () = (if bats then declared_in(txt, out) else $B.builder_free(txt))
+      in $B.create() end
+      else txt): $B.builder_v
+    var t2 : $B.builder_v = t1
+    val bats2 = (if header then (e - p >= 5 && has(bv, k, e - 5, e, ".bats")) else bats): bool
+    val adding2 = (if header then false else if has(bv, k, p, e, "@@ ") then hunk_start(bv, k, p, e) > 0 else adding): bool
+    val kept = (~header && bats && ((adding && changed_line(bv, k, p, e, 43)) || changed_line(bv, k, p, e, 45))): bool
+    val () = (if p < e then
+        (if ~kept then ()
+         else if builder_bytes(t2) + (e - p) > 524288 then !g_list_full := true
+         else let
+           val () = put_span(bv, k, p + 1, e, t2)
+         in put_char_v(t2, 10) end)
+      else ())
+    val t3 = t2
+  in
+    if e >= k then (if bats2 then declared_in(t3, out) else $B.builder_free(t3))
+    else diff_names(bv, k, e + 1, bats2, adding2, t3, out)
+  end
+
+(* Whether d is a lemma, its lines [first, last) and its text (keyword: mutate diff) *)
+fn lemma_spot {l:agz}{c:pos}{k:nat | k <= c}{na:nat}
+  (s: !$A.borrow(byte, l, c), k: int k, all: decls(k, na), d: decl(k)): @(bool, int, int, span(k)) = let
+  val @(na, nb) = d.name
+  val @(ca, cb) = d.chunk
+in
+  case+ d.kw of
+  | KwPrimplement() => let
+      val @(found, dd) = find_decl(s, k, all, na, nb)
+      val @(da, db) = dd.chunk
+      val text = (if da <= ca then (if db >= cb then @(da, db) else @(da, cb))
+        else (if db >= cb then @(ca, db) else @(ca, cb))): span(k)
+      val first = (if dd.first <= d.first then dd.first else d.first): int
+      val last = (if dd.last >= d.last then dd.last else d.last): int
+    in @(found && dd.has_result && ~dd.has_body, first, last, text) end
+  | _ => @(d.has_body && d.has_result, d.first, d.last, @(ca, cb))
+end
+
+(* The lemmas whose lines hold line n, to sel and names: any (keyword: mutate diff) *)
+fun lemmas_at {l:agz}{c:pos}{k:nat | k <= c}{na,n:nat} .<n>.
+  (s: !$A.borrow(byte, l, c), k: int k, all: decls(k, na), ds: decls(k, n), line: int,
+   sel: !$B.builder_v >> $B.builder_v, names: !$B.builder_v >> $B.builder_v, any: bool): bool =
+  case+ ds of
+  | decls_nil() => any
+  | decls_cons(d, rest) => let
+      val @(ok, first, last, _) = lemma_spot(s, k, all, d)
+      val inside = (ok && first <= line && line < last): bool
+      val @(na, nb) = d.name
+      val () = (if inside then let
+          val () = put_listed(s, k, na, nb, sel)
+        in put_listed(s, k, na, nb, names) end
+        else ())
+    in lemmas_at(s, k, all, rest, line, sel, names, any || inside) end
+
+(* The start of line n of s, from the line at p numbered at (keyword: mutate diff) *)
+fun line_start {l:agz}{c:pos}{k:nat | k <= c}{p:nat | p <= k} .<k - p>.
+  (s: !$A.borrow(byte, l, c), k: int k, p: int p, at: int, n: int): [r:nat | r <= k] int r =
+  if at >= n then p
+  else let
+    val e = line_stop(s, k, p)
+  in
+    if e >= k then k else line_start(s, k, e + 1, at + 1, n)
+  end
+
+(* New line n: true outside every lemma and not blank, else its lemmas (keyword: mutate diff) *)
+fn line_changed {l:agz}{c:pos}{k:nat | k <= c}{na:nat}
+  (s: !$A.borrow(byte, l, c), k: int k, all: decls(k, na), n: int,
+   sel: !$B.builder_v >> $B.builder_v, names: !$B.builder_v >> $B.builder_v): bool = let
+  val p = line_start(s, k, 0, 0, n - 1)
+in
+  if n < 1 then true
+  else if p >= k then true
+  else let
+    val e = line_stop(s, k, p)
+  in
+    if skip_ws(s, k, p, e) >= e then false
+    else ~lemmas_at(s, k, all, all, n - 1, sel, names, false)
+  end
+end
+
+(* The lines the module's diff adds: true when one is outside every lemma (keyword: mutate diff) *)
+fun diff_lines {lf,l:agz}{cf,c:pos}{kf:nat | kf <= cf}{p:nat | p <= kf}{k:nat | k <= c}{na:nat} .<kf - p>.
+  (f: !$A.borrow(byte, lf, cf), kf: int kf, p: int p, current: int, s: !$A.borrow(byte, l, c), k: int k,
+   all: decls(k, na), sel: !$B.builder_v >> $B.builder_v, names: !$B.builder_v >> $B.builder_v): bool =
+  if p >= kf then false
+  else let
+    val e = line_stop(f, kf, p)
+    val hunk = has(f, kf, p, e, "@@ ")
+    val added = (~hunk && current > 0 && changed_line(f, kf, p, e, 43)): bool
+    val outside = (if added then line_changed(s, k, all, current, sel, names) else false): bool
+    val next = (if hunk then hunk_start(f, kf, p, e) else if added then current + 1 else current): int
+  in
+    if outside then true
+    else if e >= kf then false
+    else diff_lines(f, kf, e + 1, next, s, k, all, sel, names)
+  end
+
+(* Whether the name w[a, b) is in s[ta, tb) as a whole word, from p (keyword: mutate diff) *)
+fun word_in {l,lw:agz}{c,cw:pos}{k:nat | k <= c}{kw:nat | kw <= cw}{ta,p,tb:nat | ta <= p; p <= tb; tb <= k}
+  {a,b:nat | a < b; b <= kw} .<tb - p>.
+  (s: !$A.borrow(byte, l, c), k: int k, ta: int ta, p: int p, tb: int tb, w: !$A.borrow(byte, lw, cw), kw: int kw,
+   a: int a, b: int b): bool =
+  if p + (b - a) > tb then false
+  else if (if ~same_span(s, k, p, p + (b - a), w, kw, a, b) then false
+    else if (if p <= ta then false else is_ident_char(ch(s, k, p - 1))) then false
+    else if p + (b - a) >= tb then true
+    else ~is_ident_char(ch(s, k, p + (b - a)))) then true
+  else word_in(s, k, ta, p + 1, tb, w, kw, a, b)
+
+(* Whether s[ta, tb) names one of the lines of w[p, kw) (keyword: mutate diff) *)
+fun names_any {l,lw:agz}{c,cw:pos}{k:nat | k <= c}{kw:nat | kw <= cw}{ta,tb:nat | ta <= tb; tb <= k}{p:nat | p <= kw}
+  .<kw - p>.
+  (s: !$A.borrow(byte, l, c), k: int k, ta: int ta, tb: int tb, w: !$A.borrow(byte, lw, cw), kw: int kw, p: int p): bool =
+  if p >= kw then false
+  else let
+    val e = find_byte(w, kw, p, kw, 10)
+  in
+    if e > p && word_in(s, k, ta, ta, tb, w, kw, p, e) then true
+    else if e >= kw then false
+    else names_any(s, k, ta, tb, w, kw, e + 1)
+  end
+
+(* The lemmas whose text names one of names, to sel (keyword: mutate diff) *)
+fun naming_lemmas {l,lw:agz}{c,cw:pos}{k:nat | k <= c}{kw:nat | kw <= cw}{na,n:nat} .<n>.
+  (s: !$A.borrow(byte, l, c), k: int k, all: decls(k, na), ds: decls(k, n), w: !$A.borrow(byte, lw, cw), kw: int kw,
+   sel: !$B.builder_v >> $B.builder_v): void =
+  case+ ds of
+  | decls_nil() => ()
+  | decls_cons(d, rest) => let
+      val @(ok, _, _, text) = lemma_spot(s, k, all, d)
+      val @(ta, tb) = text
+      val @(na, nb) = d.name
+      val () = (if ok && names_any(s, k, ta, tb, w, kw, 0) then put_listed(s, k, na, nb, sel) else ())
+    in naming_lemmas(s, k, all, rest, w, kw, sel) end
+
+(* The lemmas the diff can have made vacuous, to sel; true for all (keyword: mutate diff) *)
+fn diff_select {l,lw,lf:agz}{c,cw,cf:pos}{k:nat | k <= c}{kw:nat | kw <= cw}{kf:nat | kf <= cf}{na:nat}
+  (s: !$A.borrow(byte, l, c), k: int k, all: decls(k, na), w: !$A.borrow(byte, lw, cw), kw: int kw,
+   f: !$A.borrow(byte, lf, cf), kf: int kf, sel: !$B.builder_v >> $B.builder_v): bool = let
+  val () = !g_list_full := false
+  var names : $B.builder_v = $B.create()
+  val () = diff_names(w, kw, 0, false, false, $B.create(), names)
+  val outside = diff_lines(f, kf, 0, 0, s, k, all, sel, names)
+  val @(xa, xn) = own(names)
+  val @(xfz, xbv) = $A.freeze<byte>(xa)
+  val () = (if ~outside && xn > 0 then naming_lemmas(s, k, all, all, xbv, xn, sel) else ())
+  val () = $A.drop<byte>(xfz, xbv)
+  val () = $A.free<byte>($A.thaw<byte>(xfz))
+in outside || !g_list_full end
+
+(* ---- A shard of the lemmas, balanced by their mutants (keyword: mutate shard) ---- *)
+
+(* Each name with its weight (its mutants) and its part, 0 for none (keyword: mutate shard) *)
+datavtype weights(int, int) =
+  | {k:int} weights_nil(k, 0) of ()
+  | {k:int}{n:nat} weights_cons(k, n + 1) of (span(k), int, int, weights(k, n))
+
+fun weights_free {k:int}{n:nat} .<n>. (ws: weights(k, n)): void =
+  case+ ws of
+  | ~weights_nil() => ()
+  | ~weights_cons(_, _, _, rest) => weights_free(rest)
+
+fun mlist_length {m:nat} .<m>. (ms: !mlist(m)): int =
+  case+ ms of
+  | mnil() => 0
+  | mcons(_, _, _, _, _, _, _, _, _, _, _, rest) => 1 + mlist_length(rest)
+
+(* Whether ws has the name s[a, b): its weight then grows by w (keyword: mutate shard) *)
+fun weights_grow {l:agz}{c:pos}{k:nat | k <= c}{n:nat}{a,b:nat | a <= b; b <= k} .<n>.
+  (s: !$A.borrow(byte, l, c), k: int k, ws: !weights(k, n), a: int a, b: int b, w: int): bool =
+  case+ ws of
+  | weights_nil() => false
+  | @weights_cons(name, weight, _, rest) => let
+      val @(x, y) = name
+      val here = same_in(s, k, x, y, a, b)
+      val () = (if here then weight := weight + w else ())
+      val r = (if here then true else weights_grow(s, k, rest, a, b, w)): bool
+      prval () = fold@(ws)
+    in r end
+
+(* The names of the lemmas z holds (all when zall), with their weights (keyword: mutate shard) *)
+fun weights_of {l,lz:agz}{c,cz:pos}{k:nat | k <= c}{zn:nat | zn <= cz}{n,j:nat} .<n>.
+  (s: !$A.borrow(byte, l, c), k: int k, lms: !lemmalist(k, n), zbv: !$A.borrow(byte, lz, cz), zn: int zn, zall: bool,
+   acc: weights(k, j)): [m:nat] weights(k, m) =
+  case+ lms of
+  | lnil() => acc
+  | @lcons(lm, _, ms, rest) => let
+      val @(a, b) = lm.name
+      val w = mlist_length(ms)
+      val taken = (zall || name_listed(zbv, zn, 0, s, k, a, b)): bool
+      val acc2 = (if ~taken then acc
+        else if weights_grow(s, k, acc, a, b, w) then acc
+        else weights_cons(lm.name, w, 0, acc)): [m:nat] weights(k, m)
+      val res = weights_of(s, k, rest, zbv, zn, zall, acc2)
+      prval () = fold@(lms)
+    in res end
+
+(* The heaviest name without a part, the least by bytes on a tie (keyword: mutate shard) *)
+fun heaviest {l:agz}{c:pos}{k:nat | k <= c}{n:nat} .<n>.
+  (s: !$A.borrow(byte, l, c), k: int k, ws: !weights(k, n), has: bool, best_w: int, best: span(k)): @(bool, int, span(k)) =
+  case+ ws of
+  | weights_nil() => @(has, best_w, best)
+  | @weights_cons(name, weight, part, rest) => let
+      val @(x, y) = name
+      val @(bx, by) = best
+      val better = (part = 0 && (~has || weight > best_w || (weight = best_w && span_before(s, k, x, y, bx, by)))): bool
+      val res = (if better then heaviest(s, k, rest, true, weight, name)
+        else heaviest(s, k, rest, has, best_w, best)): @(bool, int, span(k))
+      prval () = fold@(ws)
+    in res end
+
+(* The part of the name s[a, b) set (keyword: mutate shard) *)
+fun weights_place {l:agz}{c:pos}{k:nat | k <= c}{n:nat}{a,b:nat | a <= b; b <= k} .<n>.
+  (s: !$A.borrow(byte, l, c), k: int k, ws: !weights(k, n), a: int a, b: int b, to: int): void =
+  case+ ws of
+  | weights_nil() => ()
+  | @weights_cons(name, _, part, rest) => let
+      val @(x, y) = name
+      val here = (part = 0 && same_in(s, k, x, y, a, b)): bool
+      val () = (if here then part := to else weights_place(s, k, rest, a, b, to))
+      prval () = fold@(ws)
+    in () end
+
+(* The lightest of the parts totals[i, n), the first on a tie (keyword: mutate shard) *)
+fun lightest {lt:agz}{n:pos}{i:nat | i <= n}{b:nat | b < n} .<n - i>.
+  (totals: !$A.arr(int, lt, n), n: int n, i: int i, best: int b): [r:nat | r < n] int r =
+  if i >= n then best
+  else if $A.get<int>(totals, i) < $A.get<int>(totals, best) then lightest(totals, n, i + 1, i)
+  else lightest(totals, n, i + 1, best)
+
+(* Each name, heaviest first, put in the lightest part so far (keyword: mutate shard) *)
+fun partition {l,lt:agz}{c:pos}{k:nat | k <= c}{m:nat}{n:pos}{f:nat} .<f>.
+  (s: !$A.borrow(byte, l, c), k: int k, ws: !weights(k, m), totals: !$A.arr(int, lt, n), n: int n, fuel: int f): void =
+  if fuel <= 0 then ()
+  else let
+    val @(found, w, name) = heaviest(s, k, ws, false, 0, @(0, 0))
+  in
+    if ~found then ()
+    else let
+      val i = lightest(totals, n, 1, 0)
+      val () = $A.set<int>(totals, i, $A.get<int>(totals, i) + w)
+      val @(a, b) = name
+      val () = weights_place(s, k, ws, a, b, i + 1)
+    in partition(s, k, ws, totals, n, fuel - 1) end
+  end
+
+(* The names of the part, each on a line of out (keyword: mutate shard) *)
+fun part_names {l:agz}{c:pos}{k:nat | k <= c}{n:nat} .<n>.
+  (s: !$A.borrow(byte, l, c), k: int k, ws: !weights(k, n), index: int, out: !$B.builder_v >> $B.builder_v): void =
+  case+ ws of
+  | weights_nil() => ()
+  | @weights_cons(name, _, part, rest) => let
+      val @(a, b) = name
+      val () = (if part = index then put_listed(s, k, a, b, out) else ())
+      val () = part_names(s, k, rest, index, out)
+      prval () = fold@(ws)
+    in () end
+
+fun weights_length {k:int}{n:nat} .<n>. (ws: !weights(k, n)): [x:nat] int x =
+  case+ ws of
+  | weights_nil() => 0
+  | weights_cons(_, _, _, rest) => 1 + weights_length(rest)
+
+(* The names of part index of count of the lemmas z holds (keyword: mutate shard) *)
+fn shard_select {l,lz:agz}{c,cz:pos}{k:nat | k <= c}{zn:nat | zn <= cz}{n:nat}{count:pos | count <= 4096}
+  (s: !$A.borrow(byte, l, c), k: int k, lms: !lemmalist(k, n), zbv: !$A.borrow(byte, lz, cz), zn: int zn, zall: bool,
+   index: int, count: int count, out: !$B.builder_v >> $B.builder_v): void = let
+  val ws = weights_of(s, k, lms, zbv, zn, zall, weights_nil())
+  val totals = $A.alloc<int>(count)
+  val () = partition(s, k, ws, totals, count, weights_length(ws))
+  val () = $A.free<int>(totals)
+  val () = part_names(s, k, ws, index, out)
+in weights_free(ws) end
+
+(* ---- The lemmas of a module that a run takes (keyword: mutate shard) ---- *)
+
+(* The --only lemmas, then the diff's, then the shard's (keyword: mutate shard) *)
+fn lemmas_selected {lo,ls,la,lw,lf:agz}{co,cs,cw,cf:pos}{k:nat | k <= co; k <= cs}{t:nat | t <= 65536}{p:nat | p <= t}
+  {kw:nat | kw <= cw}{kf:nat | kf <= cf}{na:nat}{count:pos | count <= 4096}
+  (o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, ds: decls(k, na),
+   abv: !$A.borrow(byte, la, 65536), t: int t, p: int p, use_diff: bool, w: !$A.borrow(byte, lw, cw), kw: int kw,
+   f: !$A.borrow(byte, lf, cf), kf: int kf, has_shard: bool, index: int, count: int count): [m:nat] lemmalist(k, m) = let
+  val ea = $A.alloc<byte>(1)
+  val @(efz, ebv) = $A.freeze<byte>(ea)
+  val first = lemmalist_reverse(lemmas_walk(o, s, k, ds, ds, abv, t, p, ebv, 0, true, 1, lnil()), lnil())
+  val () = $A.drop<byte>(efz, ebv)
+  val () = $A.free<byte>($A.thaw<byte>(efz))
+in
+  if ~use_diff && ~has_shard then first
+  else let
+    var sel : $B.builder_v = $B.create()
+    val all = (if use_diff then diff_select(s, k, ds, w, kw, f, kf, sel) else true): bool
+    val @(za, zn) = own(sel)
+    val @(zfz, zbv) = $A.freeze<byte>(za)
+    var part : $B.builder_v = $B.create()
+    val () = (if has_shard then shard_select(s, k, first, zbv, zn, all, index, count, part) else ())
+    val () = lemmalist_free(first)
+    val @(pa, pn) = own(part)
+    val @(pfz, pbv) = $A.freeze<byte>(pa)
+    val lms = (if has_shard then lemmas_walk(o, s, k, ds, ds, abv, t, p, pbv, pn, false, 1, lnil())
+      else lemmas_walk(o, s, k, ds, ds, abv, t, p, zbv, zn, all, 1, lnil())): [m:nat] lemmalist(k, m)
+    val () = $A.drop<byte>(pfz, pbv)
+    val () = $A.free<byte>($A.thaw<byte>(pfz))
+    val () = $A.drop<byte>(zfz, zbv)
+    val () = $A.free<byte>($A.thaw<byte>(zfz))
+  in lemmalist_reverse(lms, lnil()) end
+end
+
+(* ---- The diff a run reads (keyword: mutate diff) ---- *)
+
+(* `git diff -U0 --no-color <base> [-- <module>]` read whole (keyword: mutate diff) *)
+fn git_diff {la:agz}{t:nat | t <= 65536}{ba,bb,fa,fb:nat | ba <= bb; bb <= t; fa <= fb; fb <= t}
+  (abv: !$A.borrow(byte, la, 65536), t: int t, ba: int ba, bb: int bb, of_module: bool, fa: int fa, fb: int fb)
+  : whole_file = let
+  val @(pa, pn) = nul_path(builder_of(".bats-mutate.diff"))
+  val @(fz, pbv) = $A.freeze<byte>(pa)
+  val opened = file_open_m(pbv, pn, $F.WriteOnly(), $F.CreateOrTruncate(), 420)
+  val () = $A.drop<byte>(fz, pbv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in
+  case+ opened of
+  | ~$R.err(e) => whole_err(e)
+  | ~$R.ok(fd) => let
+      val rest = (if of_module then let
+          var dashes : $B.builder_v = builder_of("--")
+          var path : $B.builder_v = $B.create()
+          val () = put_span(abv, t, fa, fb, path)
+        in $L.list_vt_cons(mk_arg(dashes), $L.list_vt_cons(mk_arg(path), $L.list_vt_nil())) end
+        else $L.list_vt_nil()): $L.listv($P.arg_entry)
+      var base : $B.builder_v = $B.create()
+      val () = put_span(abv, t, ba, bb, base)
+      val argv = $L.list_vt_cons(mk_arg(builder_of("git")), $L.list_vt_cons(mk_arg(builder_of("diff")),
+        $L.list_vt_cons(mk_arg(builder_of("-U0")), $L.list_vt_cons(mk_arg(builder_of("--no-color")),
+        $L.list_vt_cons(mk_arg(base), rest)))))
+      val (nul | exec) = $P.path_of_string_proved("git")
+      val @(xfz, xbv) = $A.barr_freeze(exec)
+      val spawned = spawn_child(nul | xbv, argv, $P.dev_null(), $P.inherit_fd(fd), $P.inherit())
+      val () = $A.cborrow_drop(xfz, xbv)
+      val () = $A.barr_free($A.barr_thaw(xfz))
+      val status = (case+ spawned of
+        | ~$R.err(_) => ~1
+        | ~$R.ok(sp) => let
+            val+ ~$P.spawn_pipes_mk(child, sin_p, sout_p, serr_p) = sp
+            val () = $P.pipe_end_close(sin_p)
+            val () = $P.pipe_end_close(sout_p)
+            val () = $P.pipe_end_close(serr_p)
+          in wait_exit_status(child) end): int
+      val read = (if status = 0 then read_path(builder_of(".bats-mutate.diff")) else whole_err($F.DeviceError())): whole_file
+      val () = local_remove(".bats-mutate.diff")
+    in read end
+end
+
+(* The lemmas the run takes; false when the diff could not be read (keyword: mutate diff) *)
+fn module_lemmas {lo,ls,la:agz}{co,cs:pos}{k:nat | k <= co; k <= cs}{t:nat | t <= 65536}{p:nat | p <= t}
+  {fa,fb:nat | fa <= fb; fb <= t}{na:nat}{count:pos | count <= 4096}
+  (o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, ds: decls(k, na),
+   abv: !$A.borrow(byte, la, 65536), t: int t, p: int p, fa: int fa, fb: int fb, has_diff: bool, diff: span(t),
+   has_shard: bool, index: int, count: int count): [m:nat] @(bool, lemmalist(k, m)) =
+  if ~has_diff then let
+    val ea = $A.alloc<byte>(1)
+    val @(efz, ebv) = $A.freeze<byte>(ea)
+    val ea2 = $A.alloc<byte>(1)
+    val @(efz2, ebv2) = $A.freeze<byte>(ea2)
+    val lms = lemmas_selected(o, s, k, ds, abv, t, p, false, ebv, 0, ebv2, 0, has_shard, index, count)
+    val () = $A.drop<byte>(efz, ebv)
+    val () = $A.free<byte>($A.thaw<byte>(efz))
+    val () = $A.drop<byte>(efz2, ebv2)
+    val () = $A.free<byte>($A.thaw<byte>(efz2))
+  in @(true, lms) end
+  else let
+    val @(da, db) = diff
+  in
+    case+ git_diff(abv, t, da, db, false, fa, fb) of
+    | ~whole_err(_) => @(false, lnil())
+    | ~whole_ok(war, wp, _, wn) =>
+      (case+ git_diff(abv, t, da, db, true, fa, fb) of
+      | ~whole_err(_) => let val () = whole_free(war, wp) in @(false, lnil()) end
+      | ~whole_ok(far, fp, _, fn0) => let
+          val @(wfz, wbv) = $A.freeze<byte>(wp)
+          val @(ffz, fbv) = $A.freeze<byte>(fp)
+          val lms = lemmas_selected(o, s, k, ds, abv, t, p, true, wbv, wn, fbv, fn0, has_shard, index, count)
+          val () = $A.drop<byte>(ffz, fbv)
+          val () = whole_free(far, $A.thaw<byte>(ffz))
+          val () = $A.drop<byte>(wfz, wbv)
+          val () = whole_free(war, $A.thaw<byte>(wfz))
+        in @(true, lms) end)
+  end
+
 (* One module of the command line: read, its lemmas and their mutants made, then listed or checked *)
 fn process_file {lk,la:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 65536}{fa,fb,a0,p0:nat | fa <= fb; fb <= t; a0 <= t; p0 <= t}
   (kbv: !$A.borrow(byte, lk, ck), kn: int kn, abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0,
-   p0: int p0, has_repo: bool, repo: span(t), list: bool, inplace: bool): void = let
+   p0: int p0, has_repo: bool, repo: span(t), has_memo: bool, memo: span(t), list: bool, inplace: bool,
+   has_diff: bool, diff: span(t), has_shard: bool, index: int, count: [n:pos | n <= 4096] int n): void = let
   val @(pa, pn) = arg_path(abv, t, fa, fb)
   val @(fz, pbv) = $A.freeze<byte>(pa)
   val whole = read_whole_m(pbv, pn)
@@ -2696,14 +3598,19 @@ in
       val () = strip_from(obv, sa, n, 0, 0)
       val @(sfz, sbv) = $A.freeze<byte>(sa)
       val ds = decls_reverse(decls_walk(sbv, n, 0, 0, decls_nil()), decls_nil())
-      val lms = lemmalist_reverse(lemmas_walk(obv, sbv, n, ds, ds, abv, t, p0, 1, lnil()), lnil())
-      val () = (if lemmalist_length(lms) = 0 then let
+      val @(read, lms) = module_lemmas(obv, sbv, n, ds, abv, t, p0, fa, fb, has_diff, diff, has_shard, index, count)
+      val () = (if ~read then let
+          val () = !g_harness := !g_harness + 1
+          val () = prerr! ("error: bats mutate: the diff of ")
+          val () = print_err_span(abv, t, fa, fb)
+        in prerr! (" could not be read with git\n") end
+        else if lemmalist_length(lms) = 0 then let
           val () = print! ("UNCHANGED ")
           val () = print_span(abv, t, fa, fb)
         in print! (": no lemma to mutate (the diff touches none, or the shard has none)\n") end
         else if list then list_lemmas(abv, t, fa, fb, obv, n, lms)
         else let
-          val () = check_module(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, inplace, obv, sbv, n, lms)
+          val () = check_module(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, inplace, obv, sbv, n, lms)
         in log_remove() end)
       val () = lemmalist_free(lms)
       val () = $A.drop<byte>(sfz, sbv)
@@ -2718,8 +3625,51 @@ end
 
 (* What the words of the command line say *)
 typedef opts(t:int) = @{
-  list= bool, inplace= bool, has_known= bool, known= span(t), has_repo= bool, repo= span(t), files= int, bad= bool
+  list= bool, inplace= bool, has_known= bool, known= span(t), has_repo= bool, repo= span(t), files= int, bad= bool,
+  has_diff= bool, diff= span(t), has_shard= bool, shard_index= int, shard_count= [n:pos | n <= 4096] int n,
+  has_memo= bool, memo= span(t)
 }
+
+(* Whether the word [p, w) is an option that takes a value (keyword: mutate) *)
+fn takes_value {la:agz}{t:nat | t <= 65536}{p,w:nat | p <= w; w <= t}
+  (abv: !$A.borrow(byte, la, 65536), t: int t, p: int p, w: int w): bool =
+  span_is(abv, t, p, w, "--only") || span_is(abv, t, p, w, "--known") || span_is(abv, t, p, w, "--repository")
+  || span_is(abv, t, p, w, "--diff") || span_is(abv, t, p, w, "--shard") || span_is(abv, t, p, w, "--memo")
+
+(* A digit's value, ~1 for a byte that is no digit (keyword: mutate shard) *)
+fn digit_of (c: int): [d:int | ~1 <= d; d <= 9] int d =
+  if c = 48 then 0 else if c = 49 then 1 else if c = 50 then 2 else if c = 51 then 3 else if c = 52 then 4
+  else if c = 53 then 5 else if c = 54 then 6 else if c = 55 then 7 else if c = 56 then 8 else if c = 57 then 9
+  else ~1
+
+(* The number the digits [a, b) write, ~1 for a non-digit or over 4096 (keyword: mutate shard) *)
+fun small_number {l:agz}{c:pos}{k:nat | k <= c}{a,b:nat | a <= b; b <= k} .<b - a>.
+  (bv: !$A.borrow(byte, l, c), k: int k, a: int a, b: int b, acc: [x:nat | x <= 4096] int x): [x:int | ~1 <= x; x <= 4096] int x =
+  if a >= b then acc
+  else let
+    val d = digit_of(ch(bv, k, a))
+  in
+    if d < 0 then ~1
+    else let
+      val v = acc * 10 + d
+    in if v > 4096 then ~1 else small_number(bv, k, a + 1, b, v) end
+  end
+
+(* The shard `i/n` of [a, b), 1 <= i <= n <= 4096, and whether it is (keyword: mutate shard) *)
+fn shard_of {l:agz}{c:pos}{k:nat | k <= c}{a,b:nat | a <= b; b <= k}
+  (bv: !$A.borrow(byte, l, c), k: int k, a: int a, b: int b): @(bool, int, [n:pos | n <= 4096] int n) = let
+  val m = find_byte(bv, k, a, b, 47)
+in
+  if m <= a || m >= b then @(false, 1, 1)
+  else let
+    val i = small_number(bv, k, a, m, 0)
+    val n = (if m + 1 < b then small_number(bv, k, m + 1, b, 0) else ~1): [x:int | ~1 <= x; x <= 4096] int x
+  in
+    if n < 1 then @(false, 1, 1)
+    else if i < 1 || i > n then @(false, 1, n)
+    else @(true, i, n)
+  end
+end
 
 (* The words from p: an option with its value, or a module *)
 fun opts_scan {la:agz}{t:nat | t <= 65536}{p:nat | p <= t} .<t - p>.
@@ -2731,11 +3681,9 @@ fun opts_scan {la:agz}{t:nat | t <= 65536}{p:nat | p <= t} .<t - p>.
     val () = (if span_is(abv, t, p, w, "--list") then o2.list := true
       else if span_is(abv, t, p, w, "--inplace") then o2.inplace := true
       else if w = p then ()
-      else if ch(abv, t, p) = 45 then
-        (if span_is(abv, t, p, w, "--only") || span_is(abv, t, p, w, "--known") || span_is(abv, t, p, w, "--repository") then ()
-         else o2.bad := true)
+      else if ch(abv, t, p) = 45 then (if takes_value(abv, t, p, w) then () else o2.bad := true)
       else o2.files := o2.files + 1)
-    val takes = span_is(abv, t, p, w, "--only") || span_is(abv, t, p, w, "--known") || span_is(abv, t, p, w, "--repository")
+    val takes = takes_value(abv, t, p, w)
   in
     if w >= t then (if takes then let val () = o2.bad := true in o2 end else o2)
     else if ~takes then opts_scan(abv, t, w + 1, o2)
@@ -2748,6 +3696,18 @@ fun opts_scan {la:agz}{t:nat | t <= 65536}{p:nat | p <= t} .<t - p>.
         else if span_is(abv, t, p, w, "--repository") then let
           val () = o2.has_repo := true
         in o2.repo := @(w + 1, v) end
+        else if span_is(abv, t, p, w, "--diff") then let
+          val () = o2.has_diff := true
+        in o2.diff := @(w + 1, v) end
+        else if span_is(abv, t, p, w, "--memo") then let
+          val () = o2.has_memo := true
+        in o2.memo := @(w + 1, v) end
+        else if span_is(abv, t, p, w, "--shard") then let
+          val @(ok, i, n) = shard_of(abv, t, w + 1, v)
+          val () = o2.has_shard := true
+          val () = o2.shard_index := i
+          val () = o2.shard_count := n
+        in if ok then () else o2.bad := true end
         else ())
     in if v >= t then o2 else opts_scan(abv, t, v + 1, o2) end
   end
@@ -2759,9 +3719,10 @@ fun files_walk {lk,la:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 65536}{p,a0,p
   if p >= t then ()
   else let
     val w = find_byte(abv, t, p, t, 0)
-    val takes = span_is(abv, t, p, w, "--only") || span_is(abv, t, p, w, "--known") || span_is(abv, t, p, w, "--repository")
+    val takes = takes_value(abv, t, p, w)
     val () = (if w > p && ch(abv, t, p) <> 45 then
-      process_file(kbv, kn, abv, t, p, w, a0, p0, opt.has_repo, opt.repo, opt.list, opt.inplace)
+      process_file(kbv, kn, abv, t, p, w, a0, p0, opt.has_repo, opt.repo, opt.has_memo, opt.memo, opt.list,
+        opt.inplace, opt.has_diff, opt.diff, opt.has_shard, opt.shard_index, opt.shard_count)
       else ())
   in
     if w >= t then ()
@@ -2772,7 +3733,7 @@ fun files_walk {lk,la:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 65536}{p,a0,p
   end
 
 fn mutate_usage (): void = let
-  val () = prerr! ("usage: bats mutate [--list] [--inplace] [--known <file>] [--only <lemma>]... [--repository <dir>] <module.bats>...\n")
+  val () = prerr! ("usage: bats mutate [--list] [--inplace] [--known <file>] [--only <lemma>]... [--diff <base>] [--shard <i>/<n>] [--memo <dir>] [--repository <dir>] <module.bats>...\n")
 in set_exit_code(2) end
 
 (* The modules checked (or listed) with the known file's text, the summary, the exit status *)
@@ -2796,7 +3757,8 @@ end
 (* The command once its words are read: argv0 ends at a0, the options and modules start at p0 *)
 fn mutate_args {la:agz}{t:nat | t <= 65536}{a0,p0:nat | a0 <= t; p0 <= t}
   (abv: !$A.borrow(byte, la, 65536), t: int t, a0: int a0, p0: int p0): void = let
-  val none = @{list= false, inplace= false, has_known= false, known= @(0, 0), has_repo= false, repo= @(0, 0), files= 0, bad= false}: opts(t)
+  val none = @{list= false, inplace= false, has_known= false, known= @(0, 0), has_repo= false, repo= @(0, 0), files= 0, bad= false,
+    has_diff= false, diff= @(0, 0), has_shard= false, shard_index= 1, shard_count= 1, has_memo= false, memo= @(0, 0)}: opts(t)
   val opt = opts_scan(abv, t, p0, none)
 in
   if opt.bad || opt.files = 0 then mutate_usage()
@@ -2855,3 +3817,103 @@ implement mutate_main () = let
   val () = $A.drop<byte>(fz, abv)
   val () = $A.free<byte>($A.thaw<byte>(fz))
 in handled end
+
+(* ---- The fixtures of bats test (keyword: mutate tests) ---- *)
+
+(* The names of lms, each on a line of out (keyword: mutate tests) *)
+fun lemma_names {l:agz}{c:pos}{k:nat | k <= c}{n:nat} .<n>.
+  (s: !$A.borrow(byte, l, c), k: int k, lms: !lemmalist(k, n), out: !$B.builder_v >> $B.builder_v): void =
+  case+ lms of
+  | lnil() => ()
+  | @lcons(lm, _, _, rest) => let
+      val @(a, b) = lm.name
+      val () = put_listed(s, k, a, b, out)
+      val () = lemma_names(s, k, rest, out)
+      prval () = fold@(lms)
+    in () end
+
+(* Whether a run takes the lemmas expected names, by diff and shard (keyword: mutate tests) *)
+#pub fn mutate_selection_fixture {m,d,e:nat}{count:pos | count <= 4096}
+  (module: string m, diff: string d, has_shard: bool, index: int, count: int count, expected: string e): bool
+
+implement mutate_selection_fixture (module, diff, has_shard, index, count, expected) = let
+  val @(oa, n) = $B.into_arr(builder_of(module))
+  val @(ofz, obv) = $A.freeze<byte>(oa)
+  val sa = $A.alloc<byte>(n + 1)
+  val () = strip_from(obv, sa, n, 0, 0)
+  val @(sfz, sbv) = $A.freeze<byte>(sa)
+  val ds = decls_reverse(decls_walk(sbv, n, 0, 0, decls_nil()), decls_nil())
+  val ab = $A.alloc<byte>(65536)
+  val @(afz, abv) = $A.freeze<byte>(ab)
+  val @(da, dn) = $B.into_arr(builder_of(diff))
+  val @(dfz, dbv) = $A.freeze<byte>(da)
+  val @(fa, fn0) = $B.into_arr(builder_of(diff))
+  val @(ffz, fbv) = $A.freeze<byte>(fa)
+  val lms = lemmas_selected(obv, sbv, n, ds, abv, 0, 0, dn > 0, dbv, dn, fbv, fn0, has_shard, index, count)
+  val () = $A.drop<byte>(ffz, fbv)
+  val () = $A.free<byte>($A.thaw<byte>(ffz))
+  var names : $B.builder_v = $B.create()
+  val () = lemma_names(sbv, n, lms, names)
+  val () = lemmalist_free(lms)
+  val @(na, nn) = own(names)
+  val @(ea, en) = own(builder_of(expected))
+  val same = arr_same(na, nn, ea, en)
+  val () = $A.free<byte>(na)
+  val () = $A.free<byte>(ea)
+  val () = $A.drop<byte>(dfz, dbv)
+  val () = $A.free<byte>($A.thaw<byte>(dfz))
+  val () = $A.drop<byte>(afz, abv)
+  val () = $A.free<byte>($A.thaw<byte>(afz))
+  val () = $A.drop<byte>(sfz, sbv)
+  val () = $A.free<byte>($A.thaw<byte>(sfz))
+  val () = $A.drop<byte>(ofz, obv)
+  val () = $A.free<byte>($A.thaw<byte>(ofz))
+in same end
+
+(* x[i, min(t, n)) copied to the same places of y (keyword: mutate tests) *)
+fun bytes_copy {l1,l2:agz}{c1:pos}{n:nat | n <= c1}{t:nat | t <= 65536}{i:nat} .<max(t - i, 0)>.
+  (x: !$A.arr(byte, l1, c1), n: int n, i: int i, t: int t, y: !$A.arr(byte, l2, 65536)): void =
+  if i >= t then ()
+  else if i >= n then ()
+  else let
+    val () = $A.set<byte>(y, i, $A.get<byte>(x, i))
+  in bytes_copy(x, n, i + 1, t, y) end
+
+(* Stand-in runs in the second of two checks through one memo, else ~1 (keyword: mutate tests) *)
+#pub fn mutate_memo_fixture {m:nat | m <= 4096} (memo: string m): int
+
+implement mutate_memo_fixture (memo) = let
+  var b : $B.builder_v = builder_of("stand-in")
+  val () = put_char_v(b, 0)
+  val () = bput_v(b, "src/mutate.bats")
+  val () = put_char_v(b, 0)
+  val () = bput_v(b, memo)
+  val @(xa, xn) = own(b)
+  val ab = $A.alloc<byte>(65536)
+  val t = (if xn <= 4200 then xn else 0): [x:nat | x <= 4200] int x
+  val () = bytes_copy(xa, xn, 0, t, ab)
+  val () = $A.free<byte>(xa)
+  val @(afz, abv) = $A.freeze<byte>(ab)
+  val runs = (if t < 25 then ~1
+    else let
+      val memo_span = @(25, t)
+      var key : $B.builder_v = $B.create()
+      val stamped = memo_key(abv, t, 8, 9, 24, false, @(0, 0), key)
+      val @(ka, kn) = own(key)
+      val @(kfz, kbv) = $A.freeze<byte>(ka)
+      val () = path_remove(entry_path(abv, t, memo_span, kbv, kn, ".res"))
+      val () = $A.drop<byte>(kfz, kbv)
+      val () = $A.free<byte>($A.thaw<byte>(kfz))
+      val () = !g_stand_in_runs := 0
+      val first = answered_check(StandInCheck(), abv, t, 8, 9, 24, false, @(0, 0), true, memo_span)
+      val before = !g_stand_in_runs
+      val second = answered_check(StandInCheck(), abv, t, 8, 9, 24, false, @(0, 0), true, memo_span)
+      val () = log_remove()
+    in
+      if ~stamped then ~1
+      else if first <> 1 || second <> 1 || before <> 1 then ~1
+      else !g_stand_in_runs - before
+    end): int
+  val () = $A.drop<byte>(afz, abv)
+  val () = $A.free<byte>($A.thaw<byte>(afz))
+in runs end
