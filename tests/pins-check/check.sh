@@ -417,6 +417,23 @@ prove; expect third-party-action-pin-move-extra-line 1 "a changed line holds no 
 generic_start relock-pins set_relock_pins; printf 'jobs:\n  repin:\n    steps:\n      - name: Set up Java for the Gradle wrapper\n        if: hashFiles(inputs.gradle-java-version-file) != '"''"'\n        uses: evil/setup-java@%s # v6.3.0\n        with:\n          distribution: temurin\n' "$c2" > "$TMP/app/.github/workflows/relock-pins.yml"
 prove; expect third-party-action-swapped 1 "the line is not the removed line with another commit and tag: +        uses: evil/setup-java@$c2 # v6.3.0"
 
+# a `run:` line that installs a tool from a git commit (bats#795, quire#1447's plan-gate.yml in the comment-stripped form of quire#728, which is no
+# template): the commit moves and nothing else of the line, and the removed and the added line pair. Each change of the rest of the line is refused.
+set_plan_gate() { # <commit> [owner] [job]
+  printf 'name: plan-gate\njobs:\n  check-ready:\n    steps:\n      - name: Recheck\n        run: pipx run --spec "git+https://github.com/%s/pitboss@%s" pitboss recheck-ready bats-lang/quire "$PULL" --job %s\n' "${2-dev-skill-up}" "$1" "${3-check-ready}" > "$TMP/app/.github/workflows/plan-gate.yml"
+}
+generic_start plan-gate set_plan_gate; set_plan_gate "$c2"
+prove; expect run-line-git-pin-move 0 "OK: main...pr changes only pins"
+grep -qx "ok   .github/workflows/plan-gate.yml" "$TMP/out" || fail "run-line-git-pin-move: no ok line for plan-gate.yml"
+generic_start plan-gate set_plan_gate; set_plan_gate "$c2" dev-skill-up other-job
+prove; expect run-line-git-pin-move-and-job 1 "a changed line is not the removed line with another commit: +        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@$c2\" pitboss recheck-ready bats-lang/quire \"\$PULL\" --job other-job"
+generic_start plan-gate set_plan_gate; set_plan_gate "$c2" evil
+prove; expect run-line-git-pin-move-and-owner 1 "a changed line is not the removed line with another commit: +        run: pipx run --spec \"git+https://github.com/evil/pitboss@$c2\""
+generic_start plan-gate set_plan_gate; set_plan_gate "$c2"; echo "        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@$c2\" pitboss more" >> "$TMP/app/.github/workflows/plan-gate.yml"
+prove; expect run-line-git-pin-added 1 "a changed line is not the removed line with another commit: +        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@$c2\" pitboss more"
+generic_start plan-gate set_plan_gate; printf 'name: plan-gate\n' > "$TMP/app/.github/workflows/plan-gate.yml"
+prove; expect run-line-git-pin-removed 1 "a changed line is not the added line with another commit: -        run: pipx run --spec \"git+https://github.com/dev-skill-up/pitboss@$c1\""
+
 # tools/android-sdk-pins/ (bats#710, pwa#338): the pin file of the android SDK and the package.xml it names, whose revision is the only part that moves
 android_sum() { printf '%s' "$1" | sha256sum | cut -c1-40; }
 set_android() { # <revision number> [extra line of pins.txt]
