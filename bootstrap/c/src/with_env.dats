@@ -10,9 +10,6 @@ staload "process/src/lib.dats"
 staload "result/src/lib.dats"
 (* with_env -- bats with-env <env-file> <command> [args...] (bats-lang/bats#277).
 
-   Deprecated (keyword: with-env): callers use python-dotenv's `dotenv -f FILE run -- cmd` (bats-lang/bats#599);
-   this subcommand is removed by bats-lang/bats#600.
-
    A shell that reads no profile gets a machine's bats settings
    (BATS_SLOTS, BATS_LOCK_DIR, BATS_CACHE_DIR, BATS_REPOSITORY, and whatever
    else the machine sets, such as pwa's PWA_TEST_SLOTS) from a file: the
@@ -335,7 +332,7 @@ fun hash_span {l:agz}{n:pos}{p:nat | p <= n}{h:nat | h < 1024} .<n - p>.
 prfn zeros_within {hi:int | 0 <= hi}{cs:$A.cells}{n:nat} (zeros: $A.ZEROS(cs, n)): $A.ALLIN(cs, 0, hi) =
   $A.allin_zeros{cs}{0,hi}{n}(zeros)
 
-fn table_alloc {hi:int | 0 <= hi; hi <= 2147483647} (): [l:agz][cs:$A.cells] ($A.ALLIN(cs, 0, hi) | $A.iarr(l, 2048, cs)) = let
+fn table_alloc {hi:int | 0 <= hi; hi <= 65537} (): [l:agz][cs:$A.cells] ($A.ALLIN(cs, 0, hi) | $A.iarr(l, 2048, cs)) = let
   val (_, zeros | cells) = $A.iarr_alloc(2048)
 in (zeros_within{hi}(zeros) | cells) end
 

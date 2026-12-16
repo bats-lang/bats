@@ -669,6 +669,34 @@ fun find_replaced {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m}{q:nat}{len:nat}
     else find_replaced(bv, next_line(bv, p, m), m, q, len)
   end
 
+(* Whether the hunks bv[p, m) have a line that starts with sign and is the changed line bv[q, q + len) + 40 hex digits + bv[s, s + slen) and nothing more:
+   the same line with another commit (the counterpart of a moved pin in a `run:` line, bats#795) *)
+fun find_moved {l:agz}{n:pos}{m:nat | m <= n}{p:nat | p <= m}{q:nat}{len:nat}{s:nat}{slen:nat} .<m - p>.
+  (bv: !$A.borrow(byte, l, n), p: int p, m: int m, sign: int, q: int q, len: int len, s: int s, slen: int slen): bool =
+  if p >= m then false
+  else let
+    val e = line_end(bv, p, m)
+  in
+    if peek(bv, p, m) = sign && e = p + 1 + len + 40 + slen && span_eq(bv, p + 1, q, m, len, 0)
+       && hex_run(bv, p + 1 + len, m, 0, 40) && span_eq(bv, p + 1 + len + 40, s, m, slen, 0) then true
+    else find_moved(bv, next_line(bv, p, m), m, sign, q, len, s, slen)
+  end
+
+(* How a changed line bv[p, e) (p after its +/-) with the pin at t is judged as the `run:` line that installs a tool from a git commit
+   (`run: pipx run --spec "git+https://github.com/<owner>/<repo>@<40 hex>"` and the rest of the line, whose commit is the only part that moves): 0 it is
+   no such line, 1 it is one with no counterpart (the line of the other sign that is the same but for its commit), 2 it has one. The line the
+   judgement is made of is the one a workflow of the comment-stripped form has, which is no template, so the audit does not pass it (keyword: pins-check run line, bats#795) *)
+fn pipx_move {l:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{e:nat | e <= m}{p:nat | p <= e}{t:nat | p < t; t + 40 <= e}
+  (bv: !$A.borrow(byte, l, n), hunk_at: int h, m: int m, p: int p, e: int e, t: int t, sign: int): int = let
+  val q = spaces_end(bv, p, e)
+in
+  if ~lit_here(bv, q, e, "run: pipx run --spec \"git+https://github.com/", 45, 0) then 0
+  else if peek(bv, t - 1, e) <> 64 then 0
+  else if peek(bv, t + 40, e) <> 34 then 0
+  else if find_moved(bv, hunk_at, m, (if sign = 43 then 45 else 43), p, t - p, t + 40, e - (t + 40)) then 2
+  else 1
+end
+
 (* Whether bv[p, e) holds the text s from p on *)
 fn starts_at {l:agz}{n:pos}{e:nat | e <= n}{p:nat}{sn:nat}
   (bv: !$A.borrow(byte, l, n), p: int p, e: int e, s: string sn): bool =
@@ -727,10 +755,17 @@ fun workflow_lines {lc,lb:agz}{n:pos}{m:nat | m <= n}{h:nat | h <= m}{p:nat | p 
         in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) end)
       else if strict && ~uses_pin_line(bv, p + 1, e, t) then
         (if tpl then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) else let
-          val () = not_ok_head(path)
-          val () = print! ("a changed line is not a `uses: <owner>/<repo>/<path>@<40 hex> # <comment>` line: ")
-          val () = say_line(bv, p, e, m)
-        in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) end)
+          val moved = (if t <= p + 1 then 0 else pipx_move(bv, hunk_at, m, p + 1, e, t, c)): int
+        in
+          if moved = 2 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin)
+          else let
+            val () = not_ok_head(path)
+            val () = (if moved = 0 then print! ("a changed line is not a `uses: <owner>/<repo>/<path>@<40 hex> # <comment>` line: ")
+              else if c = 43 then print! ("a changed line is not the removed line with another commit: ")
+              else print! ("a changed line is not the added line with another commit: "))
+            val () = say_line(bv, p, e, m)
+          in workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin) end
+        end)
       else if c = 45 then workflow_lines(cmd, path, strict, tpl, bv, hunk_at, next, m, resolved, use_pin)
       else let
         val which = (if contains_text(bv, p + 1, e, "bats-lang/repository-prototype/") then 1
