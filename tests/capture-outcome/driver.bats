@@ -35,26 +35,7 @@ in
   | ~CaptureNotRun(errno) => println! (name, ": not-run")
 end
 
-(* The old form, kept beside the new one for a version (repository-prototype#381) *)
-fn play_old (): void = let
-  val (nul_x | exec) = $P.path_of_string_proved("sh")
-  val @(fz_x, bv_x) = $A.barr_freeze(exec)
-  var b1 = $B.create()
-  val () = bput_v(b1, "sh")
-  var b2 = $B.create()
-  val () = bput_v(b2, "-c")
-  var b3 = $B.create()
-  val () = bput_v(b3, "printf abc; exit 3")
-  val out = $A.alloc<byte>(4096)
-  val @(status, n) = run_cmd_capture(nul_x | bv_x, $L.list_vt_cons(mk_arg(b1),
-    $L.list_vt_cons(mk_arg(b2), $L.list_vt_cons(mk_arg(b3), $L.list_vt_nil()))), out)
-  val () = $A.cborrow_drop(fz_x, bv_x)
-  val () = $A.barr_free($A.barr_thaw(fz_x))
-  val () = $A.free<byte>(out)
-in println! ("old-form: status=", status, " len=", n) end
-
 implement main0 () = let
-  val () = play_old()
   val () = play("small", "printf abc")
   val () = play("empty", "true")
   val () = play("paused", "printf aaaa; sleep 0.3; printf bbbb")
