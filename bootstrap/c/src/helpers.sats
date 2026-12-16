@@ -2361,125 +2361,6 @@ fn tool_output_wide {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn check_emitted_flaws {lo,li:agz}{no:pos}{om:nat | om <= no; om <= 524288}{ni:pos}{im:nat | im <= ni; im <= 524288}
   (out_bv: !$A.borrow(byte, lo, no), out_len: int om, in_bv: !$A.borrow(byte, li, ni), in_len: int im): int
 
@@ -5029,7 +4910,7 @@ datavtype text_list(int) =
     text_cons(k + 1) of ($A.arr(byte, lb, cap), int n, text_list(k))
 
 
-fn rope_text(r: $B.rope): [k:nat] text_list(k)
+fn rope_text(r: $B.sized_rope): [k:nat] text_list(k)
 
 
 
@@ -5053,16 +4934,16 @@ fn text_list_free {k:nat} (cs: text_list(k)): void
 
 
 
-fn rput(r: !$B.rope, v: int): void
+fn rput(r: !$B.sized_rope, v: int): void
 
 
 
-fn rbput {sn:nat} (r: !$B.rope, s: string sn): void
+fn rbput {sn:nat} (r: !$B.sized_rope, s: string sn): void
 
 
 
 
-fn rput_int(r: !$B.rope, v: int): void
+fn rput_int(r: !$B.sized_rope, v: int): void
 
 
 
@@ -5377,27 +5258,6 @@ fn dats_when {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn, b: 
 
 
 
-fn instances_none {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn): void
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -5499,18 +5359,6 @@ fn instances_none {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn
 
 fn sats_moved {lp:agz}{np:pos}{pm:nat | pm <= np; pm <= 524288}
   (before: whole_file, path: !$A.borrow(byte, lp, np), pm: int pm): bool
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 

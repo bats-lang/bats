@@ -45,7 +45,7 @@ staload "lock.sats"
    the .dats at dats_bv, its directory made first (keyword: share-instance);
    true when written *)
 fn write_instances {l3:agz}{n3:pos}{m3:nat | m3 <= n3; m3 <= 524288}
-  (dats_bv: !$A.borrow(byte, l3, n3), sd: int m3, inst: $B.rope): bool = let
+  (dats_bv: !$A.borrow(byte, l3, n3), sd: int m3, inst: $B.sized_rope): bool = let
   val dbn = find_basename_start(dats_bv, 0, sd, ~1)
   val de = find_null_bv_from(dats_bv, 0, sd)
   var db : $B.builder_v = $B.create()
@@ -97,9 +97,9 @@ in
   | ~whole_ok(ar, piece, m, nbytes) => let
       val @(fz_src, bv_src) = $A.freeze<byte>(piece)
       val xs = lex_spans(bv_src, nbytes, m)
-      val sats = $B.rope_create()
+      val sats = $B.sized_rope_create()
       (* The .dats staloads its own .sats first *)
-      val dats = $B.rope_create()
+      val dats = $B.sized_rope_create()
       var hb : $B.builder_v = $B.create()
       val bn_start = find_basename_start(sats_bv, 0, ss, ~1)
       val bn_end = find_null_bv_from(sats_bv, bn_start, ss)
@@ -113,15 +113,15 @@ in
       val () = bput_v(hb, "staload BATS_SELF = \"./")
       val () = copy_to_builder_v(sats_bv, bn_start, bn_end, ss, hb)
       val () = bput_v(hb, "\"\n")
-      val () = $B.rope_append(dats, hb)
+      val () = $B.sized_rope_append(dats, hb)
       (* The shared implements, one directory down, line for line with the
          .bats: the prelude and the module's own .sats on its first line *)
-      val inst = $B.rope_create()
+      val inst = $B.sized_rope_create()
       var ib : $B.builder_v = $B.create()
       val () = bput_v(ib, "#include \"share/atspre_staload.hats\" staload \"./../")
       val () = copy_to_builder_v(sats_bv, bn_start, bn_end, ss, ib)
       val () = bput_v(ib, "\" ")
-      val () = $B.rope_append(inst, ib)
+      val () = $B.sized_rope_append(inst, ib)
       val @(pre_lines, safety_errors) =
         do_emit(bv_src, m, xs, build_target, owner, is_unsafe, sats, dats, inst)
       val () = spans_free(xs)

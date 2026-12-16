@@ -1,7 +1,7 @@
-staload "./wide.sats" staload _ = "./bats_instances/wide.dats"
+staload "./wide.sats"
 staload BATS_SELF = "./wide.sats"
-staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
-staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "array/src/lib.dats"
+staload "builder/src/lib.dats"
 (* wide -- an integer literal of 2 to the 29 or more in a static position, and a #define of one used
    there (keyword: wide literal) *)
 
@@ -10,9 +10,9 @@ staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
 staload A = "array/src/lib.sats"
 staload B = "builder/src/lib.sats"
 
-staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
-staload "lexer.sats" staload _ = "bats_instances/lexer.dats"
-staload "cases.sats" staload _ = "bats_instances/cases.dats"
+staload "helpers.sats"
+staload "lexer.sats"
+staload "cases.sats"
 
 (* ============================================================
    Findings (wide literal)
