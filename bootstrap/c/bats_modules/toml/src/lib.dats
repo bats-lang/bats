@@ -53,9 +53,19 @@ staload R = "result/src/lib.sats"
    API
    ============================================================ *)
 
+(* Parses input[0, len), but cuts silently: it copies min(len, TOML_MAX_BUF)
+   bytes and keeps the first TOML_MAX_ENTRIES entries (a [section] header is
+   an entry), and returns ok with no sign that anything was left out. Use
+   `parse_whole`, which says so. *)
+(* deprecated (parse-limits): kept one version beside parse_whole; removed by bats-lang/toml#48 *)
+
+
+
+
 (* Parses input[0, len) and says when the document does not fit: more
    than TOML_MAX_BUF bytes, or more than TOML_MAX_ENTRIES entries (a
-   [section] header is an entry). Nothing is cut silently (bats-lang/toml#46). *)
+   [section] header is an entry). Nothing is cut silently, which `parse`
+   does (bats-lang/toml#46); `parse` stays beside it for one version. *)
 
 
 
@@ -342,6 +352,10 @@ fn _parse_core {lb:agz}{n:pos}{l:nat | l <= n}
   val doc_buf2 = $A.thaw<byte>(fz_buf)
 
 in @(toml_doc_mk(doc_buf2, m, entries, nentries), over) end
+
+implement parse {lb}{n}{l} (input, len) = let
+  val @(doc, _) = _parse_core(input, len)
+in $R.ok(doc) end
 
 implement parse_whole {lb}{n}{l} (input, len) =
   if len > 65536 then Too_many_bytes()
@@ -897,15 +911,14 @@ fn _test_parse_free(): void = let
   val () = $A.set<byte>(input, 18, $A.int2byte(111))
   val () = $A.set<byte>(input, 19, $A.int2byte(34))
   val @(fz, bw) = $A.freeze<byte>(input)
-  val r = parse_whole(bw, 20)
+  val r = parse(bw, 20)
   val () = $A.drop<byte>(fz, bw)
   val input2 = $A.thaw<byte>(fz)
   val () = $A.free<byte>(input2)
 in
   case+ r of
-  | ~Whole(doc) => toml_free(doc)
-  | ~Too_many_bytes() => ()
-  | ~Too_many_entries() => ()
+  | ~$R.ok(doc) => toml_free(doc)
+  | ~$R.err(_) => ()
 end
 
 fn _test_parse_bare(): void = let
@@ -921,15 +934,14 @@ fn _test_parse_bare(): void = let
   val () = $A.set<byte>(input, 7, $A.int2byte(101))
   val () = $A.set<byte>(input, 8, $A.int2byte(10))
   val @(fz, bw) = $A.freeze<byte>(input)
-  val r = parse_whole(bw, 9)
+  val r = parse(bw, 9)
   val () = $A.drop<byte>(fz, bw)
   val input2 = $A.thaw<byte>(fz)
   val () = $A.free<byte>(input2)
 in
   case+ r of
-  | ~Whole(doc) => toml_free(doc)
-  | ~Too_many_bytes() => ()
-  | ~Too_many_entries() => ()
+  | ~$R.ok(doc) => toml_free(doc)
+  | ~$R.err(_) => ()
 end
 
 (* Static test: the length get returns indexes the caller's buffer *)

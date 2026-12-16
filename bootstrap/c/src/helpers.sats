@@ -523,8 +523,6 @@ datatype prelude_build = NoPreludeBuild | BuildsList | BuildsOption | BuildsStre
 
 
 
-
-
 fn prelude_build_is (build: prelude_build, kind: prelude_build): bool
 
 
@@ -1564,6 +1562,30 @@ fn mk_arg(b: $B.builder_v): $P.arg_entry
 
 fn rev_arg_list
   (xs: $L.listv($P.arg_entry), acc: $L.listv($P.arg_entry)): $L.listv($P.arg_entry)
+
+
+
+
+
+
+
+
+
+fn path_of_builder (b: $B.builder_v)
+  : [l:agz][n:pos | n <= $B.BUILDER_CAP + 1][cs:$A.cells][k:nat | k < n] ($P.NUL_AT(cs, n, k) | $A.barr(l, n, cs), int k)
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -5543,10 +5565,19 @@ fn sats_moved {lp:agz}{np:pos}{pm:nat | pm <= np; pm <= 524288}
 
 
 
-
-
-
 fn digests_forget (): void
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

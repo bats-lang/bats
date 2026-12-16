@@ -1683,7 +1683,7 @@ implement do_run {lb,le} (release, bin, blen, extra, elen, lk) = let
   val chosen = (case+ choice of NoBinary() => false | _ => true): bool
   val () = $A.drop<byte>(fz_n, bv_n)
   val () = $A.free<byte>($A.thaw<byte>(fz_n))
-  val (nul_ea | exec_a, exec_len) = $P.path_of_builder_proved(cmd)
+  val (nul_ea | exec_a, exec_len) = path_of_builder(cmd)
   val @(fz_ea, bv_ea) = $A.barr_freeze(exec_a)
 in
   if ~chosen then let

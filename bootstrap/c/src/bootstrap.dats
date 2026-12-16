@@ -254,7 +254,7 @@ in mk_arg(a) end
    dropped, its stdin and stderr are this process's; extra's NAME=VALUE are added
    to its environment *)
 fn program_ok (exe: $B.builder_v, argv: $L.listv($P.arg_entry), extra: $L.listv($P.arg_entry)): bool = let
-  val (nul | exec, _) = $P.path_of_builder_proved(exe)
+  val (nul | exec, _) = path_of_builder(exe)
   val @(fz_x, bv_x) = $A.barr_freeze(exec)
   val spawned = spawn_child_with(nul | bv_x, argv, extra, $P.inherit(), $P.dev_null(), $P.inherit())
   val ok = (case+ spawned of

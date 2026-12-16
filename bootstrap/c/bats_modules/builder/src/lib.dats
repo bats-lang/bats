@@ -91,8 +91,7 @@ macdef _BUILDER_CAP = 524288
    ============================================================ *)
 
 (* k chunks, each an array of BUILDER_CAP bytes whose first n hold text. The
-   published form, kept as it is. Deprecated (rope-chunks): removed by
-   builder#56. *)
+   published form, kept as it is until builder#56 removes it. *)
 
 
 
@@ -126,7 +125,7 @@ macdef _BUILDER_CAP = 524288
 
 
 (* ------------------------------------------------------------
-   The sized rope (rope-chunks, #51): a chunk is the builder's own array. It is a new
+   The sized rope (#51): a chunk is the builder's own array. It is a new
    type beside the rope above, which stays as published (builder#56
    removes that one), so nothing a dependent matches on changes.
    ------------------------------------------------------------ *)
