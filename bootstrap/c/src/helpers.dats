@@ -1890,40 +1890,6 @@ implement timestamp_to_calver(ts) = let
   val y2 = (if m <= 2 then $AR.add_int_int(y, 1) else y): int
 in @(y2, m, d, secs_of_day) end
 
-(* Deprecated (capture area): the output longer than the buffer is not told from one that fits; removal bats#461. Run a command and capture stdout into outbuf. Returns @(exit_code,
-   stdout_len); the exit code is -errno when the command could not be
-   run (Rust: Command::output's Err). *)
-
-
-
-
-
-implement run_cmd_capture (nul | exec_bv, argv, outbuf) = let
-  val sr = spawn_child(nul | exec_bv, argv,
-    $P.dev_null(), $P.pipe_new(), $P.pipe_new())
-in
-  case+ sr of
-  | ~$R.ok(sp) => let
-      val+ ~$P.spawn_pipes_mk(child, sin_p, sout_p, serr_p) = sp
-      val () = $P.pipe_end_close(sin_p)
-      val+ ~$P.pipe_fd(out_fd) = sout_p
-      val out_r = $F.file_read(out_fd, outbuf, 4096)
-      val olen = (case+ out_r of
-        | ~$R.ok(n) => n | ~$R.err(_) => 0): [k:nat | k <= 4096] int k
-      val ocr = $F.file_close(out_fd)
-      val () = $R.discard<int><$F.io_error>(ocr)
-      val+ ~$P.pipe_fd(err_fd) = serr_p
-      val eb = $A.alloc<byte>(4096)
-      val err_r = $F.file_read(err_fd, eb, 4096)
-      val () = (case+ err_r of | ~$R.ok(_) => () | ~$R.err(_) => ())
-      val ecr = $F.file_close(err_fd)
-      val () = $R.discard<int><$F.io_error>(ecr)
-      val () = $A.free<byte>(eb)
-      val ec = wait_exit_status(child)
-    in @(ec, olen) end
-  | ~$R.err(e) => @(0 - e, 0)
-end
-
 (* How a captured run went (capture area: bats#444). The child's stdout is
    read to its end, so bats never closes the pipe under a writer (no
    SIGPIPE, no race on the exit status); the first 4096 bytes are kept.
@@ -4949,13 +4915,13 @@ end
 
 
 implement rope_text(r) = let
-  fun rev {a,b:nat} .<a>. (cs: $B.rope_sized_list(a), acc: text_list(b)): text_list(a + b) =
+  fun rev {a,b:nat} .<a>. (cs: $B.rope_list(a), acc: text_list(b)): text_list(a + b) =
     case+ cs of
-    | ~$B.rope_sized_nil() => acc
-    | ~$B.rope_sized_cons(x, n, tl) => rev(tl, text_cons(x, n, acc))
+    | ~$B.rope_nil() => acc
+    | ~$B.rope_cons(x, n, tl) => rev(tl, text_cons(x, n, acc))
 in
   case+ r of
-  | ~$B.SizedRope(cs, b) => let
+  | ~$B.Rope(cs, b) => let
       val @(last, last_len) = $B.into_arr(b)
     in rev(cs, text_cons(last, last_len, text_nil())) end
 end
@@ -4972,11 +4938,11 @@ in loop(cs) end
 
 
 
-implement rput(r, v) = $B.sized_rope_put(r, $AR.low_byte(v))
+implement rput(r, v) = $B.rope_put(r, $AR.low_byte(v))
 
 
 
-implement rbput(r, s) = $B.sized_rope_bput(r, s)
+implement rbput(r, s) = $B.rope_bput(r, s)
 
 (* v in decimal *)
 
@@ -4984,7 +4950,7 @@ implement rbput(r, s) = $B.sized_rope_bput(r, s)
 implement rput_int(r, v) = let
   var b : $B.builder_v = $B.create()
   val () = put_int_v(b, v)
-in $B.sized_rope_append(r, b) end
+in $B.rope_append(r, b) end
 
 (* Whether a[0, m) and b[0, m) hold the same bytes, from j on *)
 fun same_bytes {la,lb:agz}{na,nb:pos}{m:nat | m <= na; m <= nb}{j:nat | j <= m} .<m - j>.

@@ -14,15 +14,22 @@ SRCS := $(shell find . -name '*_dats.c') _bats_native_runtime.c
 DEBUG_OBJS := $(SRCS:.c=_debug.o)
 RELEASE_OBJS := $(SRCS:.c=_release.o)
 
+# Modules from an archive: only those the entry reaches link, not a deleted module's C (bats#790)
+LINKED := _bats_entry_% _bats_native_runtime_%
+
 all: debug/bats release/bats
 
 debug/bats: $(DEBUG_OBJS)
 	mkdir -p debug
-	$(CC) -o $@ $^ -g -O0
+	rm -f debug/modules.a
+	$(AR) rcs debug/modules.a $(filter-out $(LINKED),$^)
+	$(CC) -o $@ $(filter $(LINKED),$^) debug/modules.a -g -O0
 
 release/bats: $(RELEASE_OBJS)
 	mkdir -p release
-	$(CC) -o $@ $^ -O2
+	rm -f release/modules.a
+	$(AR) rcs release/modules.a $(filter-out $(LINKED),$^)
+	$(CC) -o $@ $(filter $(LINKED),$^) release/modules.a -O2
 
 PREFIX ?= $(HOME)/.bats
 

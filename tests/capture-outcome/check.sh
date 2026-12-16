@@ -20,7 +20,6 @@ cd "$TMP/app"
 "$BATS" build --repository "$REPO" > "$TMP/build.log" 2>&1 || { cat "$TMP/build.log"; fail "the driver did not build"; }
 ./dist/debug/capture-outcome > "$TMP/got" 2>&1 || { cat "$TMP/got"; fail "the driver failed"; }
 cat > "$TMP/want" <<'WANT'
-old-form: status=3 len=3
 small: fits 3
 empty: fits 0
 paused: fits 8
