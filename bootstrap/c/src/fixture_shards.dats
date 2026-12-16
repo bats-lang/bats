@@ -91,23 +91,6 @@ fn exact_path (b: $B.builder_v): [l:agz][n:pos | n <= 524289] @($A.arr(byte, l, 
   val () = $A.free<byte>($A.thaw<byte>(fz))
 in @(grown, len + 1) end
 
-(* The builder's text as a NUL-terminated path for spawn: the NUL is the byte after the text *)
-fn spawn_path (b: $B.builder_v)
-  : [l:agz][n:pos][cs:$A.cells][k:nat | k < n] ($P.NUL_AT(cs, n, k) | $A.barr(l, n, cs), int k) = let
-  val @(small, len) = $B.into_arr(b)
-  val grown = $A.alloc<byte>(len + 1)
-  val @(fz, bv) = $A.freeze<byte>(small)
-  val @(text, rest) = $A.borrow_split<byte>(fz, bv, len)
-  val () = $A.write_borrow(grown, 0, text, len)
-  val () = $A.drop<byte>(fz, $A.borrow_join<byte>(fz, text, rest))
-  val () = $A.free<byte>($A.thaw<byte>(fz))
-  val (cells | a) = $A.barr_of_arr(grown)
-  val (set | a) = $A.barr_set(a, len, 0)
-  prval len_ok = $A.setc_len(set, cells)
-  prval nul_ok = $A.setc_nth_same(set)
-  prval nul = $P.NUL_mk(len_ok, nul_ok)
-in (nul | a, len) end
-
 fn path_exists (path: $B.builder_v): bool = let
   val @(pa, pn) = exact_path(path)
   val @(fz, bv) = $A.freeze<byte>(pa)
@@ -456,7 +439,7 @@ in @(program, reverse_args(reversed, $L.list_vt_nil())) end
 (* The program run with this process's streams and environment; its exit status, 127 when it did not start *)
 fn spawn_wait (command: $B.builder_v): int = let
   val @(program, argv) = command_parts(command)
-  val (nul | exec, _) = spawn_path(program)
+  val (nul | exec, _) = $P.path_of_builder_proved(program)
   val @(fz, bv) = $A.barr_freeze(exec)
   val spawned = $P.spawn_inherit_env_proved(nul | bv, argv, $P.dev_null(), $P.inherit(), $P.inherit())
     : $R.result($P.spawn_pipes(false, false, false), int)
