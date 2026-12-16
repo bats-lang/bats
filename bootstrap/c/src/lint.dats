@@ -241,25 +241,28 @@ fun plant_xs {k:nat} .<k>. (out: !$B.builder_v >> $B.builder_v, k: int k): void 
     val () = put_char_v(out, 120)
   in plant_xs(out, k - 1) end
 
-fun plant_lines {sn:nat}{i:nat | i <= sn} .<sn - i>.
-  (s: string sn, sn: int sn, i: int i, w: int, digits: bool, last_newline: bool,
+(* a byte's digit value, or -1 when it is no digit (keyword: lint tests) *)
+fn digit_of {c:int} (c: int c): [d:int | d >= ~1; d <= 9] int d =
+  if c < 48 then ~1 else if c > 57 then ~1 else c - 48
+
+fun plant_lines {sn:nat}{i:nat | i <= sn}{wv:nat | wv < 1000000} .<sn - i>.
+  (s: string sn, sn: int sn, i: int i, w: int wv, digits: bool, last_newline: bool,
    out: !$B.builder_v >> $B.builder_v): void =
   if i >= sn then
     (if digits then let
-       val k = g1ofg0(w)
-       val () = (if k >= 0 then plant_xs(out, k) else ())
+       val () = plant_xs(out, w)
      in (if last_newline then put_newline_v(out) else ()) end
      else ())
   else let
-    val c = char2int0(string_get_at(s, i))
+    val d = digit_of(char2int1(string_get_at(s, i)))
   in
-    if c >= 48 && c <= 57 then
-      plant_lines(s, sn, i + 1, (if w < 100000 then w * 10 + c - 48 else w), true, last_newline,
+    if d >= 0 then
+      plant_lines(s, sn, i + 1,
+        (if w < 100000 then w * 10 + d else w): [v:nat | v < 1000000] int v, true, last_newline,
         out)
     else let
       val () = (if digits then let
-          val k = g1ofg0(w)
-          val () = (if k >= 0 then plant_xs(out, k) else ())
+          val () = plant_xs(out, w)
         in put_newline_v(out) end
         else ())
     in plant_lines(s, sn, i + 1, 0, false, last_newline, out) end
