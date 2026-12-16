@@ -553,9 +553,9 @@ fn byte_before {l:agz}{n:pos}{p:nat}
 
 (* Each test in the code src[p, e): "fn", a name, "()", appended to out
    as <targets><name>NUL (targets_byte); the number of them *)
-fun scan_tests {l:agz}{n:pos}{p:nat | p <= n} .<n - p>.
+fun scan_tests {l:agz}{n:pos}{p:nat | p <= n}{k:nat} .<n - p>.
   (src: !$A.borrow(byte, l, n), p: int p, e: int, max: int n, targets: test_targets,
-   out: !$B.builder_v >> $B.builder_v, k: int): int =
+   out: !$B.builder_v >> $B.builder_v, k: int k): [r:nat] int r =
   if p >= e then k
   else if p >= max then k
   else let
@@ -588,9 +588,9 @@ fun scan_tests {l:agz}{n:pos}{p:nat | p <= n} .<n - p>.
   end
 
 (* scan_tests over the code span src[ss, se) *)
-fn scan_span {l:agz}{n:pos}
+fn scan_span {l:agz}{n:pos}{k:nat}
   (src: !$A.borrow(byte, l, n), ss: pos_t, se: int, max: int n, targets: test_targets,
-   out: !$B.builder_v >> $B.builder_v, k: int): int =
+   out: !$B.builder_v >> $B.builder_v, k: int k): [r:nat] int r =
   if ss < 0 then k
   else if ss > max then k
   else scan_tests(src, ss, se, max, targets, out, k)
@@ -605,9 +605,9 @@ fn next_run {ns:int} (sp: !span(ns), run: test_targets): test_targets =
 
 (* The tests sp holds when it is code in a $UNITTEST.run block of the
    targets run (some), appended to out; k plus their number *)
-fn span_tests {ls:agz}{ns:pos}
+fn span_tests {ls:agz}{ns:pos}{k:nat}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, sp: !span(ns), run: test_targets,
-   out: !$B.builder_v >> $B.builder_v, k: int): int =
+   out: !$B.builder_v >> $B.builder_v, k: int k): [r:nat] int r =
   case+ run of
   | NoTestTargets() => k
   | _ => (case+ sp of
@@ -617,9 +617,9 @@ fn span_tests {ls:agz}{ns:pos}
 (* The tests of the $UNITTEST.run blocks among xs, in order, appended
    to out as <targets><name>NUL (targets_byte); run: the targets of the
    block xs starts in, or none *)
-fun collect_spans {ls:agz}{ns:pos}{k:nat} .<k>.
+fun collect_spans {ls:agz}{ns:pos}{k:nat}{c:nat} .<k>.
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   run: test_targets, out: !$B.builder_v >> $B.builder_v, n: int): int =
+   run: test_targets, out: !$B.builder_v >> $B.builder_v, n: int c): [r:nat] int r =
   case+ xs of
   | spans_nil() => n
   | spans_cons(sp, tl) => let
@@ -632,7 +632,7 @@ fun collect_spans {ls:agz}{ns:pos}{k:nat} .<k>.
    block's code. *)
 #pub fn collect_tests {ls:agz}{ns:pos}{k:nat}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   out: !$B.builder_v >> $B.builder_v): int
+   out: !$B.builder_v >> $B.builder_v): [r:nat] int r
 
 implement collect_tests (src, src_max, xs, out) =
   collect_spans(src, src_max, xs, NoTestTargets(), out, 0)
@@ -674,14 +674,12 @@ fun put_dispatch {l:agz}{nt:pos}{m:nat | m <= nt}{p:nat | p <= m}{lo,hi:nat | lo
     val () = put_dispatch(t, m, entry_after(t, m, p, mid - lo), mid, hi, dats)
   in rbput(dats, ")") end
 
-(* When there are k > 0 tests t[0, tlen): the declaration of
+(* When there are n > 0 tests t[0, tlen): the declaration of
    __bats_test to sats, its implementation to dats; an i outside
-   [0, k) is false *)
-fn put_dispatch_decl {l:agz}{nt:pos}{tlen:nat | tlen <= nt}
-  (k: int, t: !$A.borrow(byte, l, nt), tlen: int tlen,
-   sats: !$B.sized_rope, dats: !$B.sized_rope): void = let
-  val n = g1ofg0(k)
-in
+   [0, n) is false *)
+fn put_dispatch_decl {l:agz}{nt:pos}{tlen:nat | tlen <= nt}{n:nat}
+  (n: int n, t: !$A.borrow(byte, l, nt), tlen: int tlen,
+   sats: !$B.sized_rope, dats: !$B.sized_rope): void =
   if n <= 0 then ()
   else let
     val () = rbput(sats, "\nfun __bats_test (i: int): bool\n")
@@ -690,7 +688,6 @@ in
     val () = rbput(dats, " then false\n  else ")
     val () = put_dispatch(t, tlen, 0, 0, n, dats)
   in rbput(dats, "\n") end
-end
 
 (* A module that keeps its tests (keeps_unittest) declares
    __bats_test (i: int): bool, which runs its i-th test (in source
