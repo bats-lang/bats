@@ -1,11 +1,11 @@
-staload "./facts.sats"
+staload "./facts.sats" staload _ = "./bats_instances/facts.dats"
 staload BATS_SELF = "./facts.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "file/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* facts -- the commit a build is made from, as a module bats writes
    (bats-lang/bats#250).
 
@@ -44,7 +44,7 @@ staload L = "list/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
 
 (* sh -c script, its stdout into out: its exit status and the length *)
 fn sh_capture {sn:nat}{lo:agz} (script: string sn, out: !$A.arr(byte, lo, 4096)): @(int, [k:nat | k <= 4096] int k) = let
@@ -204,6 +204,7 @@ implement write_facts () =
         in bput_v(dats, ")") end)
       val () = put_char_v(dats, 10)
       val () = dats_when(sats_ok, "build/src/_bats_facts.dats", dats)
+      val () = instances_none(sats_ok, "build/src/bats_instances/_bats_facts.dats")
       val () = $A.drop<byte>(fz_o, bv_o)
       val () = $A.drop<byte>(fz_o2, bv_o2)
       val () = $A.free<byte>($A.thaw<byte>(fz_o2))

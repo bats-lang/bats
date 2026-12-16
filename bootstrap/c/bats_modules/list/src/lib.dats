@@ -1,4 +1,4 @@
-staload "./lib.sats"
+staload "./lib.sats" staload _ = "./bats_instances/lib.dats"
 staload BATS_SELF = "./lib.sats"
 (* list -- singly-linked linear lists *)
 
