@@ -213,6 +213,9 @@ fun same_range {bv_cap:pos}{cv_cap:pos} {l:agz}{m:agz}{la:nat}{j:nat | j <= la}{
 (* The bytes b holds *)
 fn bytes_in (b: !$B.builder_v >> $B.builder_v): int = $B.length(b)
 
+(* The bytes b holds, with the count in the type (builder's length is int(n)), so an offset into b needs no g1ofg0 *)
+fn bytes_in_counted (b: !$B.builder_v >> $B.builder_v): [n:nat] int n = $B.length(b)
+
 (* bv[a, b) appended to out *)
 fun put_range {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len} .<len - p>.
   (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p, b: xi, out: !$B.builder_v >> $B.builder_v): void =
@@ -3599,7 +3602,7 @@ in
       val has_memo = (o.memo_s >= 0): bool
       val () = (if has_memo then put_absolute(bv, o.memo_s, o.memo_e, bv_cw, cwn, cb) else ())
       val () = put_char_v(cb, 0)
-      val off_since = g1ofg0(bytes_in(cb))
+      val off_since = bytes_in_counted(cb)
       val has_since = (o.since_s >= 0): bool
       val () = (if has_since then copy_to_builder_v(bv, o.since_s, o.since_e, 65536, cb) else ())
       val () = put_char_v(cb, 0)
