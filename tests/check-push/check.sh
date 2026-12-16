@@ -8,6 +8,8 @@
 #   3 memory    BATS_PATSOPT_MEM_MB is 4096, what the setup action sets for CI
 # A fixture for each class, each failing in its own, and the all-good case passing. Detail:
 # .claude/rules/check-push.md.
+# bats build-named (bats#669, keyword: build-named), which builds a compiler check 2 accepts: tests/build-named,
+# a test written in bats on the test driver (bats#760), built with this bats and the repository and run.
 # usage: tests/check-push/check.sh <bats-binary> <repository-dir>
 set -u
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -184,3 +186,13 @@ check "$NAMED" 4096 --repository
 check "$NAMED" 4096 --repository "$PKG" extra
 [ "$status" -eq 2 ] || fail "an extra argument: status $status, wanted 2"
 echo "ok   arguments"
+
+# build-named: tests/build-named, a test written in bats on the test driver (bats#760), built here and run
+NAMED_TEST=$PROJECT/tests/build-named
+REPOSITORY_DIR=$(cd "$REPOSITORY" && pwd)
+(cd "$NAMED_TEST" && "$BATS" build --repository "$REPOSITORY_DIR") > "$TMP/out" 2> "$TMP/err" || fail "the build-named test did not build"
+if ! "$NAMED_TEST/dist/debug/build_named_test" "$BATS" "$REPOSITORY_DIR" "$PROJECT"; then
+  echo "FAIL: a case of the build-named test failed" >&2
+  exit 1
+fi
+echo "ok   bats build-named: every case of tests/build-named"
