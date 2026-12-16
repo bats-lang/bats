@@ -379,6 +379,14 @@ fn sorted_bats_files_m (dir: $B.builder_v)
 
 
 
+fn sorted_files_m (dir: $B.builder_v)
+  : [n:nat | n <= $B.BUILDER_CAP][cap:pos | n <= cap; cap <= $B.BUILDER_CAP][l:agz] @($A.arr(byte, l, cap), int n)
+
+
+
+
+
+
 
 
 
