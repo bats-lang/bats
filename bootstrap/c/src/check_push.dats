@@ -418,8 +418,8 @@ fn report_compiler (result: compiler_result): bool =
   | CompilerIsPin() => true
   | CompilerPinUnreadable() => say_fix("restore .github/bats-version: the commit of bats-lang/bats that CI builds")
   | CompilerPinNotCommit() => say_fix("write the commit of bats-lang/bats that CI builds in .github/bats-version, 40 lowercase hex digits")
-  | CompilerUnnamed() => say_fix("build the compiler of the commit of .github/bats-version with itself, in a checkout of bats at that commit: make -C bootstrap/c debug/bats, then BATS_COMMIT=<that commit> bootstrap/c/debug/bats build --repository <dir>, and put dist/debug first on PATH")
-  | CompilerOther() => say_fix("build the compiler of the commit of .github/bats-version with itself, in a checkout of bats at that commit: make -C bootstrap/c debug/bats, then BATS_COMMIT=<that commit> bootstrap/c/debug/bats build --repository <dir>, and put dist/debug first on PATH")
+  | CompilerUnnamed() => say_fix("build the compiler of the commit of .github/bats-version, in a checkout of bats at that commit: make -C bootstrap/c debug/bats, then bootstrap/c/debug/bats build-named --only debug --repository <dir>, and put dist/debug first on PATH")
+  | CompilerOther() => say_fix("build the compiler of the commit of .github/bats-version, in a checkout of bats at that commit: make -C bootstrap/c debug/bats, then bootstrap/c/debug/bats build-named --only debug --repository <dir>, and put dist/debug first on PATH")
 
 (* ------------------------------------------------------------------ *)
 (* Check 3, memory: BATS_PATSOPT_MEM_MB is what CI runs with (keyword: check-push) *)
