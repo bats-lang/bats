@@ -1,13 +1,13 @@
-staload "./mutate.sats" staload _ = "./bats_instances/mutate.dats"
+staload "./mutate.sats"
 staload BATS_SELF = "./mutate.sats"
-staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
-staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
-staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
-staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
-staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
-staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
-staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
-staload "sha256/src/lib.dats" staload _ = "sha256/src/bats_instances/lib.dats"
+staload "array/src/lib.dats"
+staload "builder/src/lib.dats"
+staload "env/src/lib.dats"
+staload "file/src/lib.dats"
+staload "list/src/lib.dats"
+staload "process/src/lib.dats"
+staload "result/src/lib.dats"
+staload "sha256/src/lib.dats"
 (* mutate -- bats mutate: the false variants of each lemma of a module must be rejected by the compiler
    (bats-lang/bats#663, from quire's tests/static/mutation_check.py, quire#594; keyword: mutate).
 
@@ -32,8 +32,8 @@ staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 staload SHA = "sha256/src/lib.sats"
 
-staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
-staload "docs.sats" staload _ = "bats_instances/docs.dats"
+staload "helpers.sats"
+staload "docs.sats"
 
 (* A position in a text of k bytes (keyword: mutate) *)
 typedef ps(k:int) = [p:nat | p <= k] int p

@@ -523,8 +523,6 @@ datatype prelude_build = NoPreludeBuild | BuildsList | BuildsOption | BuildsStre
 
 
 
-
-
 fn prelude_build_is (build: prelude_build, kind: prelude_build): bool
 
 
@@ -2024,125 +2022,6 @@ fn tool_output {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
 fn tool_output_wide {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
   (name: string sn, rest: $L.listv($P.arg_entry), out: !$A.arr(byte, lo, 65536))
   : @(int, [k:nat | k <= 65536] int k, bool)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -5377,27 +5256,6 @@ fn dats_when {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn, b: 
 
 
 
-fn instances_none {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn): void
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -5707,22 +5565,19 @@ fn sats_moved {lp:agz}{np:pos}{pm:nat | pm <= np; pm <= 524288}
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn digests_forget (): void
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

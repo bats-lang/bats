@@ -328,51 +328,6 @@ fn preprocess_one
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 datavtype emit_call =
   | EmitRan of ()
   | EmitNotCalled of ()
@@ -384,14 +339,6 @@ datavtype emit_call =
 
 
 fn emit_main (): emit_call
-
-
-
-
-
-
-
-
 
 
 

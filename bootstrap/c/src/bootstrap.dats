@@ -1,12 +1,12 @@
-staload "./bootstrap.sats" staload _ = "./bats_instances/bootstrap.dats"
+staload "./bootstrap.sats"
 staload BATS_SELF = "./bootstrap.sats"
-staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
-staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
-staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
-staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
-staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
-staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
-staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "array/src/lib.dats"
+staload "builder/src/lib.dats"
+staload "env/src/lib.dats"
+staload "file/src/lib.dats"
+staload "list/src/lib.dats"
+staload "process/src/lib.dats"
+staload "result/src/lib.dats"
 (* bootstrap -- bats _bootstrap <repository> [<out>]: bootstrap/c, the C seed of the
    compiler, made from the sources and normalized so it is byte-identical on every
    machine (bats-lang/bats#665; keyword: bootstrap-seed). Internal: not in bats's usage. *)
@@ -21,11 +21,11 @@ staload L = "list/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
-staload "pins.sats" staload _ = "bats_instances/pins.dats"
-staload "cache.sats" staload _ = "bats_instances/cache.dats"
-staload "lock.sats" staload _ = "bats_instances/lock.dats"
-staload "merge_proof.sats" staload _ = "bats_instances/merge_proof.dats"
+staload "helpers.sats"
+staload "pins.sats"
+staload "cache.sats"
+staload "lock.sats"
+staload "merge_proof.sats"
 
 (* ------------------------------------------------------------------ *)
 (* Names (keyword: bootstrap-seed) *)
