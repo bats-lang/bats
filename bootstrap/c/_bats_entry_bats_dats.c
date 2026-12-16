@@ -136,7 +136,7 @@ mainats_0_void() ;
 #endif // end of [QUALIFIED]
 
 /*
-build/_bats_entry_bats.dats: 1687(line=51, offs=17) -- 1707(line=51, offs=37)
+build/_bats_entry_bats.dats: 1713(line=52, offs=17) -- 1733(line=52, offs=37)
 */
 /*
 local: 
@@ -153,11 +153,11 @@ mainats_0_void()
 /* tmpvardeclst(end) */
 ATSfunbody_beg()
 /*
-emit_instr: loc0 = build/_bats_entry_bats.dats: 1681(line=51, offs=11) -- 1707(line=51, offs=37)
+emit_instr: loc0 = build/_bats_entry_bats.dats: 1707(line=52, offs=11) -- 1733(line=52, offs=37)
 */
 ATSINSflab(__patsflab_main_0_void):
 /*
-emit_instr: loc0 = build/_bats_entry_bats.dats: 1692(line=51, offs=22) -- 1707(line=51, offs=37)
+emit_instr: loc0 = build/_bats_entry_bats.dats: 1718(line=52, offs=22) -- 1733(line=52, offs=37)
 */
 ATSINSmove_void(tmpret0, build_057_src_057_bin_057_bats_056_sats____BATS_main0()) ;
 
@@ -293,6 +293,10 @@ ATSdynloadflag_init(build_057_src_057_lexer_056_dats__dynloadflag) ;
 ATSextern()
 atsvoid_t0ype
 build_057_src_057_lexer_056_dats__dynload(/*void*/) ;
+ATSdynloadflag_init(build_057_src_057_lint_056_dats__dynloadflag) ;
+ATSextern()
+atsvoid_t0ype
+build_057_src_057_lint_056_dats__dynload(/*void*/) ;
 ATSdynloadflag_init(build_057_src_057_lock_056_dats__dynloadflag) ;
 ATSextern()
 atsvoid_t0ype
@@ -418,6 +422,7 @@ ATSdynloadfcall(build_057_src_057_fixtures_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_helpers_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_inputs_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_lexer_056_dats__dynload) ;
+ATSdynloadfcall(build_057_src_057_lint_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_lock_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_merge_group_run_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_merge_proof_056_dats__dynload) ;
