@@ -349,7 +349,7 @@ fn report_locks (result: locks_result): bool =
   | LocksPassed() => true
   | LocksPinUnreadable() => say_fix("restore .github/repository-version: the commit of bats-lang/repository-prototype that CI clones")
   | LocksPinNotCommit() => say_fix("write the commit of bats-lang/repository-prototype that CI clones in .github/repository-version, 40 lowercase hex digits")
-  | LocksNoRepository() => say_fix("name a clone of bats-lang/repository-prototype: bats check-push --repository <dir>, or BATS_REPOSITORY (an env file read by bats with-env)")
+  | LocksNoRepository() => say_fix("name a clone of bats-lang/repository-prototype: bats check-push --repository <dir>, or BATS_REPOSITORY (an env file read by dotenv run)")
   | LocksRepositoryLacksPin() => say_fix("fetch the commit into the clone: git -C <repository> fetch origin <the commit>")
   | LocksListingFailed() => say_fix("run bats check-push at the root of a git repository")
   | LocksListingTooLong() => say_fix("keep fewer bats.lock files in the tree, or run the checks of each directory of its own")
@@ -453,8 +453,8 @@ in result end
 fn report_memory (result: memory_result): bool =
   case+ result of
   | MemoryIsCi() => true
-  | MemoryUnset() => say_fix("set BATS_PATSOPT_MEM_MB=4096 in the pushing shell (an env file read by bats with-env): a patsopt that needs more fails in CI as it does with this cap")
-  | MemoryOther() => say_fix("set BATS_PATSOPT_MEM_MB=4096 in the pushing shell (an env file read by bats with-env): a patsopt that needs more fails in CI as it does with this cap")
+  | MemoryUnset() => say_fix("set BATS_PATSOPT_MEM_MB=4096 in the pushing shell (an env file read by dotenv run): a patsopt that needs more fails in CI as it does with this cap")
+  | MemoryOther() => say_fix("set BATS_PATSOPT_MEM_MB=4096 in the pushing shell (an env file read by dotenv run): a patsopt that needs more fails in CI as it does with this cap")
 
 (* ------------------------------------------------------------------ *)
 
