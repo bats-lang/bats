@@ -1567,30 +1567,6 @@ fun _rev_arg_list {n:nat} .<n>.
 
 implement rev_arg_list (xs, acc) = _rev_arg_list(xs, acc)
 
-(* The builder's text as a NUL-terminated path: its bytes copied into an
-   array one longer (the NUL is its last byte, at index len, so the array
-   always has room for it whatever the builder's capacity is). The copy is
-   exact: len + 1 bytes. into_arr returns the builder's own buffer, which is
-   its capacity (grown from 64 bytes up to BUILDER_CAP), so the copy is what
-   makes the path's size exact; the buffer is not given to spawn. *)
-
-
-
-implement path_of_builder (b) = let
-  val @(small, len) = $B.into_arr(b)
-  val grown = $A.alloc<byte>(len + 1)
-  val @(fz, bv) = $A.freeze<byte>(small)
-  val @(text, rest) = $A.borrow_split<byte>(fz, bv, len)
-  val () = $A.write_borrow(grown, 0, text, len)
-  val () = $A.drop<byte>(fz, $A.borrow_join<byte>(fz, text, rest))
-  val () = $A.free<byte>($A.thaw<byte>(fz))
-  val (cells | a) = $A.barr_of_arr(grown)
-  val (set | a) = $A.barr_set(a, len, 0)
-  prval len_ok = $A.setc_len(set, cells)
-  prval nul_ok = $A.setc_nth_same(set)
-  prval nul = $P.NUL_mk(len_ok, nul_ok)
-in (nul | a, len) end
-
 (* Split a null-separated builder into a list of arg_entries *)
 
 
@@ -2936,7 +2912,7 @@ implement patsopt_start(ph, phlen, out_bv, out_len, in_bv, in_len, slot, say) =
   val () = (if capped then bput_v(exec_b, "sh") else let
       val () = copy_to_builder_v(ph, 0, phlen, 12288, exec_b)
     in bput_v(exec_b, "/bin/patsopt") end)
-  val (nul_exec | exec_a, _) = path_of_builder(exec_b)
+  val (nul_exec | exec_a, _) = $P.path_of_builder_proved(exec_b)
   val @(fz_exec, bv_exec) = $A.barr_freeze(exec_a)
   var b2 = $B.create()
   val () = bput_v(b2, "-IATS")
@@ -4361,7 +4337,7 @@ in
     var a0 : $B.builder_v = $B.create()
     val _ = self_exe_put(a0)
     val argv = $L.list_vt_cons(mk_arg(a0), split_null_to_list(rest))
-    val (nul_exec | exec, _) = path_of_builder(eb)
+    val (nul_exec | exec, _) = $P.path_of_builder_proved(eb)
     val @(fz_exec, bv_exec) = $A.barr_freeze(exec)
     (* the oldest jobs end first, so no more than j children run (build-jobs) *)
     val () = cc_pool_room()
