@@ -17,7 +17,6 @@ dist/debug/bats build --repository /home/moshez/src/bats-lang/repository-prototy
 
 ## Bootstrap seed
 
-`bootstrap/c/` is the checked-in C output of the compiler (`bats build --to-c`), normalized by `scripts/bootstrap-c.sh` so it is byte-identical on every machine. It is the only thing needed to get a working `bats` from scratch:
 
 ```bash
 cp -R bootstrap/c /tmp/seed && make -C /tmp/seed debug/bats
@@ -30,7 +29,6 @@ gh run download <run id> --name bootstrap-c-regenerated-<head sha> --dir /tmp/bo
 rm -rf bootstrap/c && cp -R /tmp/bootstrap-c-new bootstrap/c
 ```
 
-`scripts/bootstrap-c.sh dist/debug/bats ../repository-prototype` is the command the artifact is made by.
 
 CI builds the compiler from `bootstrap/c`, regenerates, and fails if the result differs. It also checks the fixpoint (the compiler built by itself emits the same C). Never edit `bootstrap/c/` by hand.
 
@@ -146,7 +144,6 @@ A comment states its reason in one line and names the area by keyword; the detai
 | `.claude/rules/capture.md` | Captured runs: the outcome of a child whose output is longer than the buffer (#444) |
 | `.claude/rules/build-jobs.md` | Parallel compiles: `--jobs`, the pool, the barrier (#554) |
 | `.claude/rules/patsopt-jobs.md` | Parallel patsopt: `--jobs` for the module runs (#563) |
-| `.claude/rules/affected.md` | The affected rule: which jobs of check.yml a change runs (#481) |
 | `.claude/rules/merge-proof.md` | The main-merge ruling as a command: bats merge-proof (#530) |
 | `.claude/rules/pins-check.md` | What the review of a pure pin or relock pull request verifies, as a command: bats pins-check (#427) |
 | `.claude/rules/keep-on-fail.md` | Test temp directories: `tests/keep-on-fail.sh` (#478) |

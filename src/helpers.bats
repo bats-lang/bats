@@ -1875,40 +1875,6 @@ implement timestamp_to_calver(ts) = let
   val y2 = (if m <= 2 then $AR.add_int_int(y, 1) else y): int
 in @(y2, m, d, secs_of_day) end
 
-(* Deprecated (capture area): the output longer than the buffer is not told from one that fits; removal bats#461. Run a command and capture stdout into outbuf. Returns @(exit_code,
-   stdout_len); the exit code is -errno when the command could not be
-   run (Rust: Command::output's Err). *)
-#pub fn run_cmd_capture {le:agz}{lo:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
-  (nul: $P.NUL_AT(cs, ne, k) | exec_bv: !$A.cborrow(le, ne, cs),
-   argv: $L.listv($P.arg_entry),
-   outbuf: !$A.arr(byte, lo, 4096)): @(int, [k:nat | k <= 4096] int k)
-
-implement run_cmd_capture (nul | exec_bv, argv, outbuf) = let
-  val sr = spawn_child(nul | exec_bv, argv,
-    $P.dev_null(), $P.pipe_new(), $P.pipe_new())
-in
-  case+ sr of
-  | ~$R.ok(sp) => let
-      val+ ~$P.spawn_pipes_mk(child, sin_p, sout_p, serr_p) = sp
-      val () = $P.pipe_end_close(sin_p)
-      val+ ~$P.pipe_fd(out_fd) = sout_p
-      val out_r = $F.file_read(out_fd, outbuf, 4096)
-      val olen = (case+ out_r of
-        | ~$R.ok(n) => n | ~$R.err(_) => 0): [k:nat | k <= 4096] int k
-      val ocr = $F.file_close(out_fd)
-      val () = $R.discard<int><$F.io_error>(ocr)
-      val+ ~$P.pipe_fd(err_fd) = serr_p
-      val eb = $A.alloc<byte>(4096)
-      val err_r = $F.file_read(err_fd, eb, 4096)
-      val () = (case+ err_r of | ~$R.ok(_) => () | ~$R.err(_) => ())
-      val ecr = $F.file_close(err_fd)
-      val () = $R.discard<int><$F.io_error>(ecr)
-      val () = $A.free<byte>(eb)
-      val ec = wait_exit_status(child)
-    in @(ec, olen) end
-  | ~$R.err(e) => @(0 - e, 0)
-end
-
 (* How a captured run went (capture area: bats#444). The child's stdout is
    read to its end, so bats never closes the pipe under a writer (no
    SIGPIPE, no race on the exit status); the first 4096 bytes are kept.

@@ -30,6 +30,7 @@ staload "recursion.sats"
 staload "overrides.sats"
 staload "validated.sats"
 staload "cases.sats"
+staload "wide.sats"
 
 
 
@@ -2422,6 +2423,188 @@ fn project_kind (): $R.option(package_kind)
 
 
 
+fn child_path {la,lb:agz}{na:pos}{n:nat | n <= na}
+  (a: !$A.borrow(byte, la, na), n: int n, b: !$A.borrow(byte, lb, 1024), bl: int)
+  : [cap:pos | cap <= 524288][k:nat | k <= cap][l:agz] @($A.arr(byte, l, cap), int k)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn copy_file {ls,ld:agz}{ns:pos}{nd:pos}{sm:nat | sm <= ns; sm <= 524288}{dm:nat | dm <= nd; dm <= 524288}
+  (s: !$A.borrow(byte, ls, ns), sm: int sm, d: !$A.borrow(byte, ld, nd), dm: int dm): bool
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn is_directory {lp:agz}{np:pos}{pm:nat | pm <= np; pm <= 524288} (p: !$A.borrow(byte, lp, np), pm: int pm): bool
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -4132,6 +4315,108 @@ fn read_seed_flag(): bool
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 fn validate_project (): bool
 
 
@@ -4149,6 +4434,49 @@ fn validate_project (): bool
 
 
 fn validate_clean (): bool
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -4513,42 +4841,9 @@ fn resolve_deps {lr:agz} (repo: !$A.borrow(byte, lr, 4096), rplen: int): bool
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn do_lock {lr:agz}
   (dev: bool, dry_run: bool, repo: !$A.borrow(byte, lr, 4096), rplen: int): void
+
 
 
 

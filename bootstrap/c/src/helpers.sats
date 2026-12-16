@@ -1891,40 +1891,6 @@ fn timestamp_to_calver(ts: int): @(int, int, int, int)
 
 
 
-fn run_cmd_capture {le:agz}{lo:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
-  (nul: $P.NUL_AT(cs, ne, k) | exec_bv: !$A.cborrow(le, ne, cs),
-   argv: $L.listv($P.arg_entry),
-   outbuf: !$A.arr(byte, lo, 4096)): @(int, [k:nat | k <= 4096] int k)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -1993,60 +1959,6 @@ fn run_cmd_capture_outcome {le:agz}{lo:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
   (nul: $P.NUL_AT(cs, ne, k) | exec_bv: !$A.cborrow(le, ne, cs),
    argv: $L.listv($P.arg_entry),
    outbuf: !$A.arr(byte, lo, 4096)): capture_outcome
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-datavtype capture_shown(int) =
-  | {cap:int}{k:nat | k <= cap} ShownFits(cap) of int k
-  | {cap:int} ShownFailed(cap) of int
-  | {cap:int} ShownLonger(cap) of int
-  | {cap:int} ShownReadFailed(cap) of $F.io_error
-  | {cap:int} ShownWaitFailed(cap) of ()
-  | {cap:int} ShownNotRun(cap) of int
-
-
-
-fn run_cmd_capture_shown {le:agz}{lo:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}{cap:pos}
-  (nul: $P.NUL_AT(cs, ne, k) | exec_bv: !$A.cborrow(le, ne, cs),
-   argv: $L.listv($P.arg_entry),
-   outbuf: !$A.arr(byte, lo, cap), cap: int cap): capture_shown(cap)
 
 
 

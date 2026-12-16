@@ -1890,40 +1890,6 @@ implement timestamp_to_calver(ts) = let
   val y2 = (if m <= 2 then $AR.add_int_int(y, 1) else y): int
 in @(y2, m, d, secs_of_day) end
 
-(* Deprecated (capture area): the output longer than the buffer is not told from one that fits; removal bats#461. Run a command and capture stdout into outbuf. Returns @(exit_code,
-   stdout_len); the exit code is -errno when the command could not be
-   run (Rust: Command::output's Err). *)
-
-
-
-
-
-implement run_cmd_capture (nul | exec_bv, argv, outbuf) = let
-  val sr = spawn_child(nul | exec_bv, argv,
-    $P.dev_null(), $P.pipe_new(), $P.pipe_new())
-in
-  case+ sr of
-  | ~$R.ok(sp) => let
-      val+ ~$P.spawn_pipes_mk(child, sin_p, sout_p, serr_p) = sp
-      val () = $P.pipe_end_close(sin_p)
-      val+ ~$P.pipe_fd(out_fd) = sout_p
-      val out_r = $F.file_read(out_fd, outbuf, 4096)
-      val olen = (case+ out_r of
-        | ~$R.ok(n) => n | ~$R.err(_) => 0): [k:nat | k <= 4096] int k
-      val ocr = $F.file_close(out_fd)
-      val () = $R.discard<int><$F.io_error>(ocr)
-      val+ ~$P.pipe_fd(err_fd) = serr_p
-      val eb = $A.alloc<byte>(4096)
-      val err_r = $F.file_read(err_fd, eb, 4096)
-      val () = (case+ err_r of | ~$R.ok(_) => () | ~$R.err(_) => ())
-      val ecr = $F.file_close(err_fd)
-      val () = $R.discard<int><$F.io_error>(ecr)
-      val () = $A.free<byte>(eb)
-      val ec = wait_exit_status(child)
-    in @(ec, olen) end
-  | ~$R.err(e) => @(0 - e, 0)
-end
-
 (* How a captured run went (capture area: bats#444). The child's stdout is
    read to its end, so bats never closes the pipe under a writer (no
    SIGPIPE, no race on the exit status); the first 4096 bytes are kept.
@@ -2026,60 +1992,6 @@ in
           if mebi > 0 || rest > 4096 then CaptureLonger(status, mebi, rest)
           else if status = 0 then CaptureFits(kept)
           else CaptureFailed(status, kept))
-    end
-end
-
-(* How a run whose stderr is this process's went (capture area, bats#582): its stdout is read to
-   its end as run_cmd_capture_outcome reads it, the first cap bytes kept in the caller's buffer,
-   and the child says its own reason for a failure where the user reads it. ShownFits: exit 0,
-   the length kept. ShownFailed: a non-zero status. ShownLonger: more than cap bytes, its status.
-   ShownReadFailed: a read failed. ShownWaitFailed: no exit status (a failed wait, or a signal).
-   ShownNotRun: the errno of the failure to run it. Linear: a caller matches every constructor. *)
-
-
-
-
-
-
-
-
-(* Runs exec with argv, stdin /dev/null, stderr this process's, and keeps the first cap bytes of
-   its stdout in outbuf (capture area, bats#582: bats fixtures --changed-since runs git so) *)
-
-
-
-
-
-implement run_cmd_capture_shown (nul | exec_bv, argv, outbuf, cap) = let
-  val sr = spawn_child(nul | exec_bv, argv,
-    $P.dev_null(), $P.pipe_new(), $P.inherit())
-in
-  case+ sr of
-  | ~$R.err(e) => ShownNotRun(e)
-  | ~$R.ok(sp) => let
-      val+ ~$P.spawn_pipes_mk(child, sin_p, sout_p, serr_p) = sp
-      val () = $P.pipe_end_close(sin_p)
-      val () = $P.pipe_end_close(serr_p)
-      val+ ~$P.pipe_fd(out_fd) = sout_p
-      val chunk = $A.alloc<byte>(4096)
-      val @(kept, mebi, rest, ended) = capture_read(out_fd, outbuf, cap, chunk, 0, 0, 0)
-      val () = $A.free<byte>(chunk)
-      val () = $R.discard<int><$F.io_error>($F.file_close(out_fd))
-      val waited = $P.child_wait_outcome(child)
-    in
-      case+ ended of
-      | ~CaptureEndFailed(e) => let
-          val () = wait_outcome_drop(waited)
-        in ShownReadFailed(e) end
-      | ~CaptureEnded() =>
-        (case+ waited of
-        | ~$P.child_signaled(_) => ShownWaitFailed()
-        | ~$P.child_wait_failed(_) => ShownWaitFailed()
-        | ~$P.child_wait_unexpected(_) => ShownWaitFailed()
-        | ~$P.child_exited(status) =>
-          if mebi > 0 || rest > cap then ShownLonger(status)
-          else if status = 0 then ShownFits(kept)
-          else ShownFailed(status))
     end
 end
 
