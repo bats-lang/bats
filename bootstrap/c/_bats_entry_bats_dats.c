@@ -136,7 +136,7 @@ mainats_0_void() ;
 #endif // end of [QUALIFIED]
 
 /*
-build/_bats_entry_bats.dats: 1627(line=49, offs=17) -- 1647(line=49, offs=37)
+build/_bats_entry_bats.dats: 1656(line=50, offs=17) -- 1676(line=50, offs=37)
 */
 /*
 local: 
@@ -153,11 +153,11 @@ mainats_0_void()
 /* tmpvardeclst(end) */
 ATSfunbody_beg()
 /*
-emit_instr: loc0 = build/_bats_entry_bats.dats: 1621(line=49, offs=11) -- 1647(line=49, offs=37)
+emit_instr: loc0 = build/_bats_entry_bats.dats: 1650(line=50, offs=11) -- 1676(line=50, offs=37)
 */
 ATSINSflab(__patsflab_main_0_void):
 /*
-emit_instr: loc0 = build/_bats_entry_bats.dats: 1632(line=49, offs=22) -- 1647(line=49, offs=37)
+emit_instr: loc0 = build/_bats_entry_bats.dats: 1661(line=50, offs=22) -- 1676(line=50, offs=37)
 */
 ATSINSmove_void(tmpret0, build_057_src_057_bin_057_bats_056_sats____BATS_main0()) ;
 
@@ -225,10 +225,6 @@ ATSdynloadflag_init(build_057_src_057__bats_inputs_056_dats__dynloadflag) ;
 ATSextern()
 atsvoid_t0ype
 build_057_src_057__bats_inputs_056_dats__dynload(/*void*/) ;
-ATSdynloadflag_init(build_057_src_057_affected_056_dats__dynloadflag) ;
-ATSextern()
-atsvoid_t0ype
-build_057_src_057_affected_056_dats__dynload(/*void*/) ;
 ATSdynloadflag_init(build_057_src_057_ats2_056_dats__dynloadflag) ;
 ATSextern()
 atsvoid_t0ype
@@ -325,14 +321,14 @@ ATSdynloadflag_init(build_057_src_057_prcheck_056_dats__dynloadflag) ;
 ATSextern()
 atsvoid_t0ype
 build_057_src_057_prcheck_056_dats__dynload(/*void*/) ;
-ATSdynloadflag_init(build_057_src_057_prcheck_tests_056_dats__dynloadflag) ;
-ATSextern()
-atsvoid_t0ype
-build_057_src_057_prcheck_tests_056_dats__dynload(/*void*/) ;
 ATSdynloadflag_init(build_057_src_057_recursion_056_dats__dynloadflag) ;
 ATSextern()
 atsvoid_t0ype
 build_057_src_057_recursion_056_dats__dynload(/*void*/) ;
+ATSdynloadflag_init(build_057_src_057_review_template_056_dats__dynloadflag) ;
+ATSextern()
+atsvoid_t0ype
+build_057_src_057_review_template_056_dats__dynload(/*void*/) ;
 ATSdynloadflag_init(build_057_src_057_setup_056_dats__dynloadflag) ;
 ATSextern()
 atsvoid_t0ype
@@ -341,10 +337,18 @@ ATSdynloadflag_init(build_057_src_057_stamp_056_dats__dynloadflag) ;
 ATSextern()
 atsvoid_t0ype
 build_057_src_057_stamp_056_dats__dynload(/*void*/) ;
+ATSdynloadflag_init(build_057_src_057_text_lint_056_dats__dynloadflag) ;
+ATSextern()
+atsvoid_t0ype
+build_057_src_057_text_lint_056_dats__dynload(/*void*/) ;
 ATSdynloadflag_init(build_057_src_057_validated_056_dats__dynloadflag) ;
 ATSextern()
 atsvoid_t0ype
 build_057_src_057_validated_056_dats__dynload(/*void*/) ;
+ATSdynloadflag_init(build_057_src_057_wide_056_dats__dynloadflag) ;
+ATSextern()
+atsvoid_t0ype
+build_057_src_057_wide_056_dats__dynload(/*void*/) ;
 ATSdynloadflag_init(build_057_src_057_with_env_056_dats__dynloadflag) ;
 ATSextern()
 atsvoid_t0ype
@@ -393,7 +397,6 @@ ATSdynloadfcall(build_057_bats_modules_057_sha256_057_src_057_lib_056_dats__dynl
 ATSdynloadfcall(build_057_bats_modules_057_path_057_src_057_lib_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057__bats_built_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057__bats_inputs_056_dats__dynload) ;
-ATSdynloadfcall(build_057_src_057_affected_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_ats2_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_build_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_built_056_dats__dynload) ;
@@ -418,11 +421,13 @@ ATSdynloadfcall(build_057_src_057_overrides_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_pins_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_pins_check_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_prcheck_056_dats__dynload) ;
-ATSdynloadfcall(build_057_src_057_prcheck_tests_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_recursion_056_dats__dynload) ;
+ATSdynloadfcall(build_057_src_057_review_template_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_setup_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_stamp_056_dats__dynload) ;
+ATSdynloadfcall(build_057_src_057_text_lint_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_validated_056_dats__dynload) ;
+ATSdynloadfcall(build_057_src_057_wide_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_with_env_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_bin_057_bats_056_dats__dynload) ;
 } /* ATSendif */
