@@ -25,6 +25,8 @@
 #    over the pin's own, and a build that fails leaves what was there; --force
 #    elsewhere, twice, with another word or option is a usage error (exit 1)
 #  * no HOME is an error; the pin is in src/ats2.bats alone
+#  * bats fetch (bats#667, keyword: fetch): tests/fetch, a test written in bats on the
+#    test driver (bats#760), built with this bats and the repository and run
 # usage: tests/ats2-install/check.sh <bats-binary> <repository-dir>
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -392,4 +394,11 @@ if grep -rIlE "$sha|ATS2-Postiats-gmp" "$ROOT/.github" "$ROOT/scripts" > "$TMP/d
   cat "$TMP/dups"; fail "the pin is named outside src/ats2.bats"
 fi
 ok "the pin is in one place"
+
+# fetch: tests/fetch, a test written in bats on the test driver (bats#760), built here and run
+FETCH=$ROOT/tests/fetch
+REPOSITORY=$(cd "$2" && pwd)
+(cd "$FETCH" && "$BATS" build --repository "$REPOSITORY") > "$TMP/fetch-build.log" 2>&1 || { cat "$TMP/fetch-build.log"; fail "the fetch test did not build"; }
+"$FETCH/dist/debug/fetch_test" "$BATS" || fail "a case of the fetch test failed"
+ok "bats fetch: every case of tests/fetch"
 echo "all passed"
