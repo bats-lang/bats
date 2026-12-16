@@ -216,6 +216,15 @@ jobs:
         working-directory: tests/dependency-tests
         run: dist/debug/dependency_tests ${{ github.workspace }}/dist/debug/bats ~/repository
 
+      # The wide-literals test is written in bats (bats#800): built, then run on the compiler under test
+      - name: Build the wide-literals test
+        working-directory: tests/wide-literals
+        run: ~/bats-bin/bats build --repository ~/repository
+
+      - name: Fixture test wide-literals
+        working-directory: tests/wide-literals
+        run: dist/debug/wide_literals ${{ github.workspace }}/dist/debug/bats
+
       # The seed-reach test is written in bats (bats#756): built, then run on the compiler under test
       - name: Build the seed-reach test
         working-directory: tests/seed-reach
