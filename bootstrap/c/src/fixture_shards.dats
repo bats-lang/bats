@@ -91,11 +91,9 @@ fn exact_path (b: $B.builder_v): [l:agz][n:pos | n <= 524289] @($A.arr(byte, l, 
   val () = $A.free<byte>($A.thaw<byte>(fz))
 in @(grown, len + 1) end
 
-(* The builder's text as a NUL-terminated path for spawn: the NUL is the byte after the text (public: bats build-named runs itself so) *)
-
-
-
-implement spawn_path (b) = let
+(* The builder's text as a NUL-terminated path for spawn: the NUL is the byte after the text *)
+fn spawn_path (b: $B.builder_v)
+  : [l:agz][n:pos][cs:$A.cells][k:nat | k < n] ($P.NUL_AT(cs, n, k) | $A.barr(l, n, cs), int k) = let
   val @(small, len) = $B.into_arr(b)
   val grown = $A.alloc<byte>(len + 1)
   val @(fz, bv) = $A.freeze<byte>(small)
