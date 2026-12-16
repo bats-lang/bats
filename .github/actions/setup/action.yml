@@ -43,6 +43,13 @@ inputs:
       depth (1) lacks: the action fetches the commit from origin when it is
       absent.
     default: ${{ github.event.pull_request.head.sha || github.sha }}
+  record-commit:
+    description: >-
+      "false": name no commit (bats#752). The step "Name the commit built
+      from" is skipped, BATS_COMMIT stays unset and the commit output is
+      empty, so a directory that is not a git checkout (a composite action's
+      archive) can be set up; bats builds with BATS_COMMIT unset.
+    default: 'true'
   profile:
     description: >-
       Which build of the compiler to install: release (-O2, bats's own work
@@ -78,7 +85,7 @@ outputs:
     description: The directory of the package repository (also BATS_REPOSITORY).
     value: ${{ steps.pins.outputs.repository_dir }}
   commit:
-    description: The commit BATS_COMMIT names.
+    description: The commit BATS_COMMIT names (empty when record-commit is "false").
     value: ${{ steps.pins.outputs.commit }}
 
 runs:
@@ -98,6 +105,7 @@ runs:
         REPOSITORY_PIN: ${{ inputs.repository-version }}
         REPOSITORY_PIN_FILE: ${{ inputs.repository-version-file }}
         COMMIT: ${{ inputs.commit }}
+        RECORD_COMMIT: ${{ inputs.record-commit }}
         PROFILE: ${{ inputs.profile }}
         REQUIRE_LOCK: ${{ inputs.require-lock }}
         TIMEOUT_S: ${{ inputs.patsopt-timeout-s }}
@@ -130,11 +138,16 @@ runs:
           false) ;;
           *) fail "require-lock is '$REQUIRE_LOCK': true or false" ;;
         esac
+        case $RECORD_COMMIT in
+          true) named=$COMMIT ;;
+          false) named= ;;
+          *) fail "record-commit is '$RECORD_COMMIT': true or false" ;;
+        esac
         {
           echo "bats=$bats_commit"
           echo "repository=$repository_commit"
           echo "repository_dir=$HOME/repository"
-          echo "commit=$COMMIT"
+          echo "commit=$named"
         } >> "$GITHUB_OUTPUT"
 
     # libgmp and lld are the system's (bats does not install packages).
@@ -297,8 +310,10 @@ runs:
     # checkout at the default depth (1) lacks, so the commit is fetched from
     # origin when it is absent, tried ATTEMPTS times as the other fetch is (bats#702). The program between the markers is
     # the text tests/setup-action/check.sh runs (keyword: fetch-commit).
+    # record-commit 'false' names no commit (bats#752, keyword: record-commit
+    # false): the step is skipped and BATS_COMMIT stays unset.
     - name: Name the commit built from
-      if: ${{ inputs.install-only != 'true' }}
+      if: ${{ inputs.install-only != 'true' && inputs.record-commit == 'true' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
