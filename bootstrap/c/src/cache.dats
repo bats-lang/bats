@@ -166,25 +166,6 @@ fun at_pattern {lc,lp:agz}{m,nq:pos}{q:nat | q <= nq}{pl:nat | pl <= q}{j:nat | 
   else if peek(c, i + j, m) <> peek(pat, j, q) then false
   else at_pattern(c, i, n, m, pat, pl, q, j + 1)
 
-(* The project's directory as getcwd(3) names it, appended to root; false when it cannot be had
-   (public: bats _bootstrap takes it out of the seed's C, keyword: bootstrap-seed) *)
-
-
-implement project_dir (root) = project_root(root)
-
-(* p[0, m) appended to out as patsopt mangles a path into a C name (public: bats _bootstrap, keyword: bootstrap-seed) *)
-
-
-
-implement mangle_path (p, m, out) = mangle_into(p, 0, m, m, out)
-
-(* Whether pat[0, pl) is at c[i], within c[0, n) (public: bats _bootstrap, keyword: bootstrap-seed) *)
-
-
-
-
-implement pattern_at (c, i, n, m, pat, pl, q) = at_pattern(c, i, n, m, pat, pl, q, 0)
-
 (* c[i, n) written to bw, the first error stopping it, each <root>/build/ (plain, of length p1) and
    <mangled root>build_057_ (of length p2) with the root left out: s1
    and s2 bytes of them, the root's, are skipped and the rest copied *)

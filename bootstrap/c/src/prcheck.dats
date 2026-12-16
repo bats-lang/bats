@@ -4,6 +4,7 @@ staload "array/src/lib.dats"
 staload "builder/src/lib.dats"
 staload "env/src/lib.dats"
 staload "list/src/lib.dats"
+staload "process/src/lib.dats"
 staload "result/src/lib.dats"
 staload "str/src/lib.dats"
 staload "toml/src/lib.dats"
@@ -15,12 +16,12 @@ staload A = "array/src/lib.sats"
 staload B = "builder/src/lib.sats"
 staload E = "env/src/lib.sats"
 staload L = "list/src/lib.sats"
+staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 staload S = "str/src/lib.sats"
 staload T = "toml/src/lib.sats"
 
 staload "helpers.sats"
-staload "pins.sats"
 staload "merge_proof.sats"
 
 (* ------------------------------------------------------------------ *)
@@ -242,7 +243,7 @@ fn rule_of (k: int): [sn:nat] string sn =
   else if k = 3 then "a comment names no CLAUDE.md, rule file, section or place above or below: it carries its reason and a keyword"
   else if k = 4 then "code of ours that is not bats (a script, sed or awk) needs a line Exhausted: <avenue> in the pull request body"
   else if k = 5 then "a symlink escapes the checkout and the review: none is added"
-  else if k = 6 then "a workflow or action file has no floating pin (a runner, action or version that moves): check-pins reads it"
+  else if k = 6 then "a workflow or action file has no floating pin (a runner, action or version that moves): pitboss lint pins reads it"
   else if k = 7 then "a test asserts no literal, sleeps for no fixed time and bounds no duration with a number"
   else if k = 8 then "This PR closes no ticket. Either it is not finished (finish it on this PR), or the ticket should be broken up first: file the pieces as tickets, then this PR fixes one of them. The body needs a line Fixes #<n>, or No ticket: <reason>."
   else if k = 9 then "the paths: of a rule file cover every file its added text names"
@@ -712,6 +713,34 @@ fn workflow_path {l:agz}{n:pos}{m:nat | m <= n}{at,to:nat | at <= to; to <= m}
   (find_sub(bv, at, to, ".github/workflows/", 18) >= 0 && (ends_with(bv, at, to, m, ".yml") || ends_with(bv, at, to, m, ".yaml")))
     || ends_with(bv, at, to, m, "/action.yml") || ends_with(bv, at, to, m, "/action.yaml")
 
+(* What pitboss lint pins answered for a file, decoded once from its exit status (keyword: prcheck pins) *)
+datatype pins_answer = PinsClean | PinsFound | PinsNotChecked
+
+(* Runs pitboss lint pins, pinned by commit, on the file bv[at, to); its findings go to stderr (keyword: prcheck pins) *)
+fn pins_lint {l:agz}{n:pos}{m:nat | m <= n}{at,to:nat | at <= to; to <= m}
+  (bv: !$A.borrow(byte, l, n), at: int at, to: int to, m: int m): pins_answer = let
+  var path : $B.builder_v = $B.create()
+  val () = copy_to_builder_v(bv, at, to, m, path)
+  val (nul_pipx | pipx_exec) = $P.path_of_string_proved("pipx")
+  val @(fz_pipx, bv_pipx) = $A.barr_freeze(pipx_exec)
+  val argv = word("pipx", word("run", word("--spec",
+    word("git+https://github.com/dev-skill-up/pitboss@0d7f0c0546a29ae096879327d814e9faf785886f",
+    word("pitboss", word("lint", word("pins", $L.list_vt_cons(mk_arg(path), $L.list_vt_nil()))))))))
+  val spawned = spawn_child(nul_pipx | bv_pipx, argv, $P.dev_null(), $P.dev_null(), $P.inherit())
+  val status = (case+ spawned of
+    | ~$R.ok(pipes) => let
+        val+ ~$P.spawn_pipes_mk(child, stdin_end, stdout_end, stderr_end) = pipes
+        val () = $P.pipe_end_close(stdin_end)
+        val () = $P.pipe_end_close(stdout_end)
+        val () = $P.pipe_end_close(stderr_end)
+      in wait_exit_status(child) end
+    | ~$R.err(_) => ~1): int
+  val () = $A.cborrow_drop(fz_pipx, bv_pipx)
+  val () = $A.barr_free($A.barr_thaw(fz_pipx))
+in
+  if status = 0 then PinsClean() else if status = 1 then PinsFound() else PinsNotChecked()
+end
+
 (* The file-level checks, at the first hunk of a file that is not deleted *)
 fn first_hunk {l:agz}{n:pos}{m:nat | m <= n}
   (bv: !$A.borrow(byte, l, n), m: int m): void = let
@@ -722,9 +751,12 @@ in
   else if at > to then ()
   else if to > m then ()
   else let
-    (* check 6: check-pins reads the whole file in the working tree *)
+    (* check 6: pitboss lint pins reads the whole file in the working tree *)
     val () = (if check_on(6) && workflow_path(bv, at, to, m) then
-        (if pins_findings_in_path(bv, at, to, m) <> 0 then found_in(bv, m, 6, 0, rule_of(6)) else ())
+        (case+ pins_lint(bv, at, to, m) of
+        | PinsClean() => ()
+        | PinsFound() => found_in(bv, m, 6, 0, rule_of(6))
+        | PinsNotChecked() => found_in(bv, m, 6, 0, "pitboss lint pins did not check it: put pipx on PATH, or read what pitboss said on stderr"))
       else ())
   in () end
 end
@@ -1023,7 +1055,7 @@ in set_exit_code(2) end
 fn flag_is {lc:agz}{at,to:int}{sn:nat}(cmd: !$A.borrow(byte, lc, 4096), at: int at, to: int to, s: string sn): bool = let
   val len = g1u2i(string1_length(s))
 in
-  if to - at <> len then false else named_file(cmd, at, to, s, len)
+  if to - at <> len then false else lit_here(cmd, at, 4096, s, len, 0)
 end
 
 (* The checks "1 2 10" of bv[p, to) as bits; false for a number that is not a check *)
@@ -1045,7 +1077,7 @@ fun options {lc:agz}{p:nat | p <= 4096} .<4096 - p>.
   (cmd: !$A.borrow(byte, lc, 4096), p: int p, total: int): bool =
   if p >= total then true
   else let
-    val z = find_nul(cmd, p)
+    val z = nul_in(cmd, p, 4096)
   in
     if z + 1 > 4096 then false
     else if flag_is(cmd, p, z, "--resolve") then let
@@ -1056,7 +1088,7 @@ fun options {lc:agz}{p:nat | p <= 4096} .<4096 - p>.
     in options(cmd, z + 1, total) end
     else let
       val value_at = z + 1
-      val value_to = find_nul(cmd, value_at)
+      val value_to = nul_in(cmd, value_at, 4096)
     in
       if value_to + 1 > 4096 then false
       else if value_to = value_at then false
@@ -1599,15 +1631,15 @@ end
 (* Where the arguments start, or ~1 when argv[1] is not prcheck *)
 fn arguments_at {l:agz}
   (cmd: !$A.borrow(byte, l, 4096)): [r:int | r == ~1 || (0 <= r && r <= 4096)] int r = let
-  val a = find_nul(cmd, 0) + 1
+  val a = nul_in(cmd, 0, 4096) + 1
 in
   if a > 4096 then ~1
   else let
-    val z = find_nul(cmd, a)
+    val z = nul_in(cmd, a, 4096)
   in
     if z - a <> 7 then ~1
     else if z + 1 > 4096 then ~1
-    else if named_file(cmd, a, z, "prcheck", 7) then z + 1
+    else if lit_here(cmd, a, 4096, "prcheck", 7, 0) then z + 1
     else ~1
   end
 end

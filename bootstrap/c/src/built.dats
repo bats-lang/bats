@@ -18,7 +18,7 @@ staload "result/src/lib.dats"
    revision git takes) in the build's directory; BuiltUnnamed is the build
    made with BATS_COMMIT unset or empty. The commit is a fact of the build,
    not of the sources: bootstrap/c is made with BATS_COMMIT unset
-   (bats _bootstrap), so it is the same for every commit (a commit
+   (scripts/bootstrap-c.sh), so it is the same for every commit (a commit
    cannot name itself), and a compiler built from it is unnamed until it
    builds itself with BATS_COMMIT set. The .sats holds declarations only and
    never changes, so only the .dats changes with the commit, written when its

@@ -166,25 +166,6 @@ staload "_bats_inputs.sats"
 
 
 
-fn project_dir (root: !$B.builder_v >> $B.builder_v): bool
-
-
-
-
-fn mangle_path {l:agz}{n:pos}{m:nat | m <= n}
-  (p: !$A.borrow(byte, l, n), m: int m, out: !$B.builder_v >> $B.builder_v): void
-
-
-
-
-fn pattern_at {lc,lp:agz}{m,nq:pos}{q:nat | q <= nq}{pl:nat | pl <= q}
-  (c: !$A.borrow(byte, lc, m), i: pos_t, n: pos_t, m: int m,
-   pat: !$A.borrow(byte, lp, nq), pl: int pl, q: int q): bool
-
-
-
-
-
 
 
 
