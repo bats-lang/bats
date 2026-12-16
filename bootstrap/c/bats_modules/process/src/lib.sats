@@ -272,6 +272,16 @@ fn path_of_string_proved {sn:nat | sn < $B.BUILDER_CAP} (s: string sn)
 
 
 
+
+
+fn path_of_builder_proved {bn:nat | bn <= $B.BUILDER_CAP} (b: $B.builder(bn))
+  : [l:agz][cs:$A.cells] (NUL_AT(cs, bn + 1, bn) | $A.barr(l, bn + 1, cs), int bn)
+
+
+
+
+
+
 fn spawn_proved
   {sin:bool}{sout:bool}{serr:bool}
   {lp:agz}{np:pos}{cs:$A.cells}{k:nat | k < np}
@@ -365,6 +375,23 @@ fn spawn_inherit_env_with_address_limit
 
 
 
+fn spawn_inherit_env_with_file_size_limit
+  {sin:bool}{sout:bool}{serr:bool}
+  {lp:agz}{np:pos}{cs:$A.cells}{k:nat | k < np}{bytes:nat}
+  (nul: NUL_AT(cs, np, k) | path: !$A.cborrow(lp, np, cs),
+   argv: $L.listv(arg_entry),
+   extra: $L.listv(arg_entry),
+   file_size_limit_bytes: int bytes,
+   stdin_cfg: stream_config(sin),
+   stdout_cfg: stream_config(sout),
+   stderr_cfg: stream_config(serr))
+  : $R.result(spawn_pipes(sin, sout, serr), int)
+
+
+
+
+
+
 fn spawn_in_directory_proved
   {sin:bool}{sout:bool}{serr:bool}
   {lp:agz}{np:pos}{cs:$A.cells}{k:nat | k < np}
@@ -380,12 +407,66 @@ fn spawn_in_directory_proved
   : spawn_outcome(sin, sout, serr)
 
 
+
+
+
+
+
+
+
+
+fn spawn_with_opened_path
+  {sin:bool}{sout:bool}{serr:bool}
+  {lp:agz}{np:pos}{cs:$A.cells}{k:nat | k < np}
+  {lo:agz}{no:pos}{os:$A.cells}{ko:nat | ko < no}{fd:nat | fd <= 2}
+  (nul: NUL_AT(cs, np, k), open_nul: NUL_AT(os, no, ko) |
+   path: !$A.cborrow(lp, np, cs),
+   open_path: !$A.cborrow(lo, no, os),
+   open_fd: int fd,
+   argv: $L.listv(arg_entry),
+   extra: $L.listv(arg_entry),
+   stdin_cfg: stream_config(sin),
+   stdout_cfg: stream_config(sout),
+   stderr_cfg: stream_config(serr))
+  : $R.result(spawned(sin, sout, serr), int)
+
+
 fn exec_inherit_env_with
   {lp:agz}{np:pos}{cs:$A.cells}{k:nat | k < np}
   (nul: NUL_AT(cs, np, k) | path: !$A.cborrow(lp, np, cs),
    argv: $L.listv(arg_entry),
    extra: $L.listv(arg_entry))
   : [e:pos] int e
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
