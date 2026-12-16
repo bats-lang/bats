@@ -31,7 +31,6 @@ staload "setup.sats"
 staload "with_env.sats"
 staload "fixtures.sats"
 staload "pins.sats"
-staload "fetch.sats"
 staload "merge_proof.sats"
 staload "review_template.sats"
 staload "merge_group_run.sats"
@@ -43,8 +42,6 @@ staload "fixture_shards.sats"
 staload "bootstrap.sats"
 staload "mutate.sats"
 staload "_bats_inputs.sats"
-
-
 
 
 
