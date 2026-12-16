@@ -1996,60 +1996,6 @@ fn run_cmd_capture_outcome {le:agz}{lo:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
 
 
 
-
-
-
-datavtype capture_shown(int) =
-  | {cap:int}{k:nat | k <= cap} ShownFits(cap) of int k
-  | {cap:int} ShownFailed(cap) of int
-  | {cap:int} ShownLonger(cap) of int
-  | {cap:int} ShownReadFailed(cap) of $F.io_error
-  | {cap:int} ShownWaitFailed(cap) of ()
-  | {cap:int} ShownNotRun(cap) of int
-
-
-
-fn run_cmd_capture_shown {le:agz}{lo:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}{cap:pos}
-  (nul: $P.NUL_AT(cs, ne, k) | exec_bv: !$A.cborrow(le, ne, cs),
-   argv: $L.listv($P.arg_entry),
-   outbuf: !$A.arr(byte, lo, cap), cap: int cap): capture_shown(cap)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn tool_output {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
   (name: string sn, rest: $L.listv($P.arg_entry), out: !$A.arr(byte, lo, 4096))
   : @(int, [k:nat | k <= 4096] int k)
@@ -4964,7 +4910,7 @@ datavtype text_list(int) =
     text_cons(k + 1) of ($A.arr(byte, lb, cap), int n, text_list(k))
 
 
-fn rope_text(r: $B.rope): [k:nat] text_list(k)
+fn rope_text(r: $B.sized_rope): [k:nat] text_list(k)
 
 
 
@@ -4988,16 +4934,16 @@ fn text_list_free {k:nat} (cs: text_list(k)): void
 
 
 
-fn rput(r: !$B.rope, v: int): void
+fn rput(r: !$B.sized_rope, v: int): void
 
 
 
-fn rbput {sn:nat} (r: !$B.rope, s: string sn): void
+fn rbput {sn:nat} (r: !$B.sized_rope, s: string sn): void
 
 
 
 
-fn rput_int(r: !$B.rope, v: int): void
+fn rput_int(r: !$B.sized_rope, v: int): void
 
 
 
