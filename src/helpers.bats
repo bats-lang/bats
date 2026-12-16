@@ -471,19 +471,17 @@ fun in_table {l:agz}{n:pos}{p:int}{t:nat}{i:nat | i <= t} .<t - i>.
     else in_table(src, s, len, max, table, table_len, j + 1)
   end
 
-fn in_word_table {l:agz}{n:pos}{p:int}
-  (src: !$A.borrow(byte, l, n), s: int p, len: int, max: int n, table: string): bool = let
-  val table1 = g1ofg0(table)
-in in_table(src, s, len, max, table1, g1u2i(string1_length(table1)), 0) end
+fn in_word_table {l:agz}{n:pos}{p:int}{t:nat}
+  (src: !$A.borrow(byte, l, n), s: int p, len: int, max: int n, table: string t): bool =
+  in_table(src, s, len, max, table, g1u2i(string1_length(table)), 0)
 
 (* Whether src[s, s + len) is one of the words of table, all of which begin with lead *)
-fn in_bucket {l:agz}{n:pos}{p:int}
-  (src: !$A.borrow(byte, l, n), s: int p, len: int, max: int n, lead: string, table: string): bool = let
-  val lead1 = g1ofg0(lead)
-  val lead_len = g1u2i(string1_length(lead1))
+fn in_bucket {l:agz}{n:pos}{p:int}{d,t:nat}
+  (src: !$A.borrow(byte, l, n), s: int p, len: int, max: int n, lead: string d, table: string t): bool = let
+  val lead_len = g1u2i(string1_length(lead))
 in
   if len < lead_len then false
-  else if ~(table_bytes_match(src, s, max, lead1, 0, lead_len)) then false
+  else if ~(table_bytes_match(src, s, max, lead, 0, lead_len)) then false
   else in_word_table(src, s, len, max, table)
 end
 
@@ -2508,11 +2506,11 @@ in @(said, again) end
 fn module_put {li:agz}{ni:pos}{im:nat | im <= ni; im <= 524288}
   (in_bv: !$A.borrow(byte, li, ni), in_len: int im,
    out: !$B.builder_v >> $B.builder_v): void = let
-  val stop = g1ofg0(in_len - 1)
+  val stop = in_len - 1
   val built = (peek(in_bv, 0, in_len) = 98 && peek(in_bv, 1, in_len) = 117
     && peek(in_bv, 2, in_len) = 105 && peek(in_bv, 3, in_len) = 108
     && peek(in_bv, 4, in_len) = 100 && peek(in_bv, 5, in_len) = 47): bool
-  val start = g1ofg0((if built then 6 else 0): int)
+  val start = (if built then 6 else 0): [s:nat | s <= 6] int s
   val dats = (stop >= start + 5 && peek(in_bv, stop - 5, in_len) = 46
     && peek(in_bv, stop - 4, in_len) = 100 && peek(in_bv, stop - 3, in_len) = 97
     && peek(in_bv, stop - 2, in_len) = 116 && peek(in_bv, stop - 1, in_len) = 115): bool
@@ -3674,22 +3672,22 @@ end
 
 (* BATS_SLOTS: 0 when it is not set or empty, -1 when it is not a number
    from 1 up, else the number, at most 64 *)
-fn slots_wanted (): int = let
+fn slots_wanted (): [r:int | ~1 <= r; r <= 64] int r = let
   var b : $B.builder_v = $B.create()
   val set = env_value("BATS_SLOTS", b)
   val @(a, k) = $B.into_arr(b)
   val @(fz, bv) = $A.freeze<byte>(a)
-  fun digits {l:agz}{n:pos}{k:nat | k <= n}{i:nat | i <= k} .<k - i>.
-    (bv: !$A.borrow(byte, l, n), i: int i, k: int k, acc: int): int =
+  fun digits {l:agz}{n:pos}{k:nat | k <= n}{i:nat | i <= k}{a:nat | a <= 649} .<k - i>.
+    (bv: !$A.borrow(byte, l, n), i: int i, k: int k, acc: int a): [r:int | ~1 <= r; r <= 649] int r =
     if i >= k then acc
     else let
-      val c = byte2int0($A.read<byte>(bv, i))
+      val c = $AR.low_byte(byte2int0($A.read<byte>(bv, i)))
     in
       if c < 48 then ~1
       else if c > 57 then ~1
-      else digits(bv, i + 1, k, (if acc > 64 then 65 else acc * 10 + (c - 48)))
+      else digits(bv, i + 1, k, (if acc > 64 then 65 else acc * 10 + (c - 48)): [x:nat | x <= 649] int x)
     end
-  val n = (if set then digits(bv, 0, k, 0) else 0): int
+  val n = (if set then digits(bv, 0, k, 0) else 0): [r:int | ~1 <= r; r <= 649] int r
   val () = $A.drop<byte>(fz, bv)
   val () = $A.free<byte>($A.thaw<byte>(fz))
 in
@@ -4646,7 +4644,7 @@ fn slot_of_found (found: slot_found, i: int, heavy: heavy_command): machine_slot
   | ~SlotUnlockable() => slot_refuse("cannot lock ", i, " (its file system has no locks)")
 
 implement machine_slot_take (heavy) = let
-  val n0 = (case+ heavy of NotHeavy() => 0 | _ => slots_wanted()): int
+  val n0 = (case+ heavy of NotHeavy() => 0 | _ => slots_wanted()): [r:int | ~1 <= r; r <= 64] int r
 in
   if n0 = 0 then SlotNone()
   else if n0 < 0 then let
@@ -4657,7 +4655,7 @@ in
     var d : $B.builder_v = $B.create()
     val () = slot_dir(d)
     val made = run_mkdir(d)
-    val n = g1ofg0(n0)
+    val n = n0
   in
     if made <> 0 then slot_refuse("cannot make the slots' directory ", ~1, "")
     else if n < 1 then SlotNone()
@@ -5522,13 +5520,10 @@ in ok end
 
    What is proved is every read and write of the two arrays by its index
    (an entry is read only inside the first u bytes, which are the bytes
-   written, and u is at most the array's size) and the termination of every
-   loop. What is not: a slot is an int read back from memory, which has no
-   index in its type (this table is a plain int array, not array's iarr),
-   so slot_read takes a value outside [0, u] to be 0, an
-   empty slot; it cannot happen, since only
-   dg_insert writes a slot, with an offset it has just written an entry at,
-   and a slot read as empty is a miss, which digests the file again. *)
+   written, and u is at most the array's size), that every slot is within
+   [0, u] (the slots are array's iarr, bounded by ALLIN: dg_insert widens
+   the bound to the new u before it writes u + 1), and the termination of
+   every loop. *)
 
 (* Whether p begins with "build/bats_modules/" *)
 fn in_modules {lp:agz}{n:pos}{m:nat | m <= n} (p: !$A.borrow(byte, lp, n), m: int m): bool = let
@@ -5544,16 +5539,16 @@ fn digest_kept {lp:agz}{n:pos}{m:nat | m <= n} (p: !$A.borrow(byte, lp, n), m: i
 
 datavtype digest_table =
   | table_none of ()
-  | {li,lt:agz}{u:nat | u <= 1048576}
-    table_some of ($A.arr(int, li, 16384), $A.arr(byte, lt, 1048576), int u)
+  | {li,lt:agz}{u:nat | u <= 1048576}{cs:$A.cells}
+    table_some of ($A.CLEN(cs, 16384), $A.ALLIN(cs, 0, u) | $A.iarr(li, 16384, cs), $A.arr(byte, lt, 1048576), int u)
 
 val g_digests = ref<digest_table>(table_none())
 
 fn table_free (t: digest_table): void =
   case+ t of
   | ~table_none() => ()
-  | ~table_some(ix, tx, _) => let
-      val () = $A.free<int>(ix)
+  | ~table_some(_, _ | ix, tx, _) => let
+      val () = $A.iarr_free(ix)
     in $A.free<byte>(tx) end
 
 (* Forgets every digest kept: the next ones are made from the files *)
@@ -5578,15 +5573,14 @@ fun dg_hash {lp:agz}{n:pos}{m:nat | m <= n}{i:nat | i <= m}{h:nat | h < 16384} .
   else dg_hash(p, i + 1, stop, nmod(h * 31 + $AR.low_byte(byte2int0($A.read<byte>(p, i))), 16384), m)
 
 (* The offset kept in slot s: an entry's offset plus one, or 0 for an empty
-   slot (and for a value read that is none of those) *)
-fn slot_read {li:agz}{s:nat | s < 16384}{u:nat | u <= 1048576}
-  (ix: !$A.arr(int, li, 16384), s: int s, u: int u): [r:nat | r <= u] int r = let
-  val v = g1ofg0($A.get<int>(ix, s))
-in
-  if v < 0 then 0
-  else if v > u then 0
-  else v
-end
+   slot *)
+fn slot_read {li:agz}{s:nat | s < 16384}{u:nat | u <= 1048576}{cs:$A.cells}
+  (pf: $A.ALLIN(cs, 0, u) | ix: !$A.iarr(li, 16384, cs), s: int s): [r:nat | r <= u] int r =
+  $A.iarr_get_in(pf | ix, s)
+
+(* A fresh table's slots, all 0, are within [0, 0] *)
+prfn slots_zero {cs:$A.cells}{n:nat} (zeros: $A.ZEROS(cs, n)): $A.ALLIN(cs, 0, 0) =
+  $A.allin_zeros{cs}{0,0}{n}(zeros)
 
 (* Whether p[i, k) is tx[off + i, off + k) *)
 fun bytes_equal {lp,lt:agz}{n:pos}{k:nat | k <= 524272; k <= n}{u:nat | u <= 1048576}{off:nat | off + k < u}{i:nat | i <= k} .<k - i>.
@@ -5607,25 +5601,25 @@ fn entry_is {lp,lt:agz}{n:pos}{k:nat | k <= 524272; k <= n}{u:nat | u <= 1048576
 
 (* The offset of the entry for p[0, k), or ~1 when there is none, looking
    from slot s and at most fuel slots on; an empty slot ends the look *)
-fun dg_find {lp,li,lt:agz}{n:pos}{k:nat | k <= 524272; k <= n}{u:nat | u <= 1048576}{s:nat | s < 16384}{f:nat} .<f>.
-  (p: !$A.borrow(byte, lp, n), k: int k, ix: !$A.arr(int, li, 16384),
+fun dg_find {lp,li,lt:agz}{n:pos}{k:nat | k <= 524272; k <= n}{u:nat | u <= 1048576}{cs:$A.cells}{s:nat | s < 16384}{f:nat} .<f>.
+  (pf: $A.ALLIN(cs, 0, u) | p: !$A.borrow(byte, lp, n), k: int k, ix: !$A.iarr(li, 16384, cs),
    tx: !$A.borrow(byte, lt, 1048576), u: int u, s: int s, fuel: int f)
   : [r:int | ~1 <= r; r <= u] int r =
   if fuel <= 0 then ~1
   else let
-    val v = slot_read(ix, s, u)
+    val v = slot_read(pf | ix, s)
   in
     if v <= 0 then ~1
     else if entry_is(p, k, tx, v - 1, u) then v - 1
-    else dg_find(p, k, ix, tx, u, nmod(s + 1, 16384), fuel - 1)
+    else dg_find(pf | p, k, ix, tx, u, nmod(s + 1, 16384), fuel - 1)
   end
 
 (* The first empty slot from s on, or ~1 when fuel slots are all taken *)
-fun dg_empty {li:agz}{u:nat | u <= 1048576}{s:nat | s < 16384}{f:nat} .<f>.
-  (ix: !$A.arr(int, li, 16384), u: int u, s: int s, fuel: int f): [r:int | ~1 <= r; r < 16384] int r =
+fun dg_empty {li:agz}{u:nat | u <= 1048576}{cs:$A.cells}{s:nat | s < 16384}{f:nat} .<f>.
+  (pf: $A.ALLIN(cs, 0, u) | ix: !$A.iarr(li, 16384, cs), s: int s, fuel: int f): [r:int | ~1 <= r; r < 16384] int r =
   if fuel <= 0 then ~1
-  else if slot_read(ix, s, u) <= 0 then s
-  else dg_empty(ix, u, nmod(s + 1, 16384), fuel - 1)
+  else if slot_read(pf | ix, s) <= 0 then s
+  else dg_empty(pf | ix, nmod(s + 1, 16384), fuel - 1)
 
 (* The first line feed of tx[i, u), or u *)
 fun lf_from {lt:agz}{u:nat | u <= 1048576}{i:nat | i <= u} .<u - i>.
@@ -5673,39 +5667,49 @@ fun size_line_shaped {ls:agz}{ns:pos}{sl:nat | sl <= ns}{i:nat | i <= sl} .<sl -
   end
 
 (* The entry p[0, k), a line feed, sb[0, sl) and hb[0, hl) put in the table
-   that holds u bytes and indexes from slot s: the bytes it holds then. Not
-   put (u again) when the lines are not a size line and a hash line, when
-   the entry does not fit or when no slot is free. *)
-fn dg_insert {lp,li,lt,ls,lh:agz}{n,ns,nh:pos}{k:nat | k <= 524272; k <= n}{u:nat | u <= 1048576}{s:nat | s < 16384}
+   that holds u bytes and indexes from slot s: the slots and the bytes it
+   holds then. Not put (u again) when both is false, when the lines are not
+   a size line and a hash line, when the entry does not fit or when no slot
+   is free. *)
+fn dg_insert {lp,li,lt,ls,lh:agz}{n,ns,nh:pos}{k:nat | k <= 524272; k <= n}{u:nat | u <= 1048576}{cs:$A.cells}{s:nat | s < 16384}
   {sl,hl:nat | sl <= ns; hl <= nh; sl <= 524288; hl <= 524288}
-  (p: !$A.borrow(byte, lp, n), k: int k, ix: !$A.arr(int, li, 16384),
+  (pl: $A.CLEN(cs, 16384), pa: $A.ALLIN(cs, 0, u) |
+   both: bool, p: !$A.borrow(byte, lp, n), k: int k, ix: $A.iarr(li, 16384, cs),
    tx: !$A.arr(byte, lt, 1048576), u: int u, s: int s,
    sb: !$A.borrow(byte, ls, ns), sl: int sl, hb: !$A.borrow(byte, lh, nh), hl: int hl)
-  : [u2:nat | u2 <= 1048576] int u2 =
-  if hl <> 65 then u
-  else if sl > 24 then u
-  else if ~size_line_shaped(sb, sl, 0) then u
-  else if u + k + 1 + sl + hl > 1048576 then u
+  : [u2:nat | u2 <= 1048576][cs2:$A.cells]
+    ($A.CLEN(cs2, 16384), $A.ALLIN(cs2, 0, u2) | @($A.iarr(li, 16384, cs2), int u2)) =
+  if ~both then (pl, pa | @(ix, u))
+  else if hl <> 65 then (pl, pa | @(ix, u))
+  else if sl > 24 then (pl, pa | @(ix, u))
+  else if ~size_line_shaped(sb, sl, 0) then (pl, pa | @(ix, u))
+  else if u + k + 1 + sl + hl > 1048576 then (pl, pa | @(ix, u))
   else let
-    val slot = dg_empty(ix, u, s, 16384)
+    val slot = dg_empty(pa | ix, s, 16384)
   in
-    if slot < 0 then u
+    if slot < 0 then (pl, pa | @(ix, u))
     else let
       val () = blit(tx, u, p, k, 0, 0, k)
       val () = $A.set<byte>(tx, u + k, int2byte0(10))
       val () = blit(tx, u + k + 1, sb, sl, 0, 0, sl)
       val () = blit(tx, u + k + 1 + sl, hb, hl, 0, 0, hl)
-      val () = $A.set<int>(ix, slot, u + 1)
-    in u + k + 1 + sl + hl end
+      prval wide = $A.allin_widen{cs}{0,u,0,u + k + 1 + sl + hl}{16384}(pa, pl)
+      val (set | ix2) = $A.iarr_set(ix, slot, u + 1)
+      prval pa2 = $A.allin_setc(wide, set)
+      prval pl2 = $A.setc_len(set, pl)
+    in (pl2, pa2 | @(ix2, u + k + 1 + sl + hl)) end
   end
 
 (* Digests p, appends the line asked for to out and, when both lines could
    be made, puts them in the table: false when p cannot be read; the bytes
    the table holds then *)
-fn digest_miss {lp,li,lt:agz}{n:pos}{m:nat | m <= n; m <= 524288}{k:nat | k <= 524272; k <= n}{u:nat | u <= 1048576}{s:nat | s < 16384}
-  (p: !$A.borrow(byte, lp, n), m: int m, k: int k, ix: !$A.arr(int, li, 16384),
+fn digest_miss {lp,li,lt:agz}{n:pos}{m:nat | m <= n; m <= 524288}{k:nat | k <= 524272; k <= n}{u:nat | u <= 1048576}{cs:$A.cells}{s:nat | s < 16384}
+  (pl: $A.CLEN(cs, 16384), pa: $A.ALLIN(cs, 0, u) |
+   p: !$A.borrow(byte, lp, n), m: int m, k: int k, ix: $A.iarr(li, 16384, cs),
    tx: !$A.arr(byte, lt, 1048576), u: int u, s: int s, hashes: bool,
-   out: !$B.builder_v >> $B.builder_v): [u2:nat | u2 <= 1048576] @(bool, int u2) = let
+   out: !$B.builder_v >> $B.builder_v)
+  : [u2:nat | u2 <= 1048576][cs2:$A.cells]
+    ($A.CLEN(cs2, 16384), $A.ALLIN(cs2, 0, u2) | @(bool, $A.iarr(li, 16384, cs2), int u2)) = let
   var sb : $B.builder_v = $B.create()
   var hb : $B.builder_v = $B.create()
   (* -v says each file really hashed (digest keyword) *)
@@ -5720,14 +5724,14 @@ fn digest_miss {lp,li,lt:agz}{n:pos}{m:nat | m <= n; m <= 524288}{k:nat | k <= 5
   val @(fz_s, bv_s) = $A.freeze<byte>(sa)
   val @(ha, hl) = $B.into_arr(hb)
   val @(fz_h, bv_h) = $A.freeze<byte>(ha)
-  val u2 = (if both then dg_insert(p, k, ix, tx, u, s, bv_s, sl, bv_h, hl) else u): [u2:nat | u2 <= 1048576] int u2
+  val (pl2, pa2 | @(ix2, u2)) = dg_insert(pl, pa | both, p, k, ix, tx, u, s, bv_s, sl, bv_h, hl)
   val () = (if hashes then copy_to_builder_v(bv_h, 0, hl, hl, out)
             else copy_to_builder_v(bv_s, 0, sl, sl, out))
   val () = $A.drop<byte>(fz_h, bv_h)
   val () = $A.free<byte>($A.thaw<byte>(fz_h))
   val () = $A.drop<byte>(fz_s, bv_s)
   val () = $A.free<byte>($A.thaw<byte>(fz_s))
-in @(both, u2) end
+in (pl2, pa2 | @(both, ix2, u2)) end
 
 (* The kept size line (hashes false) or hash line of p, appended to out,
    each with its line feed: made and kept when none is kept; false when p
@@ -5736,25 +5740,28 @@ fn digest_entry {lp:agz}{n:pos}{m:nat | m <= n; m <= 524288}
   (p: !$A.borrow(byte, lp, n), m: int m, hashes: bool, out: !$B.builder_v >> $B.builder_v): bool = let
   var taken : digest_table = table_none()
   val () = ref_exch_elt<digest_table>(g_digests, taken)
-  val @(ix, tx, u) = (case+ taken of
+  val (pl, pa | @(ix, tx, u)) = (case+ taken of
     | ~table_none() => let
-        val fresh_ix = $A.alloc<int>(16384)
+        val (len, zeros | fresh_ix) = $A.iarr_alloc(16384)
         val fresh_tx = $A.alloc<byte>(1048576)
-      in @(fresh_ix, fresh_tx, 0) end
-    | ~table_some(ix, tx, u) => @(ix, tx, u))
-    : [li,lt:agz][u:nat | u <= 1048576] @($A.arr(int, li, 16384), $A.arr(byte, lt, 1048576), int u)
+      in (len, slots_zero(zeros) | @(fresh_ix, fresh_tx, 0)) end
+    | ~table_some(pl, pa | ix, tx, u) => (pl, pa | @(ix, tx, u)))
+    : [li,lt:agz][u:nat | u <= 1048576][cs:$A.cells]
+      ($A.CLEN(cs, 16384), $A.ALLIN(cs, 0, u) | @($A.iarr(li, 16384, cs), $A.arr(byte, lt, 1048576), int u))
   val k = path_length(p, m)
   val start = dg_hash(p, 0, k, 0, m)
   val @(fz_x, bv_x) = $A.freeze<byte>(tx)
-  val off = dg_find(p, k, ix, bv_x, u, start, 16384)
+  val off = dg_find(pa | p, k, ix, bv_x, u, start, 16384)
   val span = (if off >= 0 then dg_span(bv_x, off, k, u, hashes) else @(false, 0, 0)): [a,b:int] @(bool, int a, int b)
   val @(hit, first, past) = span
   val () = (if hit then copy_to_builder_v(bv_x, first, past, 1048576, out) else ())
   val () = $A.drop<byte>(fz_x, bv_x)
   val tx1 = $A.thaw<byte>(fz_x)
-  val @(ok, u2) = (if hit then @(true, u) else digest_miss(p, m, k, ix, tx1, u, start, hashes, out))
-    : [u2:nat | u2 <= 1048576] @(bool, int u2)
-  var back : digest_table = table_some(ix, tx1, u2)
+  val (pl2, pa2 | @(ok, ix2, u2)) = (if hit then (pl, pa | @(true, ix, u))
+    else digest_miss(pl, pa | p, m, k, ix, tx1, u, start, hashes, out))
+    : [li2:agz][u2:nat | u2 <= 1048576][cs2:$A.cells]
+      ($A.CLEN(cs2, 16384), $A.ALLIN(cs2, 0, u2) | @(bool, $A.iarr(li2, 16384, cs2), int u2))
+  var back : digest_table = table_some(pl2, pa2 | ix2, tx1, u2)
   val () = ref_exch_elt<digest_table>(g_digests, back)
   val () = table_free(back)
 in ok end

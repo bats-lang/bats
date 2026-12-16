@@ -523,8 +523,6 @@ datatype prelude_build = NoPreludeBuild | BuildsList | BuildsOption | BuildsStre
 
 
 
-
-
 fn prelude_build_is (build: prelude_build, kind: prelude_build): bool
 
 
@@ -5567,10 +5565,19 @@ fn sats_moved {lp:agz}{np:pos}{pm:nat | pm <= np; pm <= 524288}
 
 
 
-
-
-
 fn digests_forget (): void
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
