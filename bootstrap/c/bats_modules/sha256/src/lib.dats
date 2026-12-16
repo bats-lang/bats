@@ -1,7 +1,7 @@
-staload "./lib.sats"
+staload "./lib.sats" staload _ = "./bats_instances/lib.dats"
 staload BATS_SELF = "./lib.sats"
-staload "array/src/lib.dats"
-staload "arith/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
 (* sha256 -- SHA-256 and SHA-1 (FIPS 180-4) in Bats
    No C code, no $UNSAFE, no praxi. Two implementations of SHA-256 sit side
    by side. hash, init, update and finish (below) are the fast one: 32-bit
