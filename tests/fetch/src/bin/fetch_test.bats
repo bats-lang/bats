@@ -5,8 +5,9 @@
    test as its argument.
 
     * match: the digest of the bytes served, status 0, the file holds the bytes;
-    * mismatch: another digest, status 1, the file is there and empty;
-    * missing-url: a URL the server answers 404, status 1;
+    * mismatch: another digest, status 1, the file is there and empty, stderr says it was emptied;
+    * missing-url: a URL the server answers 404 (curl makes no file), status 1, the file is there and empty,
+      stderr says the download failed and the file was emptied;
     * help: --help, status 0, the usage on stdout;
     * no-arguments, no-digest, wrong-flag, short-digest, uppercase-digest, extra-argument and empty-url: status 2,
       the usage at the start of stderr. *)
@@ -129,11 +130,17 @@ fn play (t: !$D.test, url: !$D.bytes): void = let
   val _ = $D.expect_ending(t, "mismatch", r, $D.ending_exit_is(1))
   val _ = $D.expect_path(t, "mismatch", bad, $D.path_file())
   val _ = $D.expect_file(t, "mismatch", bad, $D.text_empty())
+  val _ = $D.expect_stream(t, "mismatch", r, $D.stream_stderr(),
+    $D.text_has($D.bytes_of_string("the sha256 of the download is not the one given, so the file was emptied")))
   val () = $D.run_result_free(r)
   val () = $D.case_ok(t, "mismatch")
 
   val r = $D.run(t, fetch_of(t, missing, none, WANT))
   val _ = $D.expect_ending(t, "missing-url", r, $D.ending_exit_is(1))
+  val _ = $D.expect_path(t, "missing-url", none, $D.path_file())
+  val _ = $D.expect_file(t, "missing-url", none, $D.text_empty())
+  val _ = $D.expect_stream(t, "missing-url", r, $D.stream_stderr(),
+    $D.text_has($D.bytes_of_string("the download failed, so the file was emptied")))
   val () = $D.run_result_free(r)
   val () = $D.case_ok(t, "missing-url")
 

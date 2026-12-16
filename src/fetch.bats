@@ -64,7 +64,7 @@ in same end
 fn empty_file {lc:agz}(cmd: !$A.borrow(byte, lc, 4096), at: pos_t, to: int): void = let
   val @(pa, pal) = $B.into_arr(file_path_of(cmd, at, to))
   val @(fz_p, bv_p) = $A.freeze<byte>(pa)
-  val opened = file_open_m(bv_p, pal, $F.ReadWrite(), $F.TruncateExisting(), 0)
+  val opened = file_open_m(bv_p, pal, $F.WriteOnly(), $F.CreateOrTruncate(), 420)
   val () = (case+ opened of
     | ~$R.ok(fd) => $R.discard<int><$F.io_error>($F.file_close(fd))
     | ~$R.err(_) => ()): void
@@ -108,7 +108,8 @@ in set_exit_code(2) end
 fn fetch_and_check {lc:agz}{hex_at:int}
   (cmd: !$A.borrow(byte, lc, 4096), url_at: pos_t, url_to: int, file_at: pos_t, file_to: int, hex_at: int hex_at): void =
   if run_curl(cmd, url_at, url_to, file_at, file_to) <> 0 then let
-    val () = prerr! ("error: bats fetch: the download failed, so the file is as curl left it")
+    val () = empty_file(cmd, file_at, file_to)
+    val () = prerr! ("error: bats fetch: the download failed, so the file was emptied")
     val () = prerr_newline()
   in set_exit_code(1) end
   else if file_has_digest(cmd, file_at, file_to, hex_at) then ()
