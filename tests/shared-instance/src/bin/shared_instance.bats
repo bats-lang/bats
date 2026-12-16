@@ -1,0 +1,197 @@
+(* A module shares one implement of another package's template for its own type with the modules that staload it
+   (bats-lang/bats#660, keyword: share-instance, .claude/rules/overrides.md): patsopt finds an implement only in the
+   file it compiles or in a .dats that file staloads itself, so a module that called $P.ret<settled> for a type of
+   another module needed its own implement $P.dispose<settled>, which the orphan rule's "an instance is implemented
+   in one module only" refuses (bats#565, bats#568). `#pub implement` puts the implement in
+   build/.../bats_instances/<module>.dats, which the module and every module that staloads its .sats staload. A test
+   written in bats on the test driver (bats#760), run by tests/foreign-implement/check.sh with the bats under test
+   and the repository, both absolute. Each case is a project of its own with the real promise package, locked from
+   the repository:
+
+    * shared: module a declares settled and shares $P.dispose<settled>; it and the binary call $P.ret<settled>; the
+      binary builds and runs, both disposes print, and build/src/bats_instances/a.dats is there;
+    * unshared: the same with a plain implement in a: the binary's instance has no implementation (the control:
+      what the feature changes);
+    * twice: a shares it and the binary implements it again: refused under BATS_ORPHAN_ERROR=1 before patsopt runs,
+      as an instance implemented more than once by the package;
+    * private: a shared implement that names a function a does not export is an error at its .bats line;
+    * unsafe: a $extfcall in a shared implement is refused as anywhere else. *)
+#include "share/atspre_staload.hats"
+
+#use driver as D
+#use result as R
+
+(* src/a.bats: these lines, then the line of the case (line 10), then the rest *)
+#define A_HEAD "#include \"share/atspre_staload.hats\"\n#use promise as P\n\n#pub datatype settled = Undone | Final\n\n#pub fn settled_name (s: settled): string\n\nimplement settled_name (s) = case+ s of Undone() => \"undone\" | Final() => \"final\"\n\n"
+#define A_TAIL "\n\n#pub fn finish (): void\n\nimplement finish () = $P.discard<settled>($P.ret<settled>(Final()))\n"
+#define M_SOURCE "#include \"share/atspre_staload.hats\"\n#use promise as P\nstaload \"a.sats\"\n\nimplement main0 () = let\n  val () = $P.discard<settled>($P.ret<settled>(Undone()))\nin finish () end\n"
+#define M_TWICE "\nimplement $P.dispose<settled> (_) = ()\n"
+#define TOML "[package]\nname = \"shared\"\nkind = \"bin\"\n\n[dependencies]\npromise = \"\"\n"
+#define SHARED "#pub implement $P.dispose<settled> (s) = println! (\"disposed \", settled_name(s))"
+#define PLAIN "implement $P.dispose<settled> (s) = println! (\"disposed \", settled_name(s))"
+#define PRIVATE "fn private_name (s: settled): string = \"p\"\n#pub implement $P.dispose<settled> (s) = println! (\"disposed \", private_name(s))"
+#define UNSAFE_LINE "#pub implement $P.dispose<settled> (s) = $extfcall(void, \"puts\", \"x\")"
+
+(* ============================================================
+   The project of a case
+   ============================================================ *)
+
+(* text written to <root><rel> *)
+fn plant {rn:nat | rn <= 524288} (t: !$D.test, root: !$D.bytes, rel: string rn, text: !$D.bytes): void = let
+  val path = $D.join_string(t, root, rel)
+  val _ = $D.expect_step(t, rel, $D.write_file(path, text, 420))
+in $D.bytes_free(path) end
+
+fn plant_string {rn,tn:nat | rn <= 524288; tn <= 524288} (t: !$D.test, root: !$D.bytes, rel: string rn, text: string tn): void = let
+  val contents = $D.bytes_of_string(text)
+  val () = plant(t, root, rel, contents)
+in $D.bytes_free(contents) end
+
+(* The environment of the bats under test: exactly the driver's PATH, HOME and PATSHOME, NO_COLOR=1 and TMPDIR in
+   the test's directory (no BATS_CACHE_DIR, BATS_COLD or BATS_ORPHAN_ERROR, which check.sh unset) *)
+fn bats_environment (t: !$D.test): $D.environment = let
+  val e = $D.environment_pass(t, $D.environment_empty(), "PATH")
+  val e = $D.environment_pass(t, e, "HOME")
+  val e = $D.environment_pass(t, e, "PATSHOME")
+  val one = $D.bytes_of_string("1")
+  val e = $D.environment_set(t, e, "NO_COLOR", one)
+  val () = $D.bytes_free(one)
+  val tmp = $D.test_path(t, "tmp")
+  val e = $D.environment_set(t, e, "TMPDIR", tmp)
+  val () = $D.bytes_free(tmp)
+in e end
+
+fn word {sn:nat | sn <= 524288} (c: $D.command, s: string sn): $D.command = $D.command_argument_string(c, s)
+
+(* The bats under test in dir, with the environment e *)
+fn bats_with (t: !$D.test, dir: !$D.bytes, e: $D.environment): $D.command =
+  $D.command_directory($D.command_new(t, $D.test_argument(t, 1), e), $D.bytes_copy(dir))
+
+fn bats_in (t: !$D.test, dir: !$D.bytes): $D.command = bats_with(t, dir, bats_environment(t))
+
+(* --repository <the repository> *)
+fn repository (t: !$D.test, c: $D.command): $D.command = $D.command_argument(word(c, "--repository"), $D.test_argument(t, 2))
+
+(* The project of the case in <test directory>/<name>: its module a, whose line 10 is line, its binary m (with m's
+   own implement too when twice), and its lock; the answer is its directory *)
+fn project {nn,ln:nat | nn <= 524288; ln <= 524288} (t: !$D.test, name: string nn, line: string ln, twice: bool): $D.bytes = let
+  val d1 = $D.test_path(t, name)
+  val src = $D.join_string(t, d1, "/src/bin")
+  val _ = $D.expect_step(t, name, $D.make_directories(src))
+  val () = $D.bytes_free(src)
+  val () = plant_string(t, d1, "/bats.toml", TOML)
+  val head = $D.bytes_of_string(A_HEAD)
+  val with_line = $D.join_string(t, head, line)
+  val a = $D.join_string(t, with_line, A_TAIL)
+  val () = plant(t, d1, "/src/a.bats", a)
+  val () = $D.bytes_free(head)
+  val () = $D.bytes_free(with_line)
+  val () = $D.bytes_free(a)
+  val () = (if twice then let
+      val m = $D.bytes_of_string(M_SOURCE)
+      val m2 = $D.join_string(t, m, M_TWICE)
+      val () = plant(t, d1, "/src/bin/m.bats", m2)
+      val () = $D.bytes_free(m)
+    in $D.bytes_free(m2) end
+    else plant_string(t, d1, "/src/bin/m.bats", M_SOURCE))
+  val r = $D.run(t, repository(t, word(bats_in(t, d1), "lock")))
+  val _ = $D.expect_ending(t, name, r, $D.ending_exit_is(0))
+  val () = $D.run_result_free(r)
+in d1 end
+
+(* bats build --only debug --only native --repository <the repository> in dir *)
+fn build (t: !$D.test, dir: !$D.bytes): $D.command =
+  repository(t, word(word(word(word(word(bats_in(t, dir), "build"), "--only"), "debug"), "--only"), "native"))
+
+(* bats check --repository <the repository> in dir, with e *)
+fn check_with (t: !$D.test, dir: !$D.bytes, e: $D.environment): $D.command = repository(t, word(bats_with(t, dir, e), "check"))
+
+fn has {sn:nat}{xn:nat | xn <= 524288} (t: !$D.test, name: string sn, r: !$D.run_result, text: string xn): void = let
+  val _ = $D.expect_stream(t, name, r, $D.stream_stderr(), $D.text_has($D.bytes_of_string(text)))
+in end
+
+(* ============================================================
+   The cases
+   ============================================================ *)
+
+(* shared: the binary builds and runs, and both disposes print *)
+fn play_shared (t: !$D.test): void = let
+  val d = project(t, "shared", SHARED, false)
+  val r = $D.run(t, build(t, d))
+  val built = $D.expect_ending(t, "shared", r, $D.ending_exit_is(0))
+  val () = $D.run_result_free(r)
+  val () = (if built then let
+      val m = $D.join_string(t, d, "/dist/debug/m")
+      val run = $D.run(t, $D.command_new(t, m, $D.environment_empty()))
+      val _ = $D.expect_ending(t, "shared", run, $D.ending_exit_is(0))
+      val _ = $D.expect_stream(t, "shared", run, $D.stream_stdout(), $D.text_equal($D.bytes_of_string("disposed undone\ndisposed final\n")))
+    in $D.run_result_free(run) end
+    else ())
+  val instances = $D.join_string(t, d, "/build/src/bats_instances/a.dats")
+  val _ = $D.expect_path(t, "shared", instances, $D.path_file())
+  val () = $D.bytes_free(instances)
+  val () = $D.bytes_free(d)
+in $D.case_ok(t, "shared") end
+
+(* unshared: a plain implement in a leaves the binary's instance with no implementation *)
+fn play_unshared (t: !$D.test): void = let
+  val d = project(t, "unshared", PLAIN, false)
+  val r = $D.run(t, build(t, d))
+  val _ = $D.expect_ending(t, "unshared", r, $D.ending_exit_not_zero())
+  val () = has(t, "unshared", r, "error: template 'dispose' has no implementation for the instance dispose<")
+  val () = $D.run_result_free(r)
+  val () = $D.bytes_free(d)
+in $D.case_ok(t, "unshared") end
+
+(* twice: shared by a and implemented again by the binary, refused before patsopt runs *)
+fn play_twice (t: !$D.test): void = let
+  val d = project(t, "twice", SHARED, true)
+  val one = $D.bytes_of_string("1")
+  val e = $D.environment_set(t, bats_environment(t), "BATS_ORPHAN_ERROR", one)
+  val () = $D.bytes_free(one)
+  val r = $D.run(t, check_with(t, d, e))
+  val _ = $D.expect_ending(t, "twice", r, $D.ending_exit_not_zero())
+  val () = has(t, "twice", r, "is implemented more than once by this package")
+  val () = $D.run_result_free(r)
+  val built = $D.join_string(t, d, "/build/src")
+  val _ = $D.expect_path(t, "twice: patsopt ran", built, $D.path_absent())
+  val () = $D.bytes_free(built)
+  val () = $D.bytes_free(d)
+in $D.case_ok(t, "twice") end
+
+(* private: a shared implement that names a function a does not export is an error at a.bats line 11 *)
+fn play_private (t: !$D.test): void = let
+  val d = project(t, "private", PRIVATE, false)
+  val r = $D.run(t, check_with(t, d, bats_environment(t)))
+  val _ = $D.expect_ending(t, "private", r, $D.ending_exit_not_zero())
+  val () = has(t, "private", r, "src/a.bats: ")
+  val () = has(t, "private", r, "(line=11, ")
+  val () = has(t, "private", r, "[private_name] is unrecognized")
+  val () = $D.run_result_free(r)
+  val () = $D.bytes_free(d)
+in $D.case_ok(t, "private") end
+
+(* unsafe: a $extfcall in a shared implement is refused as anywhere else *)
+fn play_unsafe (t: !$D.test): void = let
+  val d = project(t, "unsafe", UNSAFE_LINE, false)
+  val r = $D.run(t, check_with(t, d, bats_environment(t)))
+  val _ = $D.expect_ending(t, "unsafe", r, $D.ending_exit_not_zero())
+  val () = has(t, "unsafe", r, "'$extfcall' is not allowed outside of $UNSAFE begin...end block")
+  val () = $D.run_result_free(r)
+  val () = $D.bytes_free(d)
+in $D.case_ok(t, "unsafe") end
+
+implement main0 () =
+  case+ $D.test_start("shared-instance") of
+  | ~$R.err(f) => let val () = $D.start_failure_say(f) in exit_void(1) end
+  | ~$R.ok(t) => let
+      val tmp = $D.test_path(t, "tmp")
+      val _ = $D.expect_step(t, "tmp", $D.make_directories(tmp))
+      val () = $D.bytes_free(tmp)
+      val () = play_shared(t)
+      val () = play_unshared(t)
+      val () = play_twice(t)
+      val () = play_private(t)
+      val () = play_unsafe(t)
+      val status = $D.test_end(t)
+    in exit_void(status) end

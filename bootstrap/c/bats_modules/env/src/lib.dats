@@ -1,7 +1,7 @@
-staload "./lib.sats"
+staload "./lib.sats" staload _ = "./bats_instances/lib.dats"
 staload BATS_SELF = "./lib.sats"
-staload "array/src/lib.dats"
-staload "result/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* env -- safe environment variable access *)
 (* Reads env vars into arrays. No mutation of the environment. *)
 

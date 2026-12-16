@@ -1,12 +1,12 @@
-staload "./check_push.sats"
+staload "./check_push.sats" staload _ = "./bats_instances/check_push.dats"
 staload BATS_SELF = "./check_push.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "file/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* check_push -- bats check-push [--repository <dir>]: the deterministic first-minute checks of a push, as one subcommand any app's pre-push hook calls (bats-lang/bats#575; keyword: check-push) *)
 
 #include "share/atspre_staload.hats"
@@ -19,10 +19,10 @@ staload L = "list/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats"
-staload "pins.sats"
-staload "merge_proof.sats"
-staload "_bats_built.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "pins.sats" staload _ = "bats_instances/pins.dats"
+staload "merge_proof.sats" staload _ = "bats_instances/merge_proof.dats"
+staload "_bats_built.sats" staload _ = "bats_instances/_bats_built.dats"
 
 (* ------------------------------------------------------------------ *)
 (* Reporting (keyword: check-push). A failed check says what it found on one line of stderr,

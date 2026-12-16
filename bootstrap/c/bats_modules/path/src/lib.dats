@@ -1,8 +1,8 @@
-staload "./lib.sats"
+staload "./lib.sats" staload _ = "./bats_instances/lib.dats"
 staload BATS_SELF = "./lib.sats"
-staload "array/src/lib.dats"
-staload "arith/src/lib.dats"
-staload "str/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
+staload "str/src/lib.dats" staload _ = "str/src/bats_instances/lib.dats"
 (* path -- file path manipulation *)
 (* Pure byte scanning on borrowed byte arrays. No $UNSAFE, no assume. *)
 

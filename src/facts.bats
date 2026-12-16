@@ -196,6 +196,7 @@ implement write_facts () =
         in bput_v(dats, ")") end)
       val () = put_char_v(dats, 10)
       val () = dats_when(sats_ok, "build/src/_bats_facts.dats", dats)
+      val () = instances_none(sats_ok, "build/src/bats_instances/_bats_facts.dats")
       val () = $A.drop<byte>(fz_o, bv_o)
       val () = $A.drop<byte>(fz_o2, bv_o2)
       val () = $A.free<byte>($A.thaw<byte>(fz_o2))

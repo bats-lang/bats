@@ -92,6 +92,8 @@ fn scrub_span {l:agz}{o:addr}{m:nat} (a: !$A.arrx(byte, l, m, o), sp: !span(m)):
   | SUnittestBegin(s, e, _, _) => bound_range(a, s, e)
   | SUnittestEnd(s, e) => bound_range(a, s, e)
   | SDeprecated(s, e, _, _) => bound_range(a, s, e)
+  | SShareBegin(s, e) => bound_range(a, s, e)
+  | SShareEnd(s, e) => bound_range(a, s, e)
   | SLexError(_, _, _, _, _) => ()
 
 (* The text of a file with its comments blanked and its strings and characters made digits, as
