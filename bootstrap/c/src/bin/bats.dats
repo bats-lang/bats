@@ -1,14 +1,14 @@
-staload "./bats.sats" staload _ = "./bats_instances/bats.dats"
+staload "./bats.sats"
 staload BATS_SELF = "./bats.sats"
-staload "argparse/src/lib.dats" staload _ = "argparse/src/bats_instances/lib.dats"
-staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
-staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
-staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
-staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
-staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
-staload "str/src/lib.dats" staload _ = "str/src/bats_instances/lib.dats"
-staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
-staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "argparse/src/lib.dats"
+staload "array/src/lib.dats"
+staload "arith/src/lib.dats"
+staload "builder/src/lib.dats"
+staload "env/src/lib.dats"
+staload "file/src/lib.dats"
+staload "str/src/lib.dats"
+staload "process/src/lib.dats"
+staload "result/src/lib.dats"
 (* bats -- bats compiler entry point *)
 
 #include "share/atspre_staload.hats"
@@ -23,26 +23,27 @@ staload S = "str/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
-staload "lexer.sats" staload _ = "bats_instances/lexer.dats"
-staload "build.sats" staload _ = "bats_instances/build.dats"
-staload "commands.sats" staload _ = "bats_instances/commands.dats"
-staload "lock.sats" staload _ = "bats_instances/lock.dats"
-staload "ats2.sats" staload _ = "bats_instances/ats2.dats"
-staload "setup.sats" staload _ = "bats_instances/setup.dats"
-staload "with_env.sats" staload _ = "bats_instances/with_env.dats"
-staload "fixtures.sats" staload _ = "bats_instances/fixtures.dats"
-staload "pins.sats" staload _ = "bats_instances/pins.dats"
-staload "affected.sats" staload _ = "bats_instances/affected.dats"
-staload "merge_proof.sats" staload _ = "bats_instances/merge_proof.dats"
-staload "review_template.sats" staload _ = "bats_instances/review_template.dats"
-staload "merge_group_run.sats" staload _ = "bats_instances/merge_group_run.dats"
-staload "pins_check.sats" staload _ = "bats_instances/pins_check.dats"
-staload "check_push.sats" staload _ = "bats_instances/check_push.dats"
-staload "prcheck.sats" staload _ = "bats_instances/prcheck.dats"
-staload "fixture_shards.sats" staload _ = "bats_instances/fixture_shards.dats"
-staload "mutate.sats" staload _ = "bats_instances/mutate.dats"
-staload "_bats_inputs.sats" staload _ = "bats_instances/_bats_inputs.dats"
+staload "helpers.sats"
+staload "lexer.sats"
+staload "build.sats"
+staload "commands.sats"
+staload "lock.sats"
+staload "ats2.sats"
+staload "setup.sats"
+staload "with_env.sats"
+staload "fixtures.sats"
+staload "pins.sats"
+staload "merge_proof.sats"
+staload "review_template.sats"
+staload "merge_group_run.sats"
+staload "pins_check.sats"
+staload "check_push.sats"
+staload "prcheck.sats"
+staload "text_lint.sats"
+staload "fixture_shards.sats"
+staload "bootstrap.sats"
+staload "mutate.sats"
+staload "_bats_inputs.sats"
 
 (* The subcommands *)
 datatype command =
@@ -136,7 +137,6 @@ fn print_usage(): void = let
   val () = println! ("                               Clone the package repository at a full commit; prints BATS_REPOSITORY=<dir>")
   val () = println! ("  record-commit <commit>       Check the commit is in this repository; prints BATS_COMMIT=<commit>")
   val () = println! ("  check-pins <file>...         Fail the CI inputs that move: uses:, -latest images, versions, npm, curl (a moving input turns a passing commit red later; keyword: inputs of CI that move)")
-  val () = println! ("  affected <base> <head>       Print inert=true when only markdown files outside tests/ and bootstrap/ changed between two revisions (keyword: affected rule)")
   val () = println! ("  merge-proof <reviewed-sha> <head> [--repository <dir>]")
   val () = println! ("                               Print OK when the head is the reviewed head plus a merge of main (keyword: merge-proof)")
   val () = println! ("  merge-group-run <owner/repo> <ref> <workflow-file> <artifact-prefix>")
@@ -145,7 +145,7 @@ fn print_usage(): void = let
   val () = println! ("                               Print an adversarial review's form for the head (gh api), or exit 1 naming each rule of the gate the review breaks (keyword: review-template)")
   val () = println! ("  pins-check <base> <head> [--compiler <dir>] [--repository <dir>] [--require-contains <sha>]")
   val () = println! ("                               Print OK when base...head moves only pins that exist, ahead, with the sidecars' sha256 (keyword: pins-check)")
-  val () = println! ("  mutate [--list] [--inplace] [--known <file>] [--only <lemma>]... [--repository <dir>] <module.bats>...")
+  val () = println! ("  mutate [--list] [--inplace] [--known <file>] [--only <lemma>]... [--diff <base>] [--shard <i>/<n>] [--memo <dir>] [--repository <dir>] <module.bats>...")
   val () = println! ("                               Check that the compiler rejects a false variant of each lemma of the modules; exit 1 when one is accepted (keyword: mutate)")
   val () = println! ("  check-push [--repository <dir>]")
   val () = println! ("                               Run the first-minute checks of a push: the locks against the pinned package repository, the compiler against its pin, BATS_PATSOPT_MEM_MB (keyword: check-push)")
@@ -155,6 +155,8 @@ fn print_usage(): void = let
   val () = println! ("  prcheck --checklist [--checks \"1 2 ..\"]")
   val () = println! ("                               Print <n>. <the rule> for each check that is on (the text its finding uses); no --diff, --body, --ticket or --resolve (keyword: prcheck checklist)")
   val () = println! ("                               Fail a pull request for what reviews keep finding by hand: comment rules, shell of ours, symlinks, floating pins, test assertions, the closing line, rule paths, the ticket's Done when (keyword: prcheck)")
+  val () = println! ("  text-lint body <file> <phrases> <head SHA> | review <file> <phrases> | brief <file> <phrases> <ticket file>")
+  val () = println! ("                               Exit 1 with one line for each finding: a phrase of the phrases file, or the form of a PR body, a review comment or a brief with its ticket's Done when (keyword: text-lint)")
   val () = println! ("  fixture-shards plan <pins file> <tests dir> <output file>")
   val () = println! ("                               Check the pins file of the fixture groups, print the groups of every shard and append shards=[1,2,...] to the output file (keyword: fixture-shards)")
   val () = println! ("  fixture-shards run <pins file> <tests dir> <shard> <bats> <repository>")
@@ -841,7 +843,7 @@ implement __BATS_main0 () = let
         val () = prerr! ("error: the arguments of _emit are longer than 8192 bytes\n")
       in exit_void (3) end
     | ~EmitNotCalled() =>
-      if with_env_main () then () else if fixtures_main () then () else if pins_main () then () else if affected_main () then () else if merge_proof_main () then () else if review_template_main () then () else if merge_group_run_main () then () else if mutate_main () then () else if pins_check_main () then () else if check_push_main () then () else if prcheck_main () then () else if fixture_shards_main () then () else bats_main ())
+      if with_env_main () then () else if fixtures_main () then () else if pins_main () then () else if merge_proof_main () then () else if review_template_main () then () else if merge_group_run_main () then () else if mutate_main () then () else if pins_check_main () then () else if check_push_main () then () else if prcheck_main () then () else if text_lint_main () then () else if fixture_shards_main () then () else if bootstrap_main () then () else bats_main ())
 in
   if has_build_err () then exit_void (if get_cap_exit () <> 0 then get_cap_exit () else 1)
   else if get_exit_code () <> 0 then exit_void (get_exit_code ())

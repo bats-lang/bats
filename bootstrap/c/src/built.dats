@@ -1,9 +1,9 @@
-staload "./built.sats" staload _ = "./bats_instances/built.dats"
+staload "./built.sats"
 staload BATS_SELF = "./built.sats"
-staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
-staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
-staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
-staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "array/src/lib.dats"
+staload "builder/src/lib.dats"
+staload "list/src/lib.dats"
+staload "result/src/lib.dats"
 (* built -- the commit this bats is built from, as a module bats writes
    (bats-lang/bats#575; keyword: built-commit).
 
@@ -18,7 +18,7 @@ staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
    revision git takes) in the build's directory; BuiltUnnamed is the build
    made with BATS_COMMIT unset or empty. The commit is a fact of the build,
    not of the sources: bootstrap/c is made with BATS_COMMIT unset
-   (scripts/bootstrap-c.sh), so it is the same for every commit (a commit
+   (bats _bootstrap), so it is the same for every commit (a commit
    cannot name itself), and a compiler built from it is unnamed until it
    builds itself with BATS_COMMIT set. The .sats holds declarations only and
    never changes, so only the .dats changes with the commit, written when its
@@ -32,8 +32,8 @@ staload B = "builder/src/lib.sats"
 staload L = "list/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
-staload "pins.sats" staload _ = "bats_instances/pins.dats"
+staload "helpers.sats"
+staload "pins.sats"
 
 (* Whether a module of src/ staloads the built commit: a staload, aliased or
    not, of "_bats_built.sats" (or "./_bats_built.sats"). The name merely
@@ -85,8 +85,7 @@ fn emit (body: $B.builder_v): void = let
   val () = bput_v(dats, "staload \"./_bats_built.sats\"\n\n")
   val () = bput_v(dats, "implement bats_built_commit () = ")
   val () = append_builder(dats, body)
-  val () = dats_when(sats_ok, "build/src/_bats_built.dats", dats)
-in instances_none(sats_ok, "build/src/bats_instances/_bats_built.dats") end
+in dats_when(sats_ok, "build/src/_bats_built.dats", dats) end
 
 (* BATS_COMMIT is set: git's full SHA of the commit it names (name, which holds it, is consumed).
    A revision git does not know is an error that says so. *)

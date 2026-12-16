@@ -1,14 +1,14 @@
-staload "./cache.sats" staload _ = "./bats_instances/cache.dats"
+staload "./cache.sats"
 staload BATS_SELF = "./cache.sats"
-staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
-staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
-staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
-staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
-staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
-staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
-staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
-staload "sha256/src/lib.dats" staload _ = "sha256/src/bats_instances/lib.dats"
-staload "str/src/lib.dats" staload _ = "str/src/bats_instances/lib.dats"
+staload "array/src/lib.dats"
+staload "builder/src/lib.dats"
+staload "env/src/lib.dats"
+staload "file/src/lib.dats"
+staload "list/src/lib.dats"
+staload "process/src/lib.dats"
+staload "result/src/lib.dats"
+staload "sha256/src/lib.dats"
+staload "str/src/lib.dats"
 (* cache -- patsopt's C made independent of where the project is, and
    kept in a cache that checkouts of a project share (bats-lang/bats#250).
 
@@ -47,8 +47,8 @@ staload R = "result/src/lib.sats"
 staload SHA = "sha256/src/lib.sats"
 staload S = "str/src/lib.sats"
 
-staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
-staload "_bats_inputs.sats" staload _ = "bats_instances/_bats_inputs.dats"
+staload "helpers.sats"
+staload "_bats_inputs.sats"
 
 (* Whether this process has written build/.bats_toolchain, the listing
    the toolchain's part of a key is the hash of: it is made once per
@@ -165,6 +165,25 @@ fun at_pattern {lc,lp:agz}{m,nq:pos}{q:nat | q <= nq}{pl:nat | pl <= q}{j:nat | 
   else if i + j >= n then false
   else if peek(c, i + j, m) <> peek(pat, j, q) then false
   else at_pattern(c, i, n, m, pat, pl, q, j + 1)
+
+(* The project's directory as getcwd(3) names it, appended to root; false when it cannot be had
+   (public: bats _bootstrap takes it out of the seed's C, keyword: bootstrap-seed) *)
+
+
+implement project_dir (root) = project_root(root)
+
+(* p[0, m) appended to out as patsopt mangles a path into a C name (public: bats _bootstrap, keyword: bootstrap-seed) *)
+
+
+
+implement mangle_path (p, m, out) = mangle_into(p, 0, m, m, out)
+
+(* Whether pat[0, pl) is at c[i], within c[0, n) (public: bats _bootstrap, keyword: bootstrap-seed) *)
+
+
+
+
+implement pattern_at (c, i, n, m, pat, pl, q) = at_pattern(c, i, n, m, pat, pl, q, 0)
 
 (* c[i, n) written to bw, the first error stopping it, each <root>/build/ (plain, of length p1) and
    <mangled root>build_057_ (of length p2) with the root left out: s1

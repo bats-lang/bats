@@ -1891,40 +1891,6 @@ fn timestamp_to_calver(ts: int): @(int, int, int, int)
 
 
 
-fn run_cmd_capture {le:agz}{lo:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
-  (nul: $P.NUL_AT(cs, ne, k) | exec_bv: !$A.cborrow(le, ne, cs),
-   argv: $L.listv($P.arg_entry),
-   outbuf: !$A.arr(byte, lo, 4096)): @(int, [k:nat | k <= 4096] int k)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -2058,125 +2024,6 @@ fn tool_output {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
 fn tool_output_wide {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
   (name: string sn, rest: $L.listv($P.arg_entry), out: !$A.arr(byte, lo, 65536))
   : @(int, [k:nat | k <= 65536] int k, bool)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -5411,27 +5258,6 @@ fn dats_when {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn, b: 
 
 
 
-fn instances_none {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn): void
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -5533,18 +5359,6 @@ fn instances_none {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn
 
 fn sats_moved {lp:agz}{np:pos}{pm:nat | pm <= np; pm <= 524288}
   (before: whole_file, path: !$A.borrow(byte, lp, np), pm: int pm): bool
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 

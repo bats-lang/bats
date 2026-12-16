@@ -1,15 +1,15 @@
-staload "./commands.sats" staload _ = "./bats_instances/commands.dats"
+staload "./commands.sats"
 staload BATS_SELF = "./commands.sats"
-staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
-staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
-staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
-staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
-staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
-staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
-staload "str/src/lib.dats" staload _ = "str/src/bats_instances/lib.dats"
-staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
-staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
-staload "toml/src/lib.dats" staload _ = "toml/src/bats_instances/lib.dats"
+staload "array/src/lib.dats"
+staload "arith/src/lib.dats"
+staload "builder/src/lib.dats"
+staload "env/src/lib.dats"
+staload "file/src/lib.dats"
+staload "list/src/lib.dats"
+staload "str/src/lib.dats"
+staload "process/src/lib.dats"
+staload "result/src/lib.dats"
+staload "toml/src/lib.dats"
 (* commands -- subcommand implementations for the bats compiler *)
 
 #include "share/atspre_staload.hats"
@@ -25,12 +25,12 @@ staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 staload T = "toml/src/lib.sats"
 
-staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
-staload "build.sats" staload _ = "bats_instances/build.dats"
-staload "lexer.sats" staload _ = "bats_instances/lexer.dats"
-staload "emitter.sats" staload _ = "bats_instances/emitter.dats"
-staload "docs.sats" staload _ = "bats_instances/docs.dats"
-staload "lock.sats" staload _ = "bats_instances/lock.dats"
+staload "helpers.sats"
+staload "build.sats"
+staload "lexer.sats"
+staload "emitter.sats"
+staload "docs.sats"
+staload "lock.sats"
 
 (* ============================================================
    do_test: build and run tests
@@ -1092,11 +1092,11 @@ implement do_upload {lr} (repo, rplen) =
 implement do_completions(target) =
   case+ target of
   | Bash() =>
-    print_string "# bash completions\ncomplete -W 'build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins affected merge-proof pins-check check-push completions with-env fixtures fixture-shards' bats\n"
+    print_string "# bash completions\ncomplete -W 'build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins merge-proof pins-check check-push completions with-env fixtures fixture-shards' bats\n"
   | Zsh() =>
-    print_string "#compdef bats\n_bats_cmds=(build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins affected merge-proof pins-check check-push completions with-env fixtures fixture-shards)\ncompadd $_bats_cmds\n"
+    print_string "#compdef bats\n_bats_cmds=(build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins merge-proof pins-check check-push completions with-env fixtures fixture-shards)\ncompadd $_bats_cmds\n"
   | Fish() =>
-    print_string "# fish completions\nfor c in build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins affected merge-proof pins-check check-push completions with-env fixtures fixture-shards; complete -c bats -n __fish_use_subcommand -a $c; end\n"
+    print_string "# fish completions\nfor c in build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins merge-proof pins-check check-push completions with-env fixtures fixture-shards; complete -c bats -n __fish_use_subcommand -a $c; end\n"
 
 (* Check if a file exists by trying to open it *)
 

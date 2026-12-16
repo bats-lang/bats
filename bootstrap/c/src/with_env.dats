@@ -1,13 +1,13 @@
-staload "./with_env.sats" staload _ = "./bats_instances/with_env.dats"
+staload "./with_env.sats"
 staload BATS_SELF = "./with_env.sats"
-staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
-staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
-staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
-staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
-staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
-staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
-staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
-staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "arith/src/lib.dats"
+staload "array/src/lib.dats"
+staload "builder/src/lib.dats"
+staload "env/src/lib.dats"
+staload "file/src/lib.dats"
+staload "list/src/lib.dats"
+staload "process/src/lib.dats"
+staload "result/src/lib.dats"
 (* with_env -- bats with-env <env-file> <command> [args...] (bats-lang/bats#277).
 
    A shell that reads no profile gets a machine's bats settings
@@ -68,7 +68,7 @@ staload L = "list/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "helpers.sats"
 
 (* The byte at p of bv[0, n), p being proved below n *)
 fn read_byte {l:agz}{nb:pos}{n:pos | n <= nb}{p:nat | p < n}
@@ -332,7 +332,7 @@ fun hash_span {l:agz}{n:pos}{p:nat | p <= n}{h:nat | h < 1024} .<n - p>.
 prfn zeros_within {hi:int | 0 <= hi}{cs:$A.cells}{n:nat} (zeros: $A.ZEROS(cs, n)): $A.ALLIN(cs, 0, hi) =
   $A.allin_zeros{cs}{0,hi}{n}(zeros)
 
-fn table_alloc {hi:int | 0 <= hi; hi <= 2147483647} (): [l:agz][cs:$A.cells] ($A.ALLIN(cs, 0, hi) | $A.iarr(l, 2048, cs)) = let
+fn table_alloc {hi:int | 0 <= hi; hi <= 65537} (): [l:agz][cs:$A.cells] ($A.ALLIN(cs, 0, hi) | $A.iarr(l, 2048, cs)) = let
   val (_, zeros | cells) = $A.iarr_alloc(2048)
 in (zeros_within{hi}(zeros) | cells) end
 
