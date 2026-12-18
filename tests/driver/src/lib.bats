@@ -7,6 +7,7 @@
 #include "share/atspre_staload.hats"
 
 #use array as A
+#use arith as AR
 #use builder as B
 #use env as E
 #use file as F
@@ -474,17 +475,21 @@ in @(c, size) end
 datavtype program =
   | {l:agz}{n:pos}{cs:$A.cells}{k:nat | k < n} program_mk of ($P.NUL_AT(cs, n, k) | $A.barr(l, n, cs))
 
+(* out := src[i, n), byte by byte; the path and its NUL are made by process (path_of_builder_proved, bats#471) *)
+fun builder_of_range {ls:agz}{c:nat}{i,n:nat | i <= n; n <= c; n <= $B.BUILDER_CAP} .<n - i>.
+  (out: !$B.builder(i) >> $B.builder(n), src: !$A.arr(byte, ls, c), i: int i, n: int n): void =
+  if i >= n then ()
+  else let
+    val () = $B.put_byte(out, $AR.low_byte(byte2int0($A.get<byte>(src, i))))
+  in builder_of_range(out, src, i + 1, n) end
+
 fn program_of (b: !bytes): program = let
   val+ @bytes_mk(a, n) = b
-  val grown = $A.alloc<byte>(n + 1)
-  val () = copy_range(grown, 0, a, 0, n)
-  val k = n
+  var out = $B.create()
+  val () = builder_of_range(out, a, 0, n)
   prval () = fold@(b)
-  val (cells | barr) = $A.barr_of_arr(grown)
-  val (set | barr) = $A.barr_set(barr, k, 0)
-  prval len_ok = $A.setc_len(set, cells)
-  prval nul_ok = $A.setc_nth_same(set)
-in program_mk($P.NUL_mk(len_ok, nul_ok) | barr) end
+  val (nul | barr, _) = $P.path_of_builder_proved(out)
+in program_mk(nul | barr) end
 
 fn entry_of (b: bytes): $P.arg_entry = let
   val+ ~bytes_mk(a, n) = b

@@ -30,6 +30,7 @@ staload "recursion.sats"
 staload "overrides.sats"
 staload "validated.sats"
 staload "cases.sats"
+staload "wide.sats"
 
 
 
@@ -3378,6 +3379,108 @@ fn read_unsafe_flag(): bool
 
 
 fn read_seed_flag(): bool
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
