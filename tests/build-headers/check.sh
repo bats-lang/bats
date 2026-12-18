@@ -1,13 +1,13 @@
 #!/bin/sh
 # An object is keyed on what its compile reads and the path it found each header at
-# (bats-lang/bats#477, build-freshness.md): the text of its C preprocessed with
-# -P -frewrite-includes, and the list of the headers clang entered (-H). A header changed in place,
-# a header that now shadows another earlier on the search path (other bytes or the very same: a
-# native -g object, a __FILE__ string in any object, names the path), a conditional that a new
-# file flips (__has_include), a header changed only in blank lines or comments (the lines of a -g
-# object) make the object again, and it is the object a clean build writes; with nothing changed
-# no cc runs. A change of clang's output that this reads (-H, the resource directory) is a
-# failure: the object is made again, never kept, and one line says so.
+# (bats-lang/bats#477, #550, build-freshness.md): the list of the headers clang entered (-H), each
+# with the sha256 of its bytes; the text of the C preprocessed is not in the key. A header changed
+# in place, a header that now shadows another earlier on the search path (other bytes or the very
+# same: a native -g object, a __FILE__ string in any object, names the path), a header changed only
+# in blank lines or comments (the lines of a -g object) make the object again, and it is the object
+# a clean build writes; with nothing changed no cc runs, whatever text clang printed. A change of
+# clang's output that this reads (-H, the resource directory) is a failure: the object is made
+# again, never kept, and one line says so.
 # usage: tests/build-headers/check.sh <bats-binary> <repository-dir> [case...]
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -77,25 +77,6 @@ case_shadow_removed() { # the shadow of a header with the same bytes deleted aga
   cp "$P/$OBJ" "$CASE_DIR/kept.o"
   clean_rebuild clean.log nd
   same "$CASE_DIR/kept.o" "$P/$OBJ" "the object kept after the shadow was deleted is not clean"
-}
-case_has_include() { # a new file flips a branch that only defines a macro
-  new_case native
-  standard_headers
-  printf '#if __has_include(<h_flag.h>)\n#define CC_FLAG 1\n#else\n#define CC_FLAG 0\n#endif\n' \
-    > "$CASE_DIR/extra.inc"
-  printf 'int cc_flag (void) { return CC_FLAG; }\n' > "$CASE_DIR/extra.c"
-  write_src
-  set_env
-  build cold.log nd
-  cp "$P/$OBJ" "$CASE_DIR/before.o"
-  printf '#define UNRELATED 1\n' > "$E1/h_flag.h"
-  : > "$CC_LOG"
-  build flip.log nd
-  again flip.log "a new file that flips __has_include"
-  differs "$CASE_DIR/before.o" "$P/$OBJ" "the object holds the branch before the file"
-  cp "$P/$OBJ" "$CASE_DIR/kept.o"
-  clean_rebuild clean.log nd
-  same "$CASE_DIR/kept.o" "$P/$OBJ" "the object kept after the flip is not a clean build's"
 }
 case_include_next() { # a same-bytes copy between the including header's directory and the next
   new_case native
@@ -252,7 +233,7 @@ comment_case() { # <nd|w>: blank lines, then comment lines, grown past what -P c
 }
 case_comment_nd() { comment_case nd; }
 case_comment_w() { comment_case w; }
-ALL_CASES="$ALL_CASES shadow-removed has-include include-next created-dir-nd created-dir-w symlink
+ALL_CASES="$ALL_CASES shadow-removed include-next created-dir-nd created-dir-w symlink
 spelling inplace-nd inplace-w comment-nd comment-w"
 
 case_edit_during_cc() { # a header edited while cc runs: the key is of the text made before cc
@@ -348,6 +329,30 @@ format-dot-diagnostic format-dot-no-path
 format-noise format-unreadable format-marker-renamed format-root-fails format-root-empty
 format-root-relative format-root-multi format-root-slash format-root-dotdot"
 
+case_text_not_in_key() { # clang's text of the C differs in every run, its headers and their bytes do not
+  new_case native
+  standard_headers
+  write_src
+  set_env
+  build cold.log nd
+  for n in 1 2; do
+    : > "$CC_LOG"
+    build "noise$n.log" nd SHIM_TEXT_NOISE=1
+    no_cc "a build whose preprocessed text differs from the last one's (build $n)"
+  done
+}
+case_runtime_rewritten_w() { # a header bats writes in the run, digested before it was written
+  new_case wasm
+  standard_headers
+  write_src
+  set_env
+  build cold.log w
+  printf '/* put there between two builds */\n' >> "$P/build/_bats_wasm_runtime.h"
+  : > "$CC_LOG"
+  build rewritten.log w
+  [ "$(runs _bats_entry_)" = 0 ] ||
+    fail "the entry object was made again: its key took the digest of the runtime header from before bats wrote it" "$CC_LOG" "$CASE_DIR/rewritten.log"
+}
 case_no_include_w() { # a wasm C whose only include is the -include runtime header
   new_case wasm
   printf '%s\n\nimplement main0 () = ()\n' "$TARGET" > "$SRC"
@@ -397,7 +402,7 @@ case_big() { # a C that includes 12000 headers (a listing over 512 KiB); its pea
   [ "$big_kb" -le $((PEAK_KB + 65536)) ] ||
     fail "the check of a C with 12000 headers used $big_kb kB, more than 64 MiB over $PEAK_KB kB"
 }
-ALL_CASES="$ALL_CASES no-include-w no-include-n big"
+ALL_CASES="$ALL_CASES text-not-in-key runtime-rewritten-w no-include-w no-include-n big"
 
 run_all "$@" || exit 1
 echo "build-headers: ok"

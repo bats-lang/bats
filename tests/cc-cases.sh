@@ -38,7 +38,6 @@ while [ "$i" -lt "$n" ]; do
   a=$1
   shift
   case "$a" in
-    -P) [ -n "${SHIM_DROP_P:-}" ] || set -- "$@" "$a";;
     -H) [ -n "${SHIM_DROP_H:-}" ] || set -- "$@" "$a";;
     *) set -- "$@" "$a";;
   esac
@@ -75,6 +74,13 @@ if [ "$pre" = 1 ]; then
   cat "$errf" >&2
   rm -f "$errf"
   [ -z "${SHIM_STDERR:-}" ] || printf '%b\n' "$SHIM_STDERR" >&2
+  if [ -n "${SHIM_TEXT_NOISE:-}" ]; then
+    prev=
+    for a in "$@"; do
+      if [ "$prev" = -o ] && [ -f "$a" ]; then date +%s%N >> "$a"; fi
+      prev=$a
+    done
+  fi
   if [ -n "${SHIM_RENAME_MARKER:-}" ]; then
     prev=
     for a in "$@"; do

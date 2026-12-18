@@ -50,10 +50,9 @@ object after the move is byte for byte the object before it, not a clean build's
 * the producer string (compiler version), which is in the stamp's `cc` line, so another compiler
   version drops `build/`.
 
-Two things are outside what a key of preprocessed text names, and are not a difference between a
+Three things are outside what a key of the headers entered and their digests names (bats#550), and are not a difference between a
 kept object and a clean build's: a file an assembler directive reads by name (`.incbin`, `asm` in a
-user's `%{ %}`; bats emits none, and the user's C is in the key), and `__DATE__`, `__TIME__` and
-`__TIMESTAMP__` (not in generated C; in a user's C two clean builds differ from each other).
+user's `%{ %}`; bats emits none, and the user's C is in the key), `__DATE__`, `__TIME__` and `__TIMESTAMP__` (not in generated C; in a user's C two clean builds differ from each other), and a new file that flips `__has_include` and is not entered; the text is a function of the C, the headers entered with their bytes and the stamp's flags.
 
 The macOS SDK and sysroot are not in the exception: `SDKROOT`, `DEVELOPER_DIR` and the deployment
 targets are hashed into the stamp (`put_cc_environment`), so another SDK path drops `build/`; bats
@@ -88,7 +87,7 @@ object's own flags. The ticket's other option, the depfile with the search list 
 line for each earlier directory of each header, needs the name each header was included as (the
 found path less its directory is ambiguous for nested listed directories such as `/usr/include`
 and `/usr/include/x86_64-linux-gnu`, so a probe can be of the wrong name and miss a shadow), does
-not see `__has_include`, and does not see a listed directory renamed at its place that is not a
+not see a listed directory renamed at its place that is not a
 root; ccache's own way, the text with its line markers and the base directories rewritten, is a
 second pass over megabytes of text and needs the compiler's install directory. Run: clang 18.1.3
 (Ubuntu 1:18.1.3-1ubuntu1) and gcc 13.3 (for `-H`'s form only) on Linux; the macOS branches were
