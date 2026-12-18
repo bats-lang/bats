@@ -3,6 +3,8 @@
 # that write in pieces with pauses, more than a pipe holds, and exit non-zero
 # give the outcomes of the type, apart; and a caller that ignores the
 # "longer" case does not compile.
+# wide-literals (bats#800, keyword: wide-literals), a test written in bats on the test driver (bats#760), is built here with
+# this bats and the repository and run.
 # usage: tests/capture-outcome/check.sh <bats-binary> <repository-dir>
 set -u
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -57,3 +59,12 @@ grep -qx 'CaptureLonger(_, _, _)' "$TMP/bad.log" || { cat "$TMP/bad.log"; fail "
 grep -q 'error(3): pattern match is nonexhaustive:$' "$TMP/bad.log" || { cat "$TMP/bad.log"; fail "rejected, but not for a nonexhaustive match"; }
 [ "$(grep -c 'error(3)' "$TMP/bad.log")" = 1 ] || { cat "$TMP/bad.log"; fail "rejected for more than the one missing arm"; }
 echo "capture-outcome: ok"
+
+# wide-literals: tests/wide-literals, a test written in bats on the test driver (bats#760), built here and run
+WIDE_TEST=$ROOT/tests/wide-literals
+(cd "$WIDE_TEST" && "$BATS" build --repository "$REPO") > "$TMP/wide-build.log" 2>&1 || { cat "$TMP/wide-build.log"; fail "the wide-literals test did not build"; }
+if ! "$WIDE_TEST/dist/debug/wide_literals" "$BATS"; then
+  echo "FAIL: a case of the wide-literals test failed" >&2
+  exit 1
+fi
+echo "wide-literals: ok"
