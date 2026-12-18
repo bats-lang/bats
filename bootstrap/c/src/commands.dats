@@ -1092,11 +1092,11 @@ implement do_upload {lr} (repo, rplen) =
 implement do_completions(target) =
   case+ target of
   | Bash() =>
-    print_string "# bash completions\ncomplete -W 'build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins lint merge-proof pins-check check-push completions with-env fixtures fixture-shards' bats\n"
+    print_string "# bash completions\ncomplete -W 'build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins merge-proof pins-check check-push completions with-env fixtures fixture-shards' bats\n"
   | Zsh() =>
-    print_string "#compdef bats\n_bats_cmds=(build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins lint merge-proof pins-check check-push completions with-env fixtures fixture-shards)\ncompadd $_bats_cmds\n"
+    print_string "#compdef bats\n_bats_cmds=(build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins merge-proof pins-check check-push completions with-env fixtures fixture-shards)\ncompadd $_bats_cmds\n"
   | Fish() =>
-    print_string "# fish completions\nfor c in build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins lint merge-proof pins-check check-push completions with-env fixtures fixture-shards; complete -c bats -n __fish_use_subcommand -a $c; end\n"
+    print_string "# fish completions\nfor c in build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins merge-proof pins-check check-push completions with-env fixtures fixture-shards; complete -c bats -n __fish_use_subcommand -a $c; end\n"
 
 (* Check if a file exists by trying to open it *)
 
@@ -1683,7 +1683,7 @@ implement do_run {lb,le} (release, bin, blen, extra, elen, lk) = let
   val chosen = (case+ choice of NoBinary() => false | _ => true): bool
   val () = $A.drop<byte>(fz_n, bv_n)
   val () = $A.free<byte>($A.thaw<byte>(fz_n))
-  val (nul_ea | exec_a, exec_len) = path_of_builder(cmd)
+  val (nul_ea | exec_a, exec_len) = $P.path_of_builder_proved(cmd)
   val @(fz_ea, bv_ea) = $A.barr_freeze(exec_a)
 in
   if ~chosen then let

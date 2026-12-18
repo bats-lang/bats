@@ -251,13 +251,14 @@ _arr_arena_destroy(void *arena) {
 }
 #endif /* _ARR_RUNTIME_DEFINED */
 /*
-build/bats_modules/env/src/lib.dats: 507(line=18, offs=1) -- 3717(line=128, offs=3)
+build/bats_modules/env/src/lib.dats: 507(line=18, offs=1) -- 4762(line=161, offs=3)
 */
 
 #ifndef _ENV_RUNTIME_DEFINED
 #define _ENV_RUNTIME_DEFINED
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <crt_externs.h>
@@ -294,6 +295,38 @@ static int _env_cwd(void *buf, int max_len) {
 /* Whether standard error is a terminal. */
 static int _env_stderr_tty(void) {
   return isatty(2) ? 1 : 0;
+}
+
+/* The process's real and effective user ids. */
+static unsigned int _env_getuid(void) { return (unsigned int)getuid(); }
+static unsigned int _env_geteuid(void) { return (unsigned int)geteuid(); }
+
+/* SUDO_UID as a user id: 0 when it is set to decimal digits that name a
+   uid (at most 4294967294, as (uid_t)-1 is no uid), 1 when it is unset,
+   2 when it is set to anything else (empty, a sign, a space, other
+   characters, too large). *uid is the uid for 0. */
+static int _env_sudo_uid_parse(unsigned int *uid) {
+  const char *val = getenv("SUDO_UID");
+  char *end;
+  unsigned long v;
+  if (!val) return 1;
+  if (val[0] < '0' || val[0] > '9') return 2;
+  errno = 0;
+  v = strtoul(val, &end, 10);
+  if (errno != 0 || *end != '\0' || v > 4294967294UL) return 2;
+  *uid = (unsigned int)v;
+  return 0;
+}
+
+static int _env_sudo_uid_status(void) {
+  unsigned int uid = 0;
+  return _env_sudo_uid_parse(&uid);
+}
+
+static unsigned int _env_sudo_uid_value(void) {
+  unsigned int uid = 0;
+  _env_sudo_uid_parse(&uid);
+  return uid;
 }
 
 /* Copies argv[0..argc) into buf as NUL-terminated strings back to back,
@@ -2001,7 +2034,7 @@ static int _file_chown(const char *path, int set_owner, int owner, int set_group
 }
 #endif
 /*
-build/bats_modules/process/src/lib.dats: 1120(line=34, offs=1) -- 14199(line=382, offs=3)
+build/bats_modules/process/src/lib.dats: 1120(line=34, offs=1) -- 18969(line=478, offs=3)
 */
 
 #ifndef _PROCESS_RUNTIME_DEFINED
@@ -2015,6 +2048,7 @@ build/bats_modules/process/src/lib.dats: 1120(line=34, offs=1) -- 14199(line=382
 #include <errno.h>
 #include <string.h>
 #include <signal.h>
+#include <spawn.h>
 
 typedef struct {
   int pid;
@@ -2028,11 +2062,16 @@ extern char **environ;
 
 /* execve, or, when file has no '/', execve of each PATH entry joined
    with file in turn, as execvp does: the Rust bats ran its tools by
-   name through Command. Returns only if nothing could be executed. */
+   name through Command. Returns only if nothing could be executed, with
+   errno as execvp leaves it (POSIX, glibc): ENOENT for an empty file, and
+   EACCES when any entry was denied, so the answer does not depend on
+   whether the last PATH entry exists. */
 static void _exec_search(const char *file, char *const argv[], char *const envp[]) {
   const char *path;
   char buf[4096];
   size_t flen = strlen(file);
+  int denied = 0;
+  if (flen == 0) { errno = ENOENT; return; }
   if (strchr(file, '/')) { execve(file, argv, envp); return; }
   path = getenv("PATH");
   if (!path || !*path) path = "/usr/bin:/bin";
@@ -2040,14 +2079,19 @@ static void _exec_search(const char *file, char *const argv[], char *const envp[
     const char *colon = strchr(path, ':');
     size_t len = colon ? (size_t)(colon - path) : strlen(path);
     if (len == 0) {
-      if (flen + 1 <= sizeof buf) { memcpy(buf, file, flen + 1); execve(buf, argv, envp); }
+      if (flen + 1 <= sizeof buf) {
+        memcpy(buf, file, flen + 1); execve(buf, argv, envp);
+        if (errno == EACCES) denied = 1;
+      }
     } else if (len + 1 + flen + 1 <= sizeof buf) {
       memcpy(buf, path, len); buf[len] = '/'; memcpy(buf + len + 1, file, flen + 1);
       execve(buf, argv, envp);
+      if (errno == EACCES) denied = 1;
     }
     if (!colon) break;
     path = colon + 1;
   }
+  if (denied) errno = EACCES;
 }
 
 /* exec-replace: the parent environment with the extra entries added or replacing. */
@@ -2104,11 +2148,82 @@ static int _set_address_limit(int bytes) {
   return setrlimit(RLIMIT_AS, &rl);
 }
 
+/* spawn-open: the file action that sets one standard stream (target 0, 1 or 2)
+   as the fork child does: mode 0 its end of the pipe (pipefd[0] for stdin,
+   pipefd[1] for the others), both ends closed after; 1 the descriptor fd,
+   closed after; 2 /dev/null; 3 as the parent has it. Returns 0 or an errno. */
+static int _stream_action(posix_spawn_file_actions_t *fa, int mode, int target,
+                          const int *pipefd, int fd) {
+  int rc = 0;
+  if (mode == 0) {
+    int mine = target == 0 ? pipefd[0] : pipefd[1];
+    int other = target == 0 ? pipefd[1] : pipefd[0];
+    if (mine != target) {
+      rc = posix_spawn_file_actions_adddup2(fa, mine, target);
+      if (rc == 0) rc = posix_spawn_file_actions_addclose(fa, mine);
+    }
+    if (rc == 0 && other != target) rc = posix_spawn_file_actions_addclose(fa, other);
+  } else if (mode == 1) {
+    if (fd != target) {
+      rc = posix_spawn_file_actions_adddup2(fa, fd, target);
+      if (rc == 0) rc = posix_spawn_file_actions_addclose(fa, fd);
+    }
+  } else if (mode == 2) {
+    rc = posix_spawn_file_actions_addopen(fa, target, "/dev/null",
+                                          target == 0 ? O_RDONLY : O_WRONLY, 0);
+  }
+  return rc;
+}
+
+/* spawn-open: posix_spawnp (glibc makes the child with CLONE_VFORK, so this
+   process waits, uninterruptibly, until the child has run its file actions
+   and exec'd) with the streams set as _proc_spawn sets them and then
+   open_path opened read-only on open_fd in the child before the exec. The
+   outcome of an action or the exec is the return value, an errno or 0 with
+   the pid in *pid. */
+static int _spawn_opening(int *pid, const char *path,
+                          char *const *argv, char *const *envv,
+                          int stdin_mode, const int *stdin_pipe, int stdin_fd,
+                          int stdout_mode, const int *stdout_pipe, int stdout_fd,
+                          int stderr_mode, const int *stderr_pipe, int stderr_fd,
+                          const char *open_path, int open_fd) {
+  posix_spawn_file_actions_t fa;
+  pid_t made = 0;
+  int rc = posix_spawn_file_actions_init(&fa);
+  if (rc != 0) return rc;
+  rc = _stream_action(&fa, stdin_mode, 0, stdin_pipe, stdin_fd);
+  if (rc == 0) rc = _stream_action(&fa, stdout_mode, 1, stdout_pipe, stdout_fd);
+  if (rc == 0) rc = _stream_action(&fa, stderr_mode, 2, stderr_pipe, stderr_fd);
+  if (rc == 0) rc = posix_spawn_file_actions_addopen(&fa, open_fd, open_path, O_RDONLY, 0);
+  if (rc == 0) rc = posix_spawnp(&made, path, &fa, (const posix_spawnattr_t *)0, argv, envv);
+  posix_spawn_file_actions_destroy(&fa);
+  if (rc == 0) *pid = (int)made;
+  return rc;
+}
+
+/* file-size-limit: RLIMIT_FSIZE, soft and hard, as ulimit -f sets both, with
+   SIGXFSZ ignored first (the ignore survives exec), so a write past the limit
+   fails with EFBIG and the process is not signalled; 0 or -1 with errno. */
+static int _set_file_size_limit(int bytes) {
+  struct rlimit rl;
+  signal(SIGXFSZ, SIG_IGN);
+  rl.rlim_cur = (rlim_t)bytes;
+  rl.rlim_max = (rlim_t)bytes;
+  return setrlimit(RLIMIT_FSIZE, &rl);
+}
+
 /* spawn-directory: dir is the child's working directory, or NULL to keep the
    parent's; a chdir that fails is reported apart from an exec that fails
    (_spawn_res.directory_failed is 1, the errno is returned as for exec).
    address-limit: address_limit < 0 is no limit; else the child's RLIMIT_AS in
-   bytes, set between fork and exec (a failure is reported as an exec's is). */
+   bytes, set between fork and exec (a failure is reported as an exec's is).
+   file-size-limit: file_size_limit < 0 is no limit; else the child's
+   RLIMIT_FSIZE in bytes with SIGXFSZ ignored, set the same way.
+   spawn-open: open_path (not NULL) is opened read-only on descriptor open_fd
+   (0 to 2) in the child before the exec, which then is made by posix_spawnp
+   (_spawn_opening), not fork; with it dir must be NULL and address_limit and
+   file_size_limit < 0 (else EINVAL), and a failed open or exec is the errno
+   returned, as an exec that could not run is. */
 static int _proc_spawn(
   const char *path,
   const char *dir,
@@ -2117,8 +2232,14 @@ static int _proc_spawn(
   int stdin_mode, int stdin_fd,
   int stdout_mode, int stdout_fd,
   int stderr_mode, int stderr_fd,
-  int address_limit
+  int address_limit,
+  int file_size_limit,
+  const char *open_path, int open_fd
 ) {
+  /* spawn-open: a spawn by posix_spawn has no chdir and no setrlimit between
+     the clone and the exec, so a directory or a limit with an opened
+     path is refused (EINVAL), never ignored; no typed spawn asks for both */
+  if (open_path && (dir || address_limit >= 0 || file_size_limit >= 0)) return -EINVAL;
   _spawn_res.pid = -1;
   _spawn_res.stdin_parent_fd = -1;
   _spawn_res.stdout_parent_fd = -1;
@@ -2208,7 +2329,14 @@ static int _proc_spawn(
     }
   }
 
-  int pid = fork();
+  int pid;
+  if (open_path) {
+    int rc = _spawn_opening(&pid, path, (char *const *)argv_ptrs,
+      inherit ? envv : (char *const *)envp_ptrs,
+      stdin_mode, stdin_pipe, stdin_fd, stdout_mode, stdout_pipe, stdout_fd,
+      stderr_mode, stderr_pipe, stderr_fd, open_path, open_fd);
+    if (rc != 0) { pid = -1; errno = rc; }
+  } else pid = fork();
   if (pid < 0) {
     int e = errno;
     free(envv); free(argv_ptrs); free(envp_ptrs);
@@ -2245,7 +2373,8 @@ static int _proc_spawn(
     {
       int report[2] = {0, 0};
       ssize_t w;
-      if (address_limit < 0 || _set_address_limit(address_limit) == 0) {
+      if ((address_limit < 0 || _set_address_limit(address_limit) == 0)
+          && (file_size_limit < 0 || _set_file_size_limit(file_size_limit) == 0)) {
         if (dir && chdir(dir) < 0) report[0] = 1;
         else _exec_search(path, (char *const *)argv_ptrs,
                inherit ? envv : (char *const *)envp_ptrs);
@@ -2352,7 +2481,7 @@ static int _proc_signal(int pid, int which, int *number) {
 }
 #endif
 /*
-build/bats_modules/process/src/lib.dats: 43276(line=1276, offs=1) -- 44477(line=1308, offs=3)
+build/bats_modules/process/src/lib.dats: 51233(line=1455, offs=1) -- 52434(line=1487, offs=3)
 */
 
 #ifndef _PROCESS_CLOCK_DEFINED
@@ -2387,7 +2516,7 @@ static int _proc_clock_wait(int seconds, int nanoseconds) {
 }
 #endif
 /*
-build/bats_modules/process/src/lib.dats: 46733(line=1383, offs=1) -- 48141(line=1413, offs=3)
+build/bats_modules/process/src/lib.dats: 54690(line=1562, offs=1) -- 56098(line=1592, offs=3)
 */
 
 #ifndef _PROCESS_RUN_OR_FAIL_DEFINED
@@ -13239,7 +13368,7 @@ ATSstatic()
 /*
 imparg = a(9431)
 tmparg = S2Evar(a(9431))
-tmpsub = Some(a(9431) -> S2Eexi(c$26729(38372); S2Eapp(S2Ecst(<=); S2Eapp(S2Ecst(~); S2Eintinf(128)), S2Evar(c$26729(38372))), S2Eapp(S2Ecst(<); S2Evar(c$26729(38372)), S2Eintinf(128)), S2Eapp(S2Ecst(!=); S2Evar(c$26729(38372)), S2Eintinf(0)); S2Eapp(S2Ecst(char_int_t0ype); S2Evar(c$26729(38372)))))
+tmpsub = Some(a(9431) -> S2Eexi(c$26976(38637); S2Eapp(S2Ecst(<=); S2Eapp(S2Ecst(~); S2Eintinf(128)), S2Evar(c$26976(38637))), S2Eapp(S2Ecst(<); S2Evar(c$26976(38637)), S2Eintinf(128)), S2Eapp(S2Ecst(!=); S2Evar(c$26976(38637)), S2Eintinf(0)); S2Eapp(S2Ecst(char_int_t0ype); S2Evar(c$26976(38637)))))
 */
 atstkind_t0ype(atstype_char)
 ATSLIB_056_prelude_056_unsafe__ptr0_get__64__5(atstkind_type(atstype_ptrk) arg0)
@@ -23940,8 +24069,8 @@ build/src/build.dats: 59815(line=890, offs=6) -- 60298(line=900, offs=12)
 /*
 local: 
 global: write_stub_263$0(level=1)
-local: stub$8002(1)(HSEapp(HSEcst(atstkind_type); HSEs2exp(S2Eextkind(atstype_ptrk))))
-global: stub$8002(1)(HSEapp(HSEcst(atstkind_type); HSEs2exp(S2Eextkind(atstype_ptrk))))
+local: stub$8040(1)(HSEapp(HSEcst(atstkind_type); HSEs2exp(S2Eextkind(atstype_ptrk))))
+global: stub$8040(1)(HSEapp(HSEcst(atstkind_type); HSEs2exp(S2Eextkind(atstype_ptrk))))
 */
 ATSstatic()
 atstkind_t0ype(atstype_int)
@@ -31961,7 +32090,7 @@ ATSstatic()
 /*
 imparg = a(9139)
 tmparg = S2Evar(a(9139))
-tmpsub = Some(a(9139) -> S2Eexi(k(17090); S2Eapp(S2Ecst(>=); S2Evar(k(17090)), S2Eintinf(0)); S2Eapp(S2Ecst(target_memo); S2Evar(k(17090)))))
+tmpsub = Some(a(9139) -> S2Eexi(k(17223); S2Eapp(S2Ecst(>=); S2Evar(k(17223)), S2Eintinf(0)); S2Eapp(S2Ecst(target_memo); S2Evar(k(17223)))))
 */
 atstkind_type(atstype_ptrk)
 ATSLIB_056_prelude__ref_make_elt__365__1(atstype_boxed arg0)
@@ -32058,7 +32187,7 @@ ATSstatic()
 /*
 imparg = a(8454)
 tmparg = S2Evar(a(8454))
-tmpsub = Some(a(8454) -> S2Eexi(k(17090); S2Eapp(S2Ecst(>=); S2Evar(k(17090)), S2Eintinf(0)); S2Eapp(S2Ecst(target_memo); S2Evar(k(17090)))))
+tmpsub = Some(a(8454) -> S2Eexi(k(17223); S2Eapp(S2Ecst(>=); S2Evar(k(17223)), S2Eintinf(0)); S2Eapp(S2Ecst(target_memo); S2Evar(k(17223)))))
 */
 atstkind_type(atstype_ptrk)
 ATSLIB_056_prelude__ptr_alloc__367__1()
@@ -33181,7 +33310,7 @@ ATSstatic()
 /*
 imparg = a(9143)
 tmparg = S2Evar(a(9143))
-tmpsub = Some(a(9143) -> S2Eexi(k(17090); S2Eapp(S2Ecst(>=); S2Evar(k(17090)), S2Eintinf(0)); S2Eapp(S2Ecst(target_memo); S2Evar(k(17090)))))
+tmpsub = Some(a(9143) -> S2Eexi(k(17223); S2Eapp(S2Ecst(>=); S2Evar(k(17223)), S2Eintinf(0)); S2Eapp(S2Ecst(target_memo); S2Evar(k(17223)))))
 */
 atsvoid_t0ype
 ATSLIB_056_prelude__ref_exch_elt__386__1(atstkind_type(atstype_ptrk) arg0, atsrefarg1_type(atstype_boxed) arg1)
@@ -33300,7 +33429,7 @@ ATSstatic()
 /*
 imparg = a(9143)
 tmparg = S2Evar(a(9143))
-tmpsub = Some(a(9143) -> S2Eexi(k(17090); S2Eapp(S2Ecst(>=); S2Evar(k(17090)), S2Eintinf(0)); S2Eapp(S2Ecst(target_memo); S2Evar(k(17090)))))
+tmpsub = Some(a(9143) -> S2Eexi(k(17223); S2Eapp(S2Ecst(>=); S2Evar(k(17223)), S2Eintinf(0)); S2Eapp(S2Ecst(target_memo); S2Evar(k(17223)))))
 */
 atsvoid_t0ype
 ATSLIB_056_prelude__ref_exch_elt__386__2(atstkind_type(atstype_ptrk) arg0, atsrefarg1_type(atstype_boxed) arg1)
@@ -43218,8 +43347,8 @@ build/src/build.dats: 96247(line=1662, offs=17) -- 122368(line=2025, offs=18)
 /*
 local: preprocess_noted_46$0(level=0), scan_deps_502$0(level=1)
 global: preprocess_noted_46$0(level=0), scan_deps_502$0(level=1)
-local: build_target$8333(1)(HSEcst(target)), target_changed$8372(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
-global: build_target$8333(1)(HSEcst(target)), target_changed$8372(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
+local: build_target$8371(1)(HSEcst(target)), target_changed$8410(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
+global: build_target$8371(1)(HSEcst(target)), target_changed$8410(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
 */
 ATSstatic()
 atsvoid_t0ype
@@ -44798,8 +44927,8 @@ build/src/build.dats: 98580(line=1704, offs=33) -- 113185(line=1886, offs=34)
 /*
 local: preprocess_noted_46$0(level=0), scan_ns_516$0(level=2)
 global: preprocess_noted_46$0(level=0), scan_ns_516$0(level=2)
-local: build_target$8333(1)(HSEcst(target)), target_changed$8372(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
-global: build_target$8333(1)(HSEcst(target)), target_changed$8372(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
+local: build_target$8371(1)(HSEcst(target)), target_changed$8410(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
+global: build_target$8371(1)(HSEcst(target)), target_changed$8410(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
 */
 ATSstatic()
 atsvoid_t0ype
@@ -46802,8 +46931,8 @@ build/src/build.dats: 106276(line=1806, offs=47) -- 112503(line=1875, offs=48)
 /*
 local: preprocess_noted_46$0(level=0), scan_ns_extra_545$0(level=3)
 global: preprocess_noted_46$0(level=0), scan_ns_extra_545$0(level=3)
-local: build_target$8333(1)(HSEcst(target)), target_changed$8372(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
-global: build_target$8333(1)(HSEcst(target)), target_changed$8372(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
+local: build_target$8371(1)(HSEcst(target)), target_changed$8410(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
+global: build_target$8371(1)(HSEcst(target)), target_changed$8410(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
 */
 ATSstatic()
 atsvoid_t0ype
@@ -48632,8 +48761,8 @@ build/src/build.dats: 116731(line=1944, offs=31) -- 121528(line=2009, offs=32)
 /*
 local: preprocess_noted_46$0(level=0), scan_extra_bats_580$0(level=2)
 global: preprocess_noted_46$0(level=0), scan_extra_bats_580$0(level=2)
-local: build_target$8333(1)(HSEcst(target)), target_changed$8372(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
-global: build_target$8333(1)(HSEcst(target)), target_changed$8372(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
+local: build_target$8371(1)(HSEcst(target)), target_changed$8410(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
+global: build_target$8371(1)(HSEcst(target)), target_changed$8410(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
 */
 ATSstatic()
 atsvoid_t0ype
@@ -50529,8 +50658,8 @@ build/src/build.dats: 123510(line=2051, offs=17) -- 126940(line=2109, offs=18)
 /*
 local: preprocess_noted_46$0(level=0), scan_src_modules_618$0(level=1)
 global: preprocess_noted_46$0(level=0), scan_src_modules_618$0(level=1)
-local: build_target$8333(1)(HSEcst(target)), is_unsafe$8336(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool)))), target_changed$8372(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
-global: build_target$8333(1)(HSEcst(target)), is_unsafe$8336(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool)))), target_changed$8372(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
+local: build_target$8371(1)(HSEcst(target)), is_unsafe$8374(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool)))), target_changed$8410(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
+global: build_target$8371(1)(HSEcst(target)), is_unsafe$8374(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool)))), target_changed$8410(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
 */
 ATSstatic()
 atsvoid_t0ype
@@ -51968,8 +52097,8 @@ build/src/build.dats: 127852(line=2128, offs=17) -- 130915(line=2183, offs=18)
 /*
 local: preprocess_noted_46$0(level=0), emit_bins_644$0(level=1)
 global: preprocess_noted_46$0(level=0), emit_bins_644$0(level=1)
-local: build_target$8333(1)(HSEcst(target)), is_unsafe$8336(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool)))), target_changed$8372(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
-global: build_target$8333(1)(HSEcst(target)), is_unsafe$8336(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool)))), target_changed$8372(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
+local: build_target$8371(1)(HSEcst(target)), is_unsafe$8374(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool)))), target_changed$8410(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
+global: build_target$8371(1)(HSEcst(target)), is_unsafe$8374(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool)))), target_changed$8410(1)(HSEapp(HSEcst(atstkind_t0ype); HSEs2exp(S2Eextkind(atstype_bool))))
 */
 ATSstatic()
 atsvoid_t0ype
@@ -53304,8 +53433,8 @@ build/src/build.dats: 130932(line=2184, offs=17) -- 217493(line=3428, offs=18)
 /*
 local: patsopt_dir_extra_135$0(level=0), cc_dir_extra_155$0(level=0), compile_wasm_runtime_268$0(level=0), wasm_cc_file_269$0(level=0), put_dir_exports_344$0(level=0), put_dep_exports_345$0(level=0), put_dep_dynloads_355$0(level=0), put_dep_objects_356$0(level=0), put_dep_wasm_objects_357$0(level=0), scan_bins_666$0(level=1)
 global: patsopt_dir_extra_135$0(level=0), cc_dir_extra_155$0(level=0), compile_wasm_runtime_268$0(level=0), wasm_cc_file_269$0(level=0), put_dir_exports_344$0(level=0), put_dep_exports_345$0(level=0), put_dep_dynloads_355$0(level=0), put_dep_objects_356$0(level=0), put_dep_wasm_objects_357$0(level=0), scan_bins_666$0(level=1)
-local: build_target$8333(1)(HSEcst(target))
-global: build_target$8333(1)(HSEcst(target))
+local: build_target$8371(1)(HSEcst(target))
+global: build_target$8371(1)(HSEcst(target))
 */
 ATSstatic()
 atsvoid_t0ype
