@@ -533,7 +533,7 @@ fn try_candidate {lp:agz}{np:pos}{lc:agz}{p:nat}{q:nat | p <= q; q <= np}{ca:nat
     else put_char_v(candidate, 46))
   val () = put_char_v(candidate, 47)
   val () = put_range(bv, command_at, command_to, 4096, candidate)
-  val (nul_c | candidate_a, text_len) = path_of_builder(candidate)
+  val (nul_c | candidate_a, text_len) = $P.path_of_builder_proved(candidate)
   val @(fz_c, bv_c) = $A.barr_freeze(candidate_a)
   val view_c = $A.cborrow_view(fz_c, bv_c)
   val state = (if ~(file_exists_m(view_c, text_len)) then 0
@@ -598,7 +598,7 @@ fn resolve_command {l:agz}{lp:agz}{np:pos}{plen:nat | plen <= np}{ca:nat | ca <=
     val () = $A.free<byte>(path_a)
     var direct : $B.builder_v = $B.create()
     val () = put_range(bv, command_at, command_to, 4096, direct)
-    val (nul_d | direct_a, _) = path_of_builder(direct)
+    val (nul_d | direct_a, _) = $P.path_of_builder_proved(direct)
   in CommandFound(nul_d | direct_a) end
   else let
     val @(fz_t, bv_t) = $A.freeze<byte>(path_a)

@@ -1843,7 +1843,7 @@ in
           in $L.list_vt_cons(mk_arg(flag), $L.list_vt_cons(mk_arg(dir), $L.list_vt_nil())) end
           else $L.list_vt_nil()): $L.listv($P.arg_entry)
         val argv = $L.list_vt_cons(mk_arg(argv0), $L.list_vt_cons(mk_arg(word), rest))
-        val (nul | pa, _) = path_of_builder(prog)
+        val (nul | pa, _) = $P.path_of_builder_proved(prog)
         val @(fz, pbv) = $A.barr_freeze(pa)
         val spawned = spawn_child(nul | pbv, argv, $P.dev_null(), $P.inherit_fd(out_fd), $P.inherit_fd(err_fd))
         val () = $A.cborrow_drop(fz, pbv)

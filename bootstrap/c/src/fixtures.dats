@@ -211,7 +211,7 @@ fun same_range {bv_cap:pos}{cv_cap:pos} {l:agz}{m:agz}{la:nat}{j:nat | j <= la}{
   else false
 
 (* The bytes b holds *)
-fn bytes_in (b: !$B.builder_v >> $B.builder_v): [n:nat] int n = $B.length(b)
+fn bytes_in (b: !$B.builder_v >> $B.builder_v): int = $B.length(b)
 
 (* bv[a, b) appended to out *)
 fun put_range {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len} .<len - p>.
@@ -475,9 +475,10 @@ fn variable_end {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len}
     end
     else if text_has(bv, len, p, "S2Eexi(") then
       (if p + 7 <= len then binder_end(bv, len, p + 7) else ~1)
-    else ~1): xi
+    else ~1): int
+  val r = g1ofg0(raw)
 in
-  if raw > p then (if raw <= len then raw else ~1) else ~1
+  if r > p then (if r <= len then r else ~1) else ~1
 end
 
 (* The kind of the variable number at p (variable_end gave its end) *)
@@ -711,13 +712,13 @@ end
    snippet bv[0, len) (split at line feeds), as (start, end); (~1, ~1) when
    there is none. k is the number of the line at p. *)
 fun enclosing {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len} .<len - p>.
-  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p, k: int, upto: int, ns: xi, ne: xi): @(xi, xi) =
+  (bv: !$A.borrow(byte, l, bv_cap), len: int len, p: int p, k: int, upto: int, ns: int, ne: int): @(int, int) =
   if k > upto then @(ns, ne)
   else let
     val e = line_end(bv, len, p, false)
     val @(s, t) = declared_name(bv, len, p, e)
-    val ns2 = (if s >= 0 then s else ns): xi
-    val ne2 = (if s >= 0 then t else ne): xi
+    val ns2 = (if s >= 0 then s else ns): int
+    val ne2 = (if s >= 0 then t else ne): int
   in
     if e >= len then @(ns2, ne2)
     else enclosing(bv, len, e + 1, k + 1, upto, ns2, ne2)
@@ -817,13 +818,17 @@ fn after_word {bv_cap:pos} {l:agz}{kl:nat}{len:nat | len <= bv_cap} (bv: !$A.bor
 (* Whether the name sv[ds, de) (the declaration the error is in, if ds is
    not negative) is the function ev[ns, ne) of the expect *)
 fn decl_is {sv_cap:pos}{ev_cap:pos} {l1,l2:agz}{slen:nat | slen <= sv_cap}{elen:nat | elen <= ev_cap}
-  (sv: !$A.borrow(byte, l1, sv_cap), slen: int slen, ds: xi, de: xi,
-   ev: !$A.borrow(byte, l2, ev_cap), elen: int elen, ns: xi, ne: xi): bool =
-  if ds >= 0 then
-    (if de - ds = ne - ns then
-      (if ne >= ns then same_range(sv, slen, ds, ev, elen, ns, ne - ns, 0) else false)
+  (sv: !$A.borrow(byte, l1, sv_cap), slen: int slen, ds: int, de: int,
+   ev: !$A.borrow(byte, l2, ev_cap), elen: int elen, ns: xi, ne: xi): bool = let
+  val ds1 = g1ofg0(ds)
+  val de1 = g1ofg0(de)
+in
+  if ds1 >= 0 then
+    (if de1 - ds1 = ne - ns then
+      (if ne >= ns then same_range(sv, slen, ds1, ev, elen, ns, ne - ns, 0) else false)
     else false)
   else false
+end
 
 (* The problem with a reject fixture's run, appended to problem (nothing
    when it failed as its expect says). lv is bats check's output; ev, sv
@@ -955,7 +960,9 @@ fn bless_in {lv_cap:pos}{sv_cap:pos}{mv_cap:pos} {l1,l3,l4:agz}{llen:nat | llen 
   val count = walk_log(lv, llen, 0, false, 0, mv, mlen, first, want, raw, norm, problem, package)
   val () = (if bytes_in(problem) = 0 && count = 0 then bput_v(problem, "no error of patsopt's") else ())
   val @(ds, de) = enclosing(sv, slen, 0, 1, want, ~1, ~1)
-  val named = (ds >= 0 && ds <= slen): bool
+  val ds1 = g1ofg0(ds)
+  val de1 = g1ofg0(de)
+  val named = (ds1 >= 0 && ds1 <= slen): bool
   val () = (if bytes_in(problem) = 0 && ~named then let
       val () = bput_v(problem, "line ")
       val () = put_int_v(problem, want)
@@ -964,9 +971,9 @@ fn bless_in {lv_cap:pos}{sv_cap:pos}{mv_cap:pos} {l1,l3,l4:agz}{llen:nat | llen 
   val @(na, nl) = $B.into_arr(norm)
   val @(ra, rl) = $B.into_arr(raw)
   val @(fz_n, bv_n) = $A.freeze<byte>(na)
-  val () = (if bytes_in(problem) = 0 then (if ds >= 0 then (if ds <= slen then let
+  val () = (if bytes_in(problem) = 0 then (if ds1 >= 0 then (if ds1 <= slen then let
         val () = bput_v(out, "function ")
-        val () = put_range(sv, slen, ds, de, out)
+        val () = put_range(sv, slen, ds1, de1, out)
         val () = bput_v(out, "\nline ")
         val () = put_int_v(out, want)
         val () = put_char_v(out, 10)
@@ -3441,21 +3448,21 @@ in
       val @(fz_cw, bv_cw) = $A.freeze<byte>(cwa)
       val () = copy_to_builder_v(bv, 0, a0, 65536, cb)
       val () = put_char_v(cb, 0)
-      val off_dir = bytes_in(cb)
+      val off_dir = g1ofg0(bytes_in(cb))
       val () = put_absolute(bv, o.dir_s, o.dir_e, bv_cw, cwn, cb)
       val () = put_char_v(cb, 0)
-      val off_work = bytes_in(cb)
+      val off_work = g1ofg0(bytes_in(cb))
       val @(fz_ma, bv_ma) = $A.freeze<byte>(ma)
       val () = (if o.work_s >= 0 then put_absolute(bv, o.work_s, o.work_e, bv_cw, cwn, cb)
         else copy_to_builder_v(bv_ma, 0, made_len, made_len, cb))
       val () = $A.drop<byte>(fz_ma, bv_ma)
       val () = $A.free<byte>($A.thaw<byte>(fz_ma))
       val () = put_char_v(cb, 0)
-      val off_repo = bytes_in(cb)
+      val off_repo = g1ofg0(bytes_in(cb))
       val has_repo = (o.repo_s >= 0): bool
       val () = (if has_repo then copy_to_builder_v(bv, o.repo_s, o.repo_e, 65536, cb) else ())
       val () = put_char_v(cb, 0)
-      val off_memo = bytes_in(cb)
+      val off_memo = g1ofg0(bytes_in(cb))
       val has_memo = (o.memo_s >= 0): bool
       val () = (if has_memo then put_absolute(bv, o.memo_s, o.memo_e, bv_cw, cwn, cb) else ())
       val () = put_char_v(cb, 0)

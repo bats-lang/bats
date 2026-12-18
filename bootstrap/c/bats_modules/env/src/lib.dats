@@ -20,6 +20,7 @@ staload R = "result/src/lib.sats"
 #define _ENV_RUNTIME_DEFINED
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <crt_externs.h>
@@ -56,6 +57,38 @@ static int _env_cwd(void *buf, int max_len) {
 /* Whether standard error is a terminal. */
 static int _env_stderr_tty(void) {
   return isatty(2) ? 1 : 0;
+}
+
+/* The process's real and effective user ids. */
+static unsigned int _env_getuid(void) { return (unsigned int)getuid(); }
+static unsigned int _env_geteuid(void) { return (unsigned int)geteuid(); }
+
+/* SUDO_UID as a user id: 0 when it is set to decimal digits that name a
+   uid (at most 4294967294, as (uid_t)-1 is no uid), 1 when it is unset,
+   2 when it is set to anything else (empty, a sign, a space, other
+   characters, too large). *uid is the uid for 0. */
+static int _env_sudo_uid_parse(unsigned int *uid) {
+  const char *val = getenv("SUDO_UID");
+  char *end;
+  unsigned long v;
+  if (!val) return 1;
+  if (val[0] < '0' || val[0] > '9') return 2;
+  errno = 0;
+  v = strtoul(val, &end, 10);
+  if (errno != 0 || *end != '\0' || v > 4294967294UL) return 2;
+  *uid = (unsigned int)v;
+  return 0;
+}
+
+static int _env_sudo_uid_status(void) {
+  unsigned int uid = 0;
+  return _env_sudo_uid_parse(&uid);
+}
+
+static unsigned int _env_sudo_uid_value(void) {
+  unsigned int uid = 0;
+  _env_sudo_uid_parse(&uid);
+  return uid;
 }
 
 /* Copies argv[0..argc) into buf as NUL-terminated strings back to back,
@@ -169,6 +202,22 @@ static int _env_args(void *vbuf, int max_len) {
 (* Whether the process's standard error is a terminal (isatty). *)
 
 
+(* The process's real user id (getuid). Beside the older functions, so
+   nothing that exists changes (bats-lang/env#75, for quire#1194). *)
+
+
+(* The process's effective user id (geteuid). *)
+
+
+(* What SUDO_UID says (linear: match it with case+, each constructor freed by ~): the uid it names, no SUDO_UID in the environment,
+   or one that is no uid (empty, not decimal digits, over 4294967294). *)
+
+
+
+
+
+
+
 (* ============================================================
    Implementation
    ============================================================ *)
@@ -228,3 +277,16 @@ end
 
 implement stderr_is_terminal () =
    $extfcall(int, "_env_stderr_tty")  = 1
+
+implement uid_real () =  $extfcall(uint, "_env_getuid") 
+
+implement uid_effective () =  $extfcall(uint, "_env_geteuid") 
+
+implement sudo_uid_read () = let
+  val status =  $extfcall(int, "_env_sudo_uid_status") 
+in
+  if status = 0 then
+    SudoUid( $extfcall(uint, "_env_sudo_uid_value") )
+  else if status = 1 then SudoUnset()
+  else SudoMalformed()
+end
