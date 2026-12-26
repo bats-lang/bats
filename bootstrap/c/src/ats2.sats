@@ -50,7 +50,36 @@ staload "helpers.sats"
 
 
 
+
+
 datatype ats2_talk = Say | Quiet
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
