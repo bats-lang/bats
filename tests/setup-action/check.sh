@@ -307,6 +307,65 @@ fetch_mutant no-sleep 'sleep $((attempt * 15))' ':'
 fetch_mutant flat-wait 'sleep $((attempt * 15))' 'sleep 15'
 fetch_mutant no-attempt-number 'on attempt $attempt of' 'on attempt of'
 
+# The clone of the package repository (bats#810, keyword: clone-retry): the whole `run` text of the action's step runs
+# here with stand-ins for sleep and bats, the bats one failing as a runner that cannot reach github.com does. A failed
+# attempt also prints a line, so the environment file is shown to hold the last attempt's output and nothing else.
+{
+  inside=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    case $line in
+      "    - name: Clone the package repository at its pinned commit") inside=1; continue ;;
+      "      run: |") if [ "$inside" -eq 1 ]; then inside=2; fi; continue ;;
+      "        "*|'') if [ "$inside" -eq 2 ]; then printf '%s\n' "${line#        }"; fi ;;
+      *) if [ "$inside" -eq 2 ]; then inside=0; fi ;;
+    esac
+  done < "$ACTION"
+} > "$TMP/clone.sh"
+[ -s "$TMP/clone.sh" ] || fail "the action holds no step that clones the package repository"
+cat > "$TMP/stand-in/bats" <<'BATS'
+#!/bin/sh
+# bats clone-repository <commit> --repository <dir>: fails FAIL_COUNT times, as a host that cannot be reached does
+echo "$*" >> "$CLONE_TMP/calls"
+if [ "$(wc -l < "$CLONE_TMP/calls")" -le "$FAIL_COUNT" ]; then
+  echo "a line of a failed attempt"
+  echo "fatal: unable to access 'https://github.com/bats-lang/repository-prototype.git/': Failed to connect to github.com port 443" >&2
+  exit 1
+fi
+echo "BATS_REPOSITORY=$4"
+BATS
+chmod +x "$TMP/stand-in/bats"
+CLONE_COMMIT=89abcdef0123456789abcdef0123456789abcdef
+CLONE_CALL="clone-repository $CLONE_COMMIT --repository $TMP/clone/with space"
+
+# clone_run <program> <fail count> [<action directory>]: the exit status; stdout in $TMP/clone.out, the calls in
+# $TMP/clone/calls, what reached the environment in $TMP/clone/github.env
+clone_run() {
+  rm -rf "$TMP/clone"; mkdir -p "$TMP/clone"; : > "$TMP/clone/github.env"
+  status=0
+  CLONE_TMP="$TMP/clone" APT_TMP="$TMP/clone" FAIL_COUNT=$2 ATTEMPTS=5 REPOSITORY_COMMIT=$CLONE_COMMIT REPOSITORY_DIR="$TMP/clone/with space" \
+    RUNNER_TEMP="$TMP/clone" GITHUB_ENV="$TMP/clone/github.env" GITHUB_ACTION_PATH=${3:-$(dirname "$ACTION")} \
+    PATH="$TMP/stand-in:$PATH" sh -eu "$1" > "$TMP/clone.out" 2> "$TMP/clone.err" || status=$?
+}
+clone_sleeps() { [ -f "$TMP/clone/sleeps" ] && tr '\n' ' ' < "$TMP/clone/sleeps" || true; }
+clone_calls() { # <n>: bats was called n times, each time with the commit and the directory
+  [ "$(wc -l < "$TMP/clone/calls")" -eq "$1" ] && [ "$(grep -c -x -F -e "$CLONE_CALL" "$TMP/clone/calls")" -eq "$1" ]
+}
+clone_named() { [ "$(cat "$TMP/clone/github.env")" = "BATS_REPOSITORY=$TMP/clone/with space" ]; }
+clone_cases() { # <program> <label> [<action directory>]: 0 when every case has its verdict; the first wrong one is named
+  clone_run "$1" 0 "${3:-}"
+  [ "$status" -eq 0 ] && clone_calls 1 && [ -z "$(clone_sleeps)" ] && clone_named || { echo "$2: a clean run"; return 1; }
+  clone_run "$1" 1 "${3:-}"
+  [ "$status" -eq 0 ] && clone_calls 2 && [ "$(clone_sleeps)" = "15 " ] && clone_named \
+    && grep -qx "setup-bats: the clone of the package repository at $CLONE_COMMIT failed on attempt 1 of 5" "$TMP/clone.out" || { echo "$2: the first attempt fails (exit $status, $(wc -l < "$TMP/clone/calls" | tr -d ' ') attempts)"; return 1; }
+  clone_run "$1" 4 "${3:-}"
+  [ "$status" -eq 0 ] && clone_calls 5 && [ "$(clone_sleeps)" = "15 30 45 60 " ] && clone_named || { echo "$2: four attempts fail"; return 1; }
+  clone_run "$1" 99 "${3:-}"
+  [ "$status" -eq 1 ] && clone_calls 5 && [ "$(clone_sleeps)" = "15 30 45 60 " ] && [ ! -s "$TMP/clone/github.env" ] \
+    && grep -qx "::error::setup-bats: the clone of the package repository at $CLONE_COMMIT failed on every one of 5 attempts" "$TMP/clone.out" || { echo "$2: every attempt fails"; return 1; }
+}
+clone_cases "$TMP/clone.sh" clone-retry || fail "the clone step gives a wrong answer"
+echo "ok   the clone step: a first attempt that fails and the step goes on, four attempts, every attempt"
+
 # The commit the version names (bats#702, keyword: fetch-commit): the text between `# fetch-commit begin` and
 # `# fetch-commit end` of the action runs here in a depth-1 clone of a merge whose second parent is
 # the commit, as a pull request's checkout is, with a local repository as origin.
