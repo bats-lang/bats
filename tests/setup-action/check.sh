@@ -450,10 +450,10 @@ fetch_commit_cases() { # <program> <label>: 0 when every case has its verdict; t
   [ "$status" -eq 0 ] && [ "$(commit_sleeps)" = "15 30 45 60 " ] || { echo "$2: four fetches are refused"; return 1; }
   fetch_commit_run "$1" "$PR_HEAD" 99
   [ "$status" -eq 1 ] && [ "$(commit_sleeps)" = "15 30 45 60 " ] \
-    && grep -qx "::error::setup-bats: commit $PR_HEAD is not in the checkout and could not be fetched from origin in 5 attempts" "$TMP/fetch-commit.out" || { echo "$2: every fetch is refused"; return 1; }
+    && grep -qx "::error::setup-bats: the fetch of commit $PR_HEAD failed on every one of 5 attempts" "$TMP/fetch-commit.out" || { echo "$2: every fetch is refused"; return 1; }
   fetch_commit_run "$1" 0000000000000000000000000000000000000001
   [ "$status" -eq 1 ] \
-    && grep -qx "::error::setup-bats: commit 0000000000000000000000000000000000000001 is not in the checkout and could not be fetched from origin in 5 attempts" "$TMP/fetch-commit.out" || { echo "$2: a commit origin does not have"; return 1; }
+    && grep -qx "::error::setup-bats: the fetch of commit 0000000000000000000000000000000000000001 failed on every one of 5 attempts" "$TMP/fetch-commit.out" || { echo "$2: a commit origin does not have"; return 1; }
 }
 fetch_commit_cases "$TMP/fetch-commit.sh" fetch-commit || fail "the fetch-commit program gives a wrong answer"
 echo "ok   the fetch-commit program: a head a depth-1 checkout lacks, a commit it has, a first fetch refused, four, every fetch, a commit origin lacks"
