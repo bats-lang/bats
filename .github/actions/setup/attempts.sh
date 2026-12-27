@@ -1,7 +1,7 @@
 # The one loop of the setup action's network steps that are retried by it: the fetch of the pinned bats commit
-# (bats#708) and the clone of the package repository (bats#810). The command is tried ATTEMPTS times, because a refused
-# request or a host that cannot be reached is over in a minute; a failure names what failed and the attempt on
-# standard output. tests/setup-action/check.sh runs it (keywords: fetch-retry, clone-retry).
+# (bats#708), the clone of the package repository (bats#810) and the fetch of the commit the version names (bats#702).
+# The command is tried ATTEMPTS times, because a refused request or a host that cannot be reached is over in a minute; a failure names what failed and the attempt on
+# standard output. tests/setup-action/check.sh runs it (keywords: fetch-retry, clone-retry, fetch-commit).
 # usage: ATTEMPTS=<n> sh attempts.sh <what is tried> <command> [<argument>...]
 # Non-bats code of ours (quire#646), the loop action.yml held, moved. Avenue exhausted: a bats command, which cannot
 # fetch the commit bats is built from; steps of a composite action share no shell function, so a file holds the loop.
