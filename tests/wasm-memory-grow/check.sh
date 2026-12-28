@@ -63,3 +63,76 @@ cp -R "$HERE/../wasm-malloc-refused" "$TMP/refused"
 cd "$TMP/refused"
 "$BATS" test --only wasm --repository "$REPO" || { echo "FAIL: a refused malloc changed something"; exit 1; }
 echo "wasm-malloc-refused: ok"
+
+# bats_alloc (bats#816): a constructor allocated when the memory is full. ATS_MALLOC is bats_alloc, which in wasm was a bare
+# malloc, so the NULL of a refused allocation was written through (the constructor's fields land near address 0, in the
+# program's own data). The native runtime exits there (bats#510): the wasm one must stop too, through bats_host_exit.
+# main0 takes all the memory it can, then allocates a constructor of two ints, then reports how many bytes below the heap
+# differ from before. A run that reaches the report did not stop: it fails (and says how many bytes were written).
+mkdir -p "$TMP/q/src/bin"
+printf '[package]\nname = "wa"\nkind = "bin"\nunsafe = true\n' > "$TMP/q/bats.toml"
+cat > "$TMP/q/src/bin/web.bats" <<'BATS'
+#target wasm binary
+
+#include "share/atspre_staload.hats"
+
+$UNSAFE begin
+%{
+__attribute__((import_module("env"), import_name("report")))
+extern void web_report(int);
+extern unsigned char __heap_base;
+static volatile unsigned int alloc_start = 0;
+static unsigned char *alloc_copy;
+static int alloc_size;
+/* Copies the bytes below the heap, then takes every block the memory can still give, 1 MiB down to 16 bytes. */
+static void alloc_fill(void) {
+  volatile unsigned char *low = (volatile unsigned char *)alloc_start;
+  int sizes[4] = {1048576, 65536, 1024, 16}, s, i;
+  alloc_size = (int)&__heap_base;
+  alloc_copy = (unsigned char *)malloc(alloc_size);
+  if (!alloc_copy) { web_report(-1); return; }
+  for (s = 0; s < 4; s++) while (malloc(sizes[s])) { }
+  for (i = 0; i < alloc_size; i++) alloc_copy[i] = low[i];
+}
+/* Reached only when the constructor's allocation did not stop the program. */
+static void alloc_report(void) {
+  volatile unsigned char *low = (volatile unsigned char *)alloc_start;
+  int i, changed = 0;
+  for (i = 0; i < alloc_size; i++) changed += alloc_copy[i] != low[i];
+  web_report(changed);
+}
+%}
+extern fun alloc_fill (): void = "mac#alloc_fill"
+extern fun alloc_report (): void = "mac#alloc_report"
+end
+
+datavtype cell = cell_mk of (int, int)
+
+implement main0 () = let
+  val () = alloc_fill ()
+  val c = cell_mk (1515870810, 1515870810)
+  val () = alloc_report ()
+in
+  case+ c of ~cell_mk (_, _) => ()
+end
+BATS
+cd "$TMP/q"
+"$BATS" build --only debug > out 2> err || { echo "FAIL: build"; cat err out; exit 1; }
+cat > run.mjs <<'JS'
+import { readFileSync } from "node:fs";
+const mod = new WebAssembly.Module(readFileSync("dist/debug/web.wasm"));
+let seen = null, stopped = false, said = "";
+const env = {
+  report: (v) => { seen = v; },
+  bats_host_print: (p, n) => { said += Buffer.from(exports.memory.buffer, p, n).toString(); },
+  bats_host_exit: (code) => { stopped = true; throw new Error("exit " + code); },
+};
+const { exports } = new WebAssembly.Instance(mod, { env });
+exports.bats_dynload();
+try { exports.mainats_0_void(); }
+catch (e) { if (!stopped) { console.log("FAIL: " + e.message); process.exit(1); } }
+if (!stopped) { console.log("FAIL: the program went on after a refused allocation, " + seen + " bytes below the heap changed"); process.exit(1); }
+if (seen !== null) { console.log("FAIL: reported " + seen + " before it stopped"); process.exit(1); }
+JS
+node run.mjs
+echo "wasm-bats-alloc-refused: ok"
