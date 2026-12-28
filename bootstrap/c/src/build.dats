@@ -903,6 +903,23 @@ implement write_wasm_stubs() = let
   val r3 = write_stub("build/_bats_wasm_stubs/libats/libc/CATS/sys/types.cats")
 in r0 + r1 + r2 + r3 end
 
+(* build/_bats_native_runtime.c, which do_build wrote, to its object *)
+fn compile_native_runtime(): int = let
+  val (nul_nrt_exec | nrt_exec) = $P.path_of_string_proved("clang")
+  val @(fz_nrt_exec, bv_nrt_exec) = $A.barr_freeze(nrt_exec)
+  var na1 = $B.create() val () = bput_v(na1, "clang")
+  var na2 = $B.create() val () = bput_v(na2, "-c")
+  var na3 = $B.create() val () = bput_v(na3, "-o")
+  var na4 = $B.create() val () = bput_v(na4, "build/_bats_native_runtime.o")
+  var na5 = $B.create() val () = bput_v(na5, "build/_bats_native_runtime.c")
+  val nrt_argv = $L.list_vt_cons(mk_arg(na1), $L.list_vt_cons(mk_arg(na2),
+    $L.list_vt_cons(mk_arg(na3), $L.list_vt_cons(mk_arg(na4),
+    $L.list_vt_cons(mk_arg(na5), $L.list_vt_nil())))))
+  val nrt_r = run_cmd(nul_nrt_exec | bv_nrt_exec, nrt_argv)
+  val () = $A.cborrow_drop(fz_nrt_exec, bv_nrt_exec)
+  val () = $A.barr_free($A.barr_thaw(fz_nrt_exec))
+in nrt_r end
+
 fn compile_wasm_runtime(): int = let
   val (nul_exec | exec) = $P.path_of_string_proved("clang")
   val @(fz_exec, bv_exec) = $A.barr_freeze(exec)
@@ -1482,17 +1499,19 @@ in $A.free<byte>($A.thaw<byte>(fz_entry)) end
 (* do_build without --to-c *)
 
 
-implement do_build_plain(release, build_target) = let
+implement do_build_plain(release, build_target, extent) = let
   val none = $A.alloc<byte>(4096)
   val @(fz_n, bv_n) = $A.freeze<byte>(none)
-  val () = do_build(release, build_target, bv_n, 0)
+  val () = do_build(release, build_target, extent, bv_n, 0)
   val () = $A.drop<byte>(fz_n, bv_n)
 in $A.free<byte>($A.thaw<byte>(fz_n)) end
 
 (* After an error nothing more is built: Rust's build stops at its first
    error *)
-implement do_build {lt} (release, build_target, to_c, tclen) =
+implement do_build {lt} (release, build_target, extent, to_c, tclen) =
   if has_build_err() then () else let
+  (* objects are made and binaries linked: not by a check, nor with --to-c (keyword: check compiles nothing) *)
+  val links = (case+ extent of CheckOnly() => false | ThroughLink() => ~is_to_c()): bool
   val is_unsafe = read_unsafe_flag()
   (* This target and mode's cache in build/ (cache_swap) *)
   val () = cache_swap(target_mark(build_target, is_test_mode()))
@@ -1636,19 +1655,9 @@ in
         val () = $A.drop<byte>(fz_patshome, bv_patshome)
       in $A.free<byte>($A.thaw<byte>(fz_patshome)) end
       else let
-      val (nul_nrt_exec | nrt_exec) = $P.path_of_string_proved("clang")
-      val @(fz_nrt_exec, bv_nrt_exec) = $A.barr_freeze(nrt_exec)
-      var na1 = $B.create() val () = bput_v(na1, "clang")
-      var na2 = $B.create() val () = bput_v(na2, "-c")
-      var na3 = $B.create() val () = bput_v(na3, "-o")
-      var na4 = $B.create() val () = bput_v(na4, "build/_bats_native_runtime.o")
-      var na5 = $B.create() val () = bput_v(na5, "build/_bats_native_runtime.c")
-      val nrt_argv = $L.list_vt_cons(mk_arg(na1), $L.list_vt_cons(mk_arg(na2),
-        $L.list_vt_cons(mk_arg(na3), $L.list_vt_cons(mk_arg(na4),
-        $L.list_vt_cons(mk_arg(na5), $L.list_vt_nil())))))
-      val nrt_r = run_cmd(nul_nrt_exec | bv_nrt_exec, nrt_argv)
-      val () = $A.cborrow_drop(fz_nrt_exec, bv_nrt_exec)
-      val () = $A.barr_free($A.barr_thaw(fz_nrt_exec))
+      val nrt_r = (case+ extent of
+        | CheckOnly() => 0
+        | ThroughLink() => compile_native_runtime()): int
       val () = (if nrt_r <> 0 then let val () = set_build_err() in println! ("error: failed to compile native runtime") end else ())
 
       (* Step 3: Scan bats_modules/ for deps and preprocess *)
@@ -2712,8 +2721,8 @@ in
 
                     (* every patsopt job ended, so every C is in place (bats#563, keyword: patsopt jobs) *)
                     val () = patsopt_pool_drain()
-                    (* Step 7: clang compile all _dats.c -- skip when --to-c *)
-                    val rl = (if is_to_c() then 0 else if has_build_err() then 1 else let
+                    (* Step 7: clang compile all _dats.c -- skip in a check and when --to-c *)
+                    val rl = (if ~links then 0 else if has_build_err() then 1 else let
                     (* Compile deps *)
                     val @(bm4_arr, bm4_arr_len) = str_into_arr("bats_modules")
                     val @(fz_bm4, bv_bm4) = $A.freeze<byte>(bm4_arr)
@@ -3373,7 +3382,7 @@ in
                     val () = $A.drop<byte>(fz_sd, bv_sd)
                     val () = $A.free<byte>($A.thaw<byte>(fz_sd))
                     (* Rename .new to final for native builds *)
-                    val () = (if is_to_c() then ()
+                    val () = (if ~links then ()
                     else if rl = 0 then
                       if same_target(binary_target, Native()) then let
                         var mv_src : $B.builder_v = $B.create()
@@ -3400,7 +3409,7 @@ in
                         val () = $A.barr_free($A.barr_thaw(fz_mve))
                       in end else ()
                     else ())
-                    val () = (if is_to_c() then ()
+                    val () = (if ~links then ()
                     else if has_build_err() then ()
                     else if rl = 0 then
                       if ~is_quiet() then

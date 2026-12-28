@@ -116,7 +116,7 @@ fn print_usage(): void = let
   val () = println! ("  test [--only native|wasm] [--filter <name>] [--repository <dir>]")
   val () = println! ("                               Run tests")
   val () = println! ("  check [--cold] [--deny-deprecated] [-j|--jobs <n>|cores] [--repository <dir>]")
-  val () = println! ("                               Type-check the project (no linking); --cold (or BATS_COLD) checks every module again;")
+  val () = println! ("                               Type-check the project (no object is compiled, nothing linked); --cold (or BATS_COLD) checks every module again;")
   val () = println! ("                               --deny-deprecated fails on each use of a function the package marks #deprecated (keyword: deprecated)")
   val () = println! ("  tree [--repository <dir>]    Show dependency tree")
   val () = println! ("  upload --repository <dir>    Package and upload a library")
@@ -604,15 +604,15 @@ in
                   val rls = makes_release(profile_choice)
                   val nat = makes_native(target_choice)
                   val wsm = makes_wasm(target_choice)
-                  val () = (if nat then (if dbg then do_build(Debug(), Native(), bv_tc, tc_len) else ()) else ())
-                  val () = (if nat then (if rls then do_build(Release(), Native(), bv_tc, tc_len) else ()) else ())
-                  val () = (if wsm then (if dbg then do_build(Debug(), Wasm(), bv_tc, tc_len) else ()) else ())
+                  val () = (if nat then (if dbg then do_build(Debug(), Native(), ThroughLink(), bv_tc, tc_len) else ()) else ())
+                  val () = (if nat then (if rls then do_build(Release(), Native(), ThroughLink(), bv_tc, tc_len) else ()) else ())
+                  val () = (if wsm then (if dbg then do_build(Debug(), Wasm(), ThroughLink(), bv_tc, tc_len) else ()) else ())
                   val () = (if named_only.wasm then
                     if is_to_c() then
                       println! ("error: --to-c wasm is not yet implemented without shell")
                     else ()
                   else ())
-                in (if wsm then (if rls then do_build(Release(), Wasm(), bv_tc, tc_len) else ()) else ()) end
+                in (if wsm then (if rls then do_build(Release(), Wasm(), ThroughLink(), bv_tc, tc_len) else ()) else ()) end
               end
               | Check() => let
                 val () = $AP.parse_result_free(r)

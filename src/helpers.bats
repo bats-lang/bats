@@ -1161,6 +1161,10 @@ implement file_has_bytes_m {lp}{lb}{np}{pm}{nb}{len} (path_bv, pm, bv, len) =
 
 implement is_release (p) = case+ p of Release() => true | Debug() => false
 
+(* How far a run of the build goes: a check stops after patsopt and bats's own checks, with no preprocess, object
+   or link; a build goes on to them (bats#812, keyword: check compiles nothing) *)
+#pub datatype extent = CheckOnly | ThroughLink
+
 (* ============================================================
    Content keys: when an output is fresh (bats#254)
    ============================================================ *)
