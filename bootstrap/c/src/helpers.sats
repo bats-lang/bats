@@ -1176,6 +1176,10 @@ fn is_release (p: profile): bool
 
 
 
+datatype extent = CheckOnly | ThroughLink
+
+
+
 
 
 
