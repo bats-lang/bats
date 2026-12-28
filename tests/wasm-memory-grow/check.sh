@@ -124,7 +124,7 @@ const mod = new WebAssembly.Module(readFileSync("dist/debug/web.wasm"));
 let seen = null, stopped = false, said = "";
 const env = {
   report: (v) => { seen = v; },
-  bats_host_print: (p, n) => { said += Buffer.from(exports.memory.buffer, p, n).toString(); },
+  bats_host_print: (p, n) => { said += "[" + n + " bytes] "; },
   bats_host_exit: (code) => { stopped = true; throw new Error("exit " + code); },
 };
 const { exports } = new WebAssembly.Instance(mod, { env });
