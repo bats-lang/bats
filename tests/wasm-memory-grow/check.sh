@@ -57,7 +57,8 @@ JS
 node run.mjs
 echo "wasm-memory-grow: ok"
 
-# wasm-malloc-refused (bats#814): tests/wasm-malloc-refused, a package whose tests are bats, run in a copy by bats test
+# wasm-malloc-refused (bats#814): tests/wasm-malloc-refused, a package whose tests are bats, run in a copy by bats test.
+# Shell, because fixture-shards runs a group by its check.sh, and check.yml is a copy of repository-prototype's check-bats.yml template
 cp -R "$HERE/../wasm-malloc-refused" "$TMP/refused"
 cd "$TMP/refused"
 "$BATS" test --only wasm --repository "$REPO" || { echo "FAIL: a refused malloc changed something"; exit 1; }

@@ -1,6 +1,7 @@
 [package]
 name = "wasm-malloc-refused"
 kind = "lib"
+unsafe = true
 
 [dependencies]
 "array" = ""
