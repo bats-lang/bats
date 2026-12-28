@@ -8,6 +8,8 @@
 # usage: tests/wasm-memory-grow/check.sh <bats-binary> <repository-dir>
 set -eu
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+REPO=$(cd "$2" && pwd)
+HERE=$(cd "$(dirname "$0")" && pwd)
 . "$(dirname "$0")/../keep-on-fail.sh"
 mkdir -p "$TMP/p/src/bin"
 printf '[package]\nname = "wm"\nkind = "bin"\nunsafe = true\n' > "$TMP/p/bats.toml"
@@ -54,3 +56,10 @@ if (seen !== 820) { console.log("FAIL: the sum is " + seen + ", not 820"); proce
 JS
 node run.mjs
 echo "wasm-memory-grow: ok"
+
+# wasm-malloc-refused (bats#814): tests/wasm-malloc-refused, a package whose tests are bats, run in a copy by bats test.
+# Shell, because fixture-shards runs a group by its check.sh, and check.yml is a copy of repository-prototype's check-bats.yml template
+cp -R "$HERE/../wasm-malloc-refused" "$TMP/refused"
+cd "$TMP/refused"
+"$BATS" test --only wasm --repository "$REPO" || { echo "FAIL: a refused malloc changed something"; exit 1; }
+echo "wasm-malloc-refused: ok"
