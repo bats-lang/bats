@@ -238,20 +238,18 @@ echo "ok   a stamp that cannot be written: a module's own .sats"
 
 # A write that fails at the target marker (bats-lang/bats#367): build/.bats_target
 # is a directory (EISDIR). The marker is one byte, so no size limit singles it
-# out. The build must fail (status 1), its first error naming the marker, and
+# out. The check must fail (status 1), its first error naming the marker, and
 # write nothing after it: the native runtime is the next write, and it is made
-# only by a run that went on as if the marker had been written (a build: a
-# check makes no runtime, bats#812). The next build, with the directory gone,
-# makes both.
+# only by a run that went on as if the marker had been written. The next
+# check, with the directory gone, is the clean one's, file for file.
 marker_dir="$TMP/marker"
 mkdir -p "$marker_dir/src" "$marker_dir/build/.bats_target"
 printf '[package]\nname = "marker"\nkind = "bin"\n' > "$marker_dir/bats.toml"
 printf '#include "share/atspre_staload.hats"\nimplement main0 () = println! ("hi")\n' > "$marker_dir/src/marker.bats"
-VERB=build
 status=0
 run "$marker_dir" "$TMP/marker.log" - || status=$?
 if [ "$status" != 1 ]; then
-  echo "FAIL: a marker that cannot be written: the build ended with status $status, not 1"; cat "$TMP/marker.log"; exit 1
+  echo "FAIL: a marker that cannot be written: the check ended with status $status, not 1"; cat "$TMP/marker.log"; exit 1
 fi
 line=$(grep -a '^error: ' "$TMP/marker.log" | head -1)
 case "$line" in
@@ -262,10 +260,9 @@ if [ -e "$marker_dir/build/_bats_native_runtime.c" ]; then
   echo "FAIL: a marker that cannot be written: the native runtime was written after it"; cat "$TMP/marker.log"; exit 1
 fi
 rmdir "$marker_dir/build/.bats_target"
-run "$marker_dir" "$TMP/marker.next.log" - || { echo "FAIL: a marker that cannot be written: the build after it failed"; cat "$TMP/marker.next.log"; exit 1; }
+run "$marker_dir" "$TMP/marker.next.log" - || { echo "FAIL: a marker that cannot be written: the check after it failed"; cat "$TMP/marker.next.log"; exit 1; }
 [ -f "$marker_dir/build/.bats_target" ] && [ -f "$marker_dir/build/_bats_native_runtime.c" ] || {
-  echo "FAIL: a marker that cannot be written: the build after it did not make the marker and the runtime"; exit 1; }
-VERB=check
+  echo "FAIL: a marker that cannot be written: the check after it did not make the marker and the runtime"; exit 1; }
 echo "ok   a marker that cannot be written"
 
 # A write that fails at an object's key (bats-lang/bats#367): the key beside the
