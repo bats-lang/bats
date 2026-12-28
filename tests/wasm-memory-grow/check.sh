@@ -69,6 +69,7 @@ echo "wasm-malloc-refused: ok"
 # program's own data). The native runtime exits there (bats#510): the wasm one must stop too, through bats_host_exit.
 # main0 takes all the memory it can, then allocates a constructor of two ints, then reports how many bytes below the heap
 # differ from before. A run that reaches the report did not stop: it fails (and says how many bytes were written).
+# The run must stop through bats_host_exit with code 1 after one print of 20 bytes ("bats: out of memory\n"); the host's print reads no memory, so the message content is not asserted.
 mkdir -p "$TMP/q/src/bin"
 printf '[package]\nname = "wa"\nkind = "bin"\nunsafe = true\n' > "$TMP/q/bats.toml"
 cat > "$TMP/q/src/bin/web.bats" <<'BATS'
@@ -121,17 +122,19 @@ cd "$TMP/q"
 cat > run.mjs <<'JS'
 import { readFileSync } from "node:fs";
 const mod = new WebAssembly.Module(readFileSync("dist/debug/web.wasm"));
-let seen = null, stopped = false, said = "";
+let seen = null, stopped = false, said = "", exitCode = null;
 const env = {
   report: (v) => { seen = v; },
   bats_host_print: (p, n) => { said += "[" + n + " bytes] "; },
-  bats_host_exit: (code) => { stopped = true; throw new Error("exit " + code); },
+  bats_host_exit: (code) => { stopped = true; exitCode = code; throw new Error("exit " + code); },
 };
 const { exports } = new WebAssembly.Instance(mod, { env });
 exports.bats_dynload();
 try { exports.mainats_0_void(); }
 catch (e) { if (!stopped) { console.log("FAIL: " + e.message); process.exit(1); } }
 if (!stopped) { console.log("FAIL: the program went on after a refused allocation, " + seen + " bytes below the heap changed"); process.exit(1); }
+if (exitCode !== 1) { console.log("FAIL: stopped with code " + exitCode + ", not 1"); process.exit(1); }
+if (said !== "[20 bytes] ") { console.log("FAIL: printed " + said + "before it stopped, not one message of 20 bytes"); process.exit(1); }
 if (seen !== null) { console.log("FAIL: reported " + seen + " before it stopped"); process.exit(1); }
 JS
 node run.mjs

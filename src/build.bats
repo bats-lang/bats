@@ -820,7 +820,7 @@ implement write_wasm_runtime_h() = let
   val () = bput_v(b, "__attribute__((import_module(\"env\"), import_name(\"bats_host_print\"))) extern void bats_host_print(const char *s, int n);\n")
   val () = bput_v(b, "__attribute__((import_module(\"env\"), import_name(\"bats_host_exit\"))) extern void bats_host_exit(int code);\n")
   val () = bput_v(b, "#define atspre_print_string(s) bats_host_print((s), (int)strlen(s))\n#define atspre_print_newline() bats_host_print(\"\\n\", 1)\n#define atspre_exit_void(c) bats_host_exit(c)\n")
-  (* a refused allocation says so and exits, as the native one does, and never answers 0 (bats#816, keyword: wasm-alloc-refused) *)
+  (* a refused allocation says so and exits, as the native one does, and never answers 0 (bats#816, keyword: native-malloc) *)
   val () = bput_v(b, "static inline void *bats_alloc(int nbytes) { void *block = malloc(nbytes); if (block == 0) { bats_host_print(\"bats: out of memory\\n\", 20); bats_host_exit(1); } return block; }\n")
   val () = bput_v(b, "static inline void atspre_print_int(int x) { char d[12]; int i = 12; int neg = x < 0; unsigned int u = neg ? 0u - (unsigned int)x : (unsigned int)x; do { d[--i] = (char)(48 + u % 10u); u /= 10u; } while (u); if (neg) d[--i] = 45; bats_host_print(d + i, 12 - i); }\n")
   val () = bput_v(b, "#endif\n")
