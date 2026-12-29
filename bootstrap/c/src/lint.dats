@@ -1,10 +1,10 @@
-staload "./lint.sats"
+staload "./lint.sats" staload _ = "./bats_instances/lint.dats"
 staload BATS_SELF = "./lint.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "file/src/lib.dats"
-staload "result/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* lint -- bats lint: its rules, the first the width of a line (bats#488; keyword: lint) *)
 
 #include "share/atspre_staload.hats"
@@ -15,8 +15,8 @@ staload E = "env/src/lib.sats"
 staload F = "file/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats"
-staload "pins.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "pins.sats" staload _ = "bats_instances/pins.dats"
 
 (* ------------------------------------------------------------------ *)
 (* The width rule: a line of more than 100 bytes is a finding (keyword: lint) *)

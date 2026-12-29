@@ -1,14 +1,14 @@
-staload "./fixtures.sats"
+staload "./fixtures.sats" staload _ = "./bats_instances/fixtures.dats"
 staload BATS_SELF = "./fixtures.sats"
-staload "arith/src/lib.dats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "file/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
-staload "sha256/src/lib.dats"
+staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "sha256/src/lib.dats" staload _ = "sha256/src/bats_instances/lib.dats"
 (* fixtures -- bats fixtures <dir> [--only <member>]... [--bless] [--cold] [--work <dir>]
    [--memo <dir>] [--prune] [--repository <dir>] (bats-lang/bats#267, item 4: quire's static-test
    runner, tests/static/run.sh and expect.py, folded into bats).
@@ -89,10 +89,10 @@ staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 staload SHA = "sha256/src/lib.sats"
 
-staload "helpers.sats"
-staload "cache.sats"
-staload "lock.sats"
-staload "recursion.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "cache.sats" staload _ = "bats_instances/cache.dats"
+staload "lock.sats" staload _ = "bats_instances/lock.dats"
+staload "recursion.sats" staload _ = "bats_instances/recursion.dats"
 
 (* An int of any index: what a function takes or answers when its index is
    not needed outside it (the sort-less int the prelude writes int as is not

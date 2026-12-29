@@ -1,11 +1,11 @@
-staload "./recursion.sats"
+staload "./recursion.sats" staload _ = "./bats_instances/recursion.dats"
 staload BATS_SELF = "./recursion.sats"
-staload "arith/src/lib.dats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "file/src/lib.dats"
-staload "result/src/lib.dats"
-staload "str/src/lib.dats"
+staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "str/src/lib.dats" staload _ = "str/src/bats_instances/lib.dats"
 (* recursion -- no call cycle through an implement
 
    A metric cannot be given to a function declared in a .sats, so the
@@ -29,8 +29,8 @@ staload F = "file/src/lib.sats"
 staload R = "result/src/lib.sats"
 staload S = "str/src/lib.sats"
 
-staload "helpers.sats"
-staload "lexer.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "lexer.sats" staload _ = "bats_instances/lexer.dats"
 
 #define RMAX 524288
 

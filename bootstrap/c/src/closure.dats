@@ -1,10 +1,10 @@
-staload "./closure.sats"
+staload "./closure.sats" staload _ = "./bats_instances/closure.dats"
 staload BATS_SELF = "./closure.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "file/src/lib.dats"
-staload "result/src/lib.dats"
-staload "str/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "str/src/lib.dats" staload _ = "str/src/bats_instances/lib.dats"
 (* closure -- the dependencies a binary's code reaches through staloads
 
    A binary dynloads and links every dependency its entry and the
@@ -24,8 +24,8 @@ staload F = "file/src/lib.sats"
 staload R = "result/src/lib.sats"
 staload S = "str/src/lib.sats"
 
-staload "helpers.sats"
-staload "docs.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "docs.sats" staload _ = "bats_instances/docs.dats"
 
 #define CMAX 524288
 

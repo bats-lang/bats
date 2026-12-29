@@ -1,11 +1,11 @@
-staload "./review_template.sats"
+staload "./review_template.sats" staload _ = "./bats_instances/review_template.dats"
 staload BATS_SELF = "./review_template.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* review_template -- a review in the gate's form (bats#428, keyword: review-template).
    Reviews were posted again only for their form (pwa#140, capacitor-plugins#11, bridge#175,
    repository-prototype#346, pwa#111): the gate of bridge, pwa and capacitor-plugins
@@ -38,9 +38,9 @@ staload L = "list/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats"
-staload "pins.sats"
-staload "merge_proof.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "pins.sats" staload _ = "bats_instances/pins.dats"
+staload "merge_proof.sats" staload _ = "bats_instances/merge_proof.dats"
 
 (* ------------------------------------------------------------------ *)
 (* Bytes (keyword: review-template) *)

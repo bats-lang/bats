@@ -1,7 +1,7 @@
-staload "./cases.sats"
+staload "./cases.sats" staload _ = "./bats_instances/cases.dats"
 staload BATS_SELF = "./cases.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
 (* cases -- no wildcard matches a closed datatype, in a package that asks (keyword: closed-cases) *)
 
 #include "share/atspre_staload.hats"
@@ -9,9 +9,9 @@ staload "builder/src/lib.dats"
 staload A = "array/src/lib.sats"
 staload B = "builder/src/lib.sats"
 
-staload "helpers.sats"
-staload "lexer.sats"
-staload "overrides.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "lexer.sats" staload _ = "bats_instances/lexer.dats"
+staload "overrides.sats" staload _ = "bats_instances/overrides.dats"
 
 (* ============================================================
    The text read: what is not code is blanked (closed-cases)
@@ -96,6 +96,8 @@ fn scrub_span {l:agz}{o:addr}{m:nat} (a: !$A.arrx(byte, l, m, o), sp: !span(m)):
   | SUnittestBegin(s, e, _, _) => bound_range(a, s, e)
   | SUnittestEnd(s, e) => bound_range(a, s, e)
   | SDeprecated(s, e, _, _) => bound_range(a, s, e)
+  | SShareBegin(s, e) => bound_range(a, s, e)
+  | SShareEnd(s, e) => bound_range(a, s, e)
   | SLexError(_, _, _, _, _) => ()
 
 fun scrub_spans {l:agz}{o:addr}{m:nat}{k:nat} .<k>. (a: !$A.arrx(byte, l, m, o), xs: !spans(m, k)): void =

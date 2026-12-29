@@ -1,7 +1,7 @@
-staload "./lib.sats"
+staload "./lib.sats" staload _ = "./bats_instances/lib.dats"
 staload BATS_SELF = "./lib.sats"
-staload "array/src/lib.dats"
-staload "arith/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
 (* builder -- append-only byte string builder *)
 (* Append-only buffer of at most BUILDER_CAP (512KB) bytes. The indexed type
    tracks the length. The array inside starts at INITIAL_CAP bytes and is
