@@ -2305,46 +2305,51 @@ fn remap_textless {le:agz}{ne:pos}{i,j:nat | i <= j; j <= ne}
   val () = $A.drop<byte>(fz_n, bv_n)
 in $A.free<byte>($A.thaw<byte>(fz_n)) end
 
-(* e[i, j) remapped (remap_line), its byte offsets read against the text
-   of the file at the path e[i, pe), or as they are when it cannot be
-   read (keyword: share-instance offsets) *)
+(* e[i, j) remapped (remap_line) for the .dats at the path e[i, pe): its
+   lines less that file's own prelude (none for a module's shared
+   implements), its byte offsets read against that file's text, or as they
+   are when it cannot be read (keyword: share-instance offsets) *)
 fn remap_against {le:agz}{ne:pos}{i,pe,j:nat | i < pe; pe <= j; j <= ne}
-  (e: !$A.borrow(byte, le, ne), i: int i, pe: int pe, j: int j, adj: bool, off: int,
+  (e: !$A.borrow(byte, le, ne), i: int i, pe: int pe, j: int j,
    out: !$B.builder_v >> $B.builder_v): void = let
   var pb : $B.builder_v = $B.create()
   val () = copy_to_builder_v(e, i, pe, j, pb)
   val () = put_char_v(pb, 0)
   val @(pa, pal) = $B.into_arr(pb)
   val @(fz_p, bv_p) = $A.freeze<byte>(pa)
+  val off = read_prelude(bv_p, pal)
   val () = (case+ read_whole_m(bv_p, pal) of
-    | ~whole_err(_) => remap_textless(e, i, j, adj, off, out)
+    | ~whole_err(_) => remap_textless(e, i, j, true, off, out)
     | ~whole_ok(ar, piece, size, n) => let
         val @(fz_t, bv_t) = $A.freeze<byte>(piece)
-        val () = remap_line(e, i, j, adj, off, bv_t, n, out)
+        val () = remap_line(e, i, j, true, off, bv_t, n, out)
         val () = $A.drop<byte>(fz_t, bv_t)
       in whole_free(ar, $A.thaw<byte>(fz_t)) end): void
   val () = $A.drop<byte>(fz_p, bv_p)
 in $A.free<byte>($A.thaw<byte>(fz_p)) end
 
-(* e[i, j) remapped, its byte offsets read against the text of the file
-   the location names when adj (keyword: share-instance offsets) *)
+(* e[i, j) remapped. A location names its file, which need not be the one
+   patsopt compiled (a template's body in another module's .dats): that
+   file's prelude and text are used. Any other line that names a .dats is
+   given off, the prelude of the compiled one (keyword: share-instance
+   offsets) *)
 fn remap_located {le:agz}{ne:pos}{i,j:nat | i <= j; j <= ne}
-  (e: !$A.borrow(byte, le, ne), i: int i, j: int j, adj: bool, off: int,
+  (e: !$A.borrow(byte, le, ne), i: int i, j: int j, off: int,
    out: !$B.builder_v >> $B.builder_v): void = let
   val pe = path_end(e, i, j)
+  var d_c = @[char][5]('.', 'd', 'a', 't', 's')
 in
-  if ~adj then remap_textless(e, i, j, adj, off, out)
-  else if pe >= j then remap_textless(e, i, j, adj, off, out)
-  else if pe <= i then remap_textless(e, i, j, adj, off, out)
-  else remap_against(e, i, pe, j, adj, off, out)
+  if pe <= i then remap_textless(e, i, j, has_lit(e, i, j, d_c, 5), off, out)
+  else if has_lit(e, i, pe, d_c, 5) && pe < j then remap_against(e, i, pe, j, out)
+  else remap_textless(e, i, j, has_lit(e, i, j, d_c, 5), off, out)
 end
 
 (* The line e[i, j): as is when keep, else remapped *)
 fn emit_line {le:agz}{ne:pos}{i,j:nat | i <= j; j <= ne}
-  (e: !$A.borrow(byte, le, ne), i: int i, j: int j, keep: bool, adj: bool, off: int,
+  (e: !$A.borrow(byte, le, ne), i: int i, j: int j, keep: bool, off: int,
    out: !$B.builder_v >> $B.builder_v): void =
   if keep then copy_to_builder_v(e, i, j, j, out)
-  else remap_located(e, i, j, adj, off, out)
+  else remap_located(e, i, j, off, out)
 
 (* Rust's remap_errors of patsopt's stderr e[i, n), line by line *)
 fun remap_errors {le:agz}{ne:pos}{i,n:nat | i <= n; n <= ne} .<n - i>.
@@ -2354,12 +2359,8 @@ fun remap_errors {le:agz}{ne:pos}{i,n:nat | i <= n; n <= ne} .<n - i>.
   else let
     val j = line_end_at(e, i, n)
     var t_c = @[char][11]('_', 'b', 'a', 't', 's', '_', 'e', 'n', 't', 'r', 'y')
-    var d_c = @[char][5]('.', 'd', 'a', 't', 's')
-    var i_c = @[char][15]('b', 'a', 't', 's', '_', 'i', 'n', 's', 't', 'a', 'n', 'c', 'e', 's', '/')
     val keep = has_lit(e, i, j, t_c, 11)
-    (* a module's shared implements have no prelude lines (keyword: share-instance) *)
-    val adj = has_lit(e, i, j, d_c, 5) && ~has_lit(e, i, j, i_c, 15)
-    val () = emit_line(e, i, j, keep, adj, off, out)
+    val () = emit_line(e, i, j, keep, off, out)
     val () = put_char_v(out, 10)
   in if j >= n then () else remap_errors(e, j + 1, n, off, out) end
 
@@ -2461,8 +2462,8 @@ fun instance_end {l:agz}{m:pos}{i,n:nat | i <= n; n < m} .<n - i>.
 
 (* " --> " and the location c[s, e) (patsopt's "<path>.dats: <offset>
    (line=L, offs=O) -- ..."), as the .bats location: the path's .dats
-   as .bats and build/ dropped, each line=L past the prelude's off
-   lines (as patsopt's errors are reported) *)
+   as .bats and build/ dropped, each line=L past the prelude of the file
+   it names (remap_located, as patsopt's errors are reported) *)
 fn put_location {l:agz}{m:pos}{s:nat}
   (c: !$A.borrow(byte, l, m), s: int s, e: int, max: int m, off: int,
    out: !$B.builder_v >> $B.builder_v): void = let
@@ -2471,7 +2472,7 @@ fn put_location {l:agz}{m:pos}{s:nat}
   val @(text_array, text_len) = $B.into_arr(text)
   val @(fz_text, bv_text) = $A.freeze<byte>(text_array)
   val () = bput_v(out, " --> ")
-  val () = remap_located(bv_text, 0, text_len, true, off, out)
+  val () = remap_located(bv_text, 0, text_len, off, out)
   val () = put_char_v(out, 10)
   val () = $A.drop<byte>(fz_text, bv_text)
 in $A.free<byte>($A.thaw<byte>(fz_text)) end
