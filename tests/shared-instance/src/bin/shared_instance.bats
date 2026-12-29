@@ -1,5 +1,5 @@
 (* A module shares one implement of another package's template for its own type with the modules that staload it
-   (bats-lang/bats#660, keyword: share-instance, .claude/rules/overrides.md): patsopt finds an implement only in the
+   (bats-lang/bats#660, keyword: share-instance): patsopt finds an implement only in the
    file it compiles or in a .dats that file staloads itself, so a module that called $P.ret<settled> for a type of
    another module needed its own implement $P.dispose<settled>, which the orphan rule's "an instance is implemented
    in one module only" refuses (bats#565, bats#568). `#pub implement` puts the implement in
