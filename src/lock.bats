@@ -3764,12 +3764,26 @@ fn put_foreign_message (why: !refusal, name: !name_bytes, inst: !instance_text, 
       val () = bput_v(out, " is implemented more than once by ")
       val () = put_package_phrase(implementer, implementer_is_this, out)
     in bput_v(out, ": an instance is implemented in one module only; keep one of them") end
+  | SharesFunction() => let
+      val () = bput_v(out, "'#pub implement ")
+      val () = put_name_bytes(name, out)
+      val () = bput_v(out, "' shares the body of a template, and ")
+      val () = put_name_bytes(name, out)
+    in bput_v(out, " is a function, whose body is compiled once, in its own module; write 'implement' without '#pub'") end
+
+(* The implements a refusal is about: a shared function's are its #pub implements only *)
+fn sites_of_refusal (why: !refusal): site_kind =
+  case+ why of
+  | SharesFunction() => SharedSite()
+  | ReplacesImplement() => EverySite() | GivesNoInstance() => EverySite() | NamesNoType() => EverySite()
+  | NotOwnType(_, _) => EverySite() | ImplementedTwice() => EverySite()
 
 (* The implements of name, for the instance inst, in a source of n bytes (a buffer of sm) *)
 fn sites_of_name {ls:agz}{ns:pos}{n:nat | n <= ns}
-  (bv_s: !$A.borrow(byte, ls, ns), n: int n, sm: int ns, name: !name_bytes, inst: !instance_text): [k:nat] implement_sites(k) = let
+  (bv_s: !$A.borrow(byte, ls, ns), n: int n, sm: int ns, name: !name_bytes, inst: !instance_text,
+   site_wanted: site_kind): [k:nat] implement_sites(k) = let
   val+ @NameBytes(wa, wm) = name
-  val sites = implement_sites_of(bv_s, n, sm, wa, wm, inst)
+  val sites = implement_sites_of(bv_s, n, sm, wa, wm, inst, site_wanted)
   prval () = fold@(name)
 in sites end
 
@@ -3806,7 +3820,7 @@ fn foreign_error_in {lf:agz}{nf:pos}{fm:nat | fm <= nf}
     | ~whole_err(_) => cnt
     | ~whole_ok(ar, piece, sm, n) => let
         val @(fz_s, bv_s) = $A.freeze<byte>(piece)
-        val sites = sites_of_name(bv_s, n, sm, name, inst)
+        val sites = sites_of_name(bv_s, n, sm, name, inst, sites_of_refusal(why))
         val c1 = add_site_errors(warning, bv_p, pal, pl, bv_s, sm, n, sites, why, name, inst, declarer, implementer,
                                  implementer_is_this, declarer_is_this, cnt, errs)
         val () = implement_sites_free(sites)

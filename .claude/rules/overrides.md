@@ -6,7 +6,7 @@ paths:
 
 # Implement of another package's template (overrides, bats#421, bats#565)
 
-An `implement` that replaces what another package implements is rejected before patsopt runs, with a message that names the function and the declaring package. A `#pub` template is for a dependent to instantiate, not to replace.
+An `implement` that replaces what another package implements is rejected before patsopt runs, with a message that names the function and the declaring package. A `#pub` template is for a dependent to instantiate, not to replace. A `#pub implement` of a function is rejected as well (keyword: share-instance): its body would be compiled only where a template is instantiated, so in no object file.
 
 **A hit.** A name a package leaves for its dependents to implement is an extension point and is not rejected: promise's `dispose`, which bridge implements for each payload type, is implemented by promise only for a few concrete types.
 

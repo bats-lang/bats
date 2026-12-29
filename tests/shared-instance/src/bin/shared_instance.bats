@@ -16,6 +16,10 @@
       as an instance implemented more than once by the package;
     * private: a shared implement that names a function a does not export is an error at its .bats line;
     * unsafe: a $extfcall in a shared implement is refused as anywhere else;
+    * function: a shared implement of a function that is no template is refused at its own line before patsopt runs, and
+      so is one of a function another module declares, staloaded (reached) or by its alias (qualified), and of main0
+      (entry): its body would be in no object file, and the link would fail;
+    * own: a shared implement of a template a itself declares, for one type and for every type, is accepted;
     * moved: a shared implement prints its own location; after two blank lines are added at the top of a.bats, the
       build that finds the first one's build/ makes the binary's C again: the binary prints the new line, and its C
       and its output are a cold build's. *)
@@ -34,6 +38,14 @@
 #define PLAIN "implement $P.dispose<settled> (s) = println! (\"disposed \", settled_name(s))"
 #define PRIVATE "fn private_name (s: settled): string = \"p\"\n#pub implement $P.dispose<settled> (s) = println! (\"disposed \", private_name(s))"
 #define LOCATED "#pub implement $P.dispose<settled> (_) = println! ($mylocation)"
+#define FUNCTION "#pub implement $P.dispose<settled> (_) = ()\n\n#pub fn answer (): int\n\n#pub implement answer () = 1"
+#define REACHED "#pub implement $P.dispose<settled> (_) = ()\n\nstaload \"./c.sats\"\n\n#pub implement answer () = 1"
+#define QUALIFIED "#pub implement $P.dispose<settled> (_) = ()\n\nstaload C = \"./c.sats\"\n\n#pub implement $C.answer () = 1"
+#define C_SOURCE "#pub fn answer (): int\n"
+#define OWN "#pub implement $P.dispose<settled> (_) = ()\n\n#pub fn{a:t@ype} rank (x: a): int\n\n#pub implement rank<settled> (_) = 1\n\n#pub fn{a:t@ype} width (x: a): int\n\n#pub implement{a} width (_) = 2"
+#define ANSWER_REFUSED "error: '#pub implement answer' shares the body of a template, and answer is a function"
+#define ENTRY_REFUSED "error: '#pub implement main0' shares the body of a template, and main0 is a function"
+#define M_ENTRY "#pub implement main0 () = ()\n"
 #define UNSAFE_LINE "#pub implement $P.dispose<settled> (s) = $extfcall(void, \"puts\", \"x\")"
 
 (* ============================================================
@@ -191,6 +203,42 @@ fn play_unsafe (t: !$D.test): void = let
   val () = $D.bytes_free(d)
 in $D.case_ok(t, "unsafe") end
 
+(* The project at d, whose shared implement of the function name is at place (line:column): refused, before patsopt *)
+fn refused_function {cn,wn,pn:nat | cn <= 524288; wn <= 524288; pn <= 524288}
+  (t: !$D.test, d: $D.bytes, name: string cn, message: string wn, place: string pn): void = let
+  val r = $D.run(t, check_with(t, d, bats_environment(t)))
+  val _ = $D.expect_ending(t, name, r, $D.ending_exit_is(1))
+  val () = has(t, name, r, message)
+  val () = has(t, name, r, place)
+  val () = $D.run_result_free(r)
+  val built = $D.join_string(t, d, "/build/src")
+  val _ = $D.expect_path(t, name, built, $D.path_absent())
+  val () = $D.bytes_free(built)
+  val () = $D.bytes_free(d)
+in $D.case_ok(t, name) end
+
+(* function, reached, qualified, entry: a shared implement of what is no template *)
+fn play_functions (t: !$D.test): void = let
+  val () = refused_function(t, project(t, "function", FUNCTION, false), "function", ANSWER_REFUSED, "a.bats:14:1\n")
+  val d = project(t, "reached", REACHED, false)
+  val () = plant_string(t, d, "/src/c.bats", C_SOURCE)
+  val () = refused_function(t, d, "reached", ANSWER_REFUSED, "a.bats:14:1\n")
+  val d = project(t, "qualified", QUALIFIED, false)
+  val () = plant_string(t, d, "/src/c.bats", C_SOURCE)
+  val () = refused_function(t, d, "qualified", ANSWER_REFUSED, "a.bats:14:1\n")
+  val d = project(t, "entry", SHARED, false)
+  val () = plant_string(t, d, "/src/bin/m.bats", M_ENTRY)
+in refused_function(t, d, "entry", ENTRY_REFUSED, "m.bats:1:1\n") end
+
+(* own: a template a itself declares is shared for one type and for every type *)
+fn play_own (t: !$D.test): void = let
+  val d = project(t, "own", OWN, false)
+  val r = $D.run(t, build(t, d))
+  val _ = $D.expect_ending(t, "own", r, $D.ending_exit_is(0))
+  val () = $D.run_result_free(r)
+  val () = $D.bytes_free(d)
+in $D.case_ok(t, "own") end
+
 (* The project at d built, its binary run and its output holding text: the first line of that output *)
 fn build_located {xn:nat | xn <= 524288} (t: !$D.test, d: !$D.bytes, text: string xn): $D.bytes = let
   val r = $D.run(t, build(t, d))
@@ -240,6 +288,8 @@ implement main0 () =
       val () = play_twice(t)
       val () = play_private(t)
       val () = play_unsafe(t)
+      val () = play_functions(t)
+      val () = play_own(t)
       val () = play_moved(t)
       val status = $D.test_end(t)
     in exit_void(status) end

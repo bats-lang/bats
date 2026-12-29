@@ -266,6 +266,13 @@ pattern match is nonexhaustive:
 B()
 pattern match is nonexhaustive:
 C()'
+# a shared implement (#pub implement, bats#660, keyword: share-instance) is the declaration its error is in
+fixture "$G" reject shared-implement '#pub fn{a:t@ype} width (x: a): int
+
+#pub implement width<int> (x) = case+ x of 0 => 1' 'function width
+line 3
+pattern match is nonexhaustive:
+[^0]'
 run "$TMP/good.log" "$G" --cold
 [ $rc = 0 ] || { cat "$TMP/good.log"; fail "good fixtures: status $rc"; }
 okline "$TMP/good.log" accept/ok good
@@ -281,7 +288,8 @@ okline "$TMP/good.log" reject/evar-bare good
 okline "$TMP/good.log" reject/among-first good
 okline "$TMP/good.log" reject/among-last good
 okline "$TMP/good.log" reject/among-old-form good
-said "$TMP/good.log" "fixtures: 13 ok, 0 failed" good
+okline "$TMP/good.log" reject/shared-implement good
+said "$TMP/good.log" "fixtures: 14 ok, 0 failed" good
 nofail "$TMP/good.log" good
 [ -z "$(ls "$TMP/tmp")" ] || fail "the run left a temporary directory: $(ls "$TMP/tmp")"
 # the project is as it was
