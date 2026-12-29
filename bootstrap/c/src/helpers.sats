@@ -1176,6 +1176,10 @@ fn is_release (p: profile): bool
 
 
 
+datatype extent = CheckOnly | ThroughLink
+
+
+
 
 
 
@@ -1562,30 +1566,6 @@ fn mk_arg(b: $B.builder_v): $P.arg_entry
 
 fn rev_arg_list
   (xs: $L.listv($P.arg_entry), acc: $L.listv($P.arg_entry)): $L.listv($P.arg_entry)
-
-
-
-
-
-
-
-
-
-fn path_of_builder (b: $B.builder_v)
-  : [l:agz][n:pos | n <= $B.BUILDER_CAP + 1][cs:$A.cells][k:nat | k < n] ($P.NUL_AT(cs, n, k) | $A.barr(l, n, cs), int k)
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -1994,6 +1974,60 @@ fn run_cmd_capture_outcome {le:agz}{lo:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}
 
 
 
+
+
+
+datavtype capture_shown(int) =
+  | {cap:int}{k:nat | k <= cap} ShownFits(cap) of int k
+  | {cap:int} ShownFailed(cap) of int
+  | {cap:int} ShownLonger(cap) of int
+  | {cap:int} ShownReadFailed(cap) of $F.io_error
+  | {cap:int} ShownWaitFailed(cap) of ()
+  | {cap:int} ShownNotRun(cap) of int
+
+
+
+fn run_cmd_capture_shown {le:agz}{lo:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}{cap:pos}
+  (nul: $P.NUL_AT(cs, ne, k) | exec_bv: !$A.cborrow(le, ne, cs),
+   argv: $L.listv($P.arg_entry),
+   outbuf: !$A.arr(byte, lo, cap), cap: int cap): capture_shown(cap)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 fn tool_output {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
   (name: string sn, rest: $L.listv($P.arg_entry), out: !$A.arr(byte, lo, 4096))
   : @(int, [k:nat | k <= 4096] int k)
@@ -2022,125 +2056,6 @@ fn tool_output {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
 fn tool_output_wide {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
   (name: string sn, rest: $L.listv($P.arg_entry), out: !$A.arr(byte, lo, 65536))
   : @(int, [k:nat | k <= 65536] int k, bool)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -5375,27 +5290,6 @@ fn dats_when {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn, b: 
 
 
 
-fn instances_none {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn): void
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -5497,18 +5391,6 @@ fn instances_none {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn
 
 fn sats_moved {lp:agz}{np:pos}{pm:nat | pm <= np; pm <= 524288}
   (before: whole_file, path: !$A.borrow(byte, lp, np), pm: int pm): bool
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 

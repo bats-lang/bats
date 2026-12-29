@@ -207,4 +207,3 @@ fn write_facts (): void
 
 
 
-

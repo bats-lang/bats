@@ -187,18 +187,8 @@ in program_mk(nul | path) end
 
 (* The bytes of b and a NUL after them, as a program *)
 fn program_of (b: $B.builder_v): program = let
-  val @(small, len) = $B.into_arr(b)
-  val grown = $A.alloc<byte>(len + 1)
-  val @(fz, bv) = $A.freeze<byte>(small)
-  val @(text, rest) = $A.borrow_split<byte>(fz, bv, len)
-  val () = $A.write_borrow(grown, 0, text, len)
-  val () = $A.drop<byte>(fz, $A.borrow_join<byte>(fz, text, rest))
-  val () = $A.free<byte>($A.thaw<byte>(fz))
-  val (cells | a) = $A.barr_of_arr(grown)
-  val (set | a) = $A.barr_set(a, len, 0)
-  prval len_ok = $A.setc_len(set, cells)
-  prval nul_ok = $A.setc_nth_same(set)
-in program_mk($P.NUL_mk(len_ok, nul_ok) | a) end
+  val (nul | a, _) = $P.path_of_builder_proved(b)
+in program_mk(nul | a) end
 
 fn entry (b: $B.builder_v): $P.arg_entry = let
   val @(a, n) = $B.into_arr(b)

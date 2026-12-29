@@ -1,9 +1,9 @@
-staload "./text_lint.sats" staload _ = "./bats_instances/text_lint.dats"
+staload "./text_lint.sats"
 staload BATS_SELF = "./text_lint.sats"
-staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
-staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
-staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
-staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "array/src/lib.dats"
+staload "builder/src/lib.dats"
+staload "env/src/lib.dats"
+staload "result/src/lib.dats"
 (* text_lint -- bats text-lint body|review|brief: a text against a phrase list and its form (bats-lang/bats#431; keyword: text-lint) *)
 
 #include "share/atspre_staload.hats"
@@ -13,8 +13,8 @@ staload B = "builder/src/lib.sats"
 staload E = "env/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
-staload "pins.sats" staload _ = "bats_instances/pins.dats"
+staload "helpers.sats"
+staload "pins.sats"
 
 (* ------------------------------------------------------------------ *)
 (* Bytes of a text (keyword: text-lint): a text is a borrow and the limit of what it holds; every position is proved in it *)

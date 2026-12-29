@@ -1,13 +1,13 @@
-staload "./prcheck.sats" staload _ = "./bats_instances/prcheck.dats"
+staload "./prcheck.sats"
 staload BATS_SELF = "./prcheck.sats"
-staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
-staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
-staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
-staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
-staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
-staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
-staload "str/src/lib.dats" staload _ = "str/src/bats_instances/lib.dats"
-staload "toml/src/lib.dats" staload _ = "toml/src/bats_instances/lib.dats"
+staload "array/src/lib.dats"
+staload "builder/src/lib.dats"
+staload "env/src/lib.dats"
+staload "list/src/lib.dats"
+staload "process/src/lib.dats"
+staload "result/src/lib.dats"
+staload "str/src/lib.dats"
+staload "toml/src/lib.dats"
 (* prcheck -- bats prcheck --diff <file> --body <file> [--ticket <file>]: what reviews keep finding by hand, as one command (bats-lang/bats#424; keyword: prcheck) *)
 
 #include "share/atspre_staload.hats"
@@ -21,8 +21,8 @@ staload R = "result/src/lib.sats"
 staload S = "str/src/lib.sats"
 staload T = "toml/src/lib.sats"
 
-staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
-staload "merge_proof.sats" staload _ = "bats_instances/merge_proof.dats"
+staload "helpers.sats"
+staload "merge_proof.sats"
 
 (* ------------------------------------------------------------------ *)
 (* State of one run (keyword: prcheck). The checks that are on are the bits of g_on (bit k is check k), the checks that

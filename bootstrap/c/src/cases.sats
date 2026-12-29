@@ -100,14 +100,6 @@ staload "overrides.sats"
 
 
 
-fun scrub_spans {l:agz}{o:addr}{m:nat}{k:nat} (a: !$A.arrx(byte, l, m, o), xs: !spans(m, k)): void
-
-
-
-
-
-
-
 
 
 

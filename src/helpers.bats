@@ -1161,6 +1161,10 @@ implement file_has_bytes_m {lp}{lb}{np}{pm}{nb}{len} (path_bv, pm, bv, len) =
 
 implement is_release (p) = case+ p of Release() => true | Debug() => false
 
+(* How far a run of the build goes: a check stops after patsopt and bats's own checks, with no preprocess, object
+   or link; a build goes on to them (bats#812, keyword: check compiles nothing) *)
+#pub datatype extent = CheckOnly | ThroughLink
+
 (* ============================================================
    Content keys: when an output is fresh (bats#254)
    ============================================================ *)
@@ -1551,30 +1555,6 @@ fun _rev_arg_list {n:nat} .<n>.
   (xs: $L.listv($P.arg_entry), acc: $L.listv($P.arg_entry)): $L.listv($P.arg_entry)
 
 implement rev_arg_list (xs, acc) = _rev_arg_list(xs, acc)
-
-(* The builder's text as a NUL-terminated path: its bytes copied into an
-   array one longer (the NUL is its last byte, at index len, so the array
-   always has room for it whatever the builder's capacity is). The copy is
-   exact: len + 1 bytes. into_arr returns the builder's own buffer, which is
-   its capacity (grown from 64 bytes up to BUILDER_CAP), so the copy is what
-   makes the path's size exact; the buffer is not given to spawn. *)
-#pub fn path_of_builder (b: $B.builder_v)
-  : [l:agz][n:pos | n <= $B.BUILDER_CAP + 1][cs:$A.cells][k:nat | k < n] ($P.NUL_AT(cs, n, k) | $A.barr(l, n, cs), int k)
-
-implement path_of_builder (b) = let
-  val @(small, len) = $B.into_arr(b)
-  val grown = $A.alloc<byte>(len + 1)
-  val @(fz, bv) = $A.freeze<byte>(small)
-  val @(text, rest) = $A.borrow_split<byte>(fz, bv, len)
-  val () = $A.write_borrow(grown, 0, text, len)
-  val () = $A.drop<byte>(fz, $A.borrow_join<byte>(fz, text, rest))
-  val () = $A.free<byte>($A.thaw<byte>(fz))
-  val (cells | a) = $A.barr_of_arr(grown)
-  val (set | a) = $A.barr_set(a, len, 0)
-  prval len_ok = $A.setc_len(set, cells)
-  prval nul_ok = $A.setc_nth_same(set)
-  prval nul = $P.NUL_mk(len_ok, nul_ok)
-in (nul | a, len) end
 
 (* Split a null-separated builder into a list of arg_entries *)
 #pub fn split_null_to_list(b: $B.builder_v): $L.listv($P.arg_entry)
@@ -1975,6 +1955,60 @@ in
           if mebi > 0 || rest > 4096 then CaptureLonger(status, mebi, rest)
           else if status = 0 then CaptureFits(kept)
           else CaptureFailed(status, kept))
+    end
+end
+
+(* How a run whose stderr is this process's went (capture area, bats#582): its stdout is read to
+   its end as run_cmd_capture_outcome reads it, the first cap bytes kept in the caller's buffer,
+   and the child says its own reason for a failure where the user reads it. ShownFits: exit 0,
+   the length kept. ShownFailed: a non-zero status. ShownLonger: more than cap bytes, its status.
+   ShownReadFailed: a read failed. ShownWaitFailed: no exit status (a failed wait, or a signal).
+   ShownNotRun: the errno of the failure to run it. Linear: a caller matches every constructor. *)
+#pub datavtype capture_shown(int) =
+  | {cap:int}{k:nat | k <= cap} ShownFits(cap) of int k
+  | {cap:int} ShownFailed(cap) of int
+  | {cap:int} ShownLonger(cap) of int
+  | {cap:int} ShownReadFailed(cap) of $F.io_error
+  | {cap:int} ShownWaitFailed(cap) of ()
+  | {cap:int} ShownNotRun(cap) of int
+
+(* Runs exec with argv, stdin /dev/null, stderr this process's, and keeps the first cap bytes of
+   its stdout in outbuf (capture area, bats#582: bats fixtures --changed-since runs git so) *)
+#pub fn run_cmd_capture_shown {le:agz}{lo:agz}{ne:pos}{cs:$A.cells}{k:nat | k < ne}{cap:pos}
+  (nul: $P.NUL_AT(cs, ne, k) | exec_bv: !$A.cborrow(le, ne, cs),
+   argv: $L.listv($P.arg_entry),
+   outbuf: !$A.arr(byte, lo, cap), cap: int cap): capture_shown(cap)
+
+implement run_cmd_capture_shown (nul | exec_bv, argv, outbuf, cap) = let
+  val sr = spawn_child(nul | exec_bv, argv,
+    $P.dev_null(), $P.pipe_new(), $P.inherit())
+in
+  case+ sr of
+  | ~$R.err(e) => ShownNotRun(e)
+  | ~$R.ok(sp) => let
+      val+ ~$P.spawn_pipes_mk(child, sin_p, sout_p, serr_p) = sp
+      val () = $P.pipe_end_close(sin_p)
+      val () = $P.pipe_end_close(serr_p)
+      val+ ~$P.pipe_fd(out_fd) = sout_p
+      val chunk = $A.alloc<byte>(4096)
+      val @(kept, mebi, rest, ended) = capture_read(out_fd, outbuf, cap, chunk, 0, 0, 0)
+      val () = $A.free<byte>(chunk)
+      val () = $R.discard<int><$F.io_error>($F.file_close(out_fd))
+      val waited = $P.child_wait_outcome(child)
+    in
+      case+ ended of
+      | ~CaptureEndFailed(e) => let
+          val () = wait_outcome_drop(waited)
+        in ShownReadFailed(e) end
+      | ~CaptureEnded() =>
+        (case+ waited of
+        | ~$P.child_signaled(_) => ShownWaitFailed()
+        | ~$P.child_wait_failed(_) => ShownWaitFailed()
+        | ~$P.child_wait_unexpected(_) => ShownWaitFailed()
+        | ~$P.child_exited(status) =>
+          if mebi > 0 || rest > cap then ShownLonger(status)
+          else if status = 0 then ShownFits(kept)
+          else ShownFailed(status))
     end
 end
 
@@ -3040,7 +3074,7 @@ implement patsopt_start(ph, phlen, out_bv, out_len, in_bv, in_len, slot, say) =
   val () = (if capped then bput_v(exec_b, "sh") else let
       val () = copy_to_builder_v(ph, 0, phlen, 12288, exec_b)
     in bput_v(exec_b, "/bin/patsopt") end)
-  val (nul_exec | exec_a, _) = path_of_builder(exec_b)
+  val (nul_exec | exec_a, _) = $P.path_of_builder_proved(exec_b)
   val @(fz_exec, bv_exec) = $A.barr_freeze(exec_a)
   var b2 = $B.create()
   val () = bput_v(b2, "-IATS")
@@ -4465,7 +4499,7 @@ in
     var a0 : $B.builder_v = $B.create()
     val _ = self_exe_put(a0)
     val argv = $L.list_vt_cons(mk_arg(a0), split_null_to_list(rest))
-    val (nul_exec | exec, _) = path_of_builder(eb)
+    val (nul_exec | exec, _) = $P.path_of_builder_proved(eb)
     val @(fz_exec, bv_exec) = $A.barr_freeze(exec)
     (* the oldest jobs end first, so no more than j children run (build-jobs) *)
     val () = cc_pool_room()
