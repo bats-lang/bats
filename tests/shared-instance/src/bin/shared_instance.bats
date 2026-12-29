@@ -15,7 +15,10 @@
     * twice: a shares it and the binary implements it again: refused under BATS_ORPHAN_ERROR=1 before patsopt runs,
       as an instance implemented more than once by the package;
     * private: a shared implement that names a function a does not export is an error at its .bats line;
-    * unsafe: a $extfcall in a shared implement is refused as anywhere else. *)
+    * unsafe: a $extfcall in a shared implement is refused as anywhere else;
+    * moved: a shared implement prints its own location; after two blank lines are added at the top of a.bats, the
+      build that finds the first one's build/ makes the binary's C again: the binary prints the new line, and its C
+      and its output are a cold build's. *)
 #include "share/atspre_staload.hats"
 
 #use driver as D
@@ -30,6 +33,7 @@
 #define SHARED "#pub implement $P.dispose<settled> (s) = println! (\"disposed \", settled_name(s))"
 #define PLAIN "implement $P.dispose<settled> (s) = println! (\"disposed \", settled_name(s))"
 #define PRIVATE "fn private_name (s: settled): string = \"p\"\n#pub implement $P.dispose<settled> (s) = println! (\"disposed \", private_name(s))"
+#define LOCATED "#pub implement $P.dispose<settled> (_) = println! ($mylocation)"
 #define UNSAFE_LINE "#pub implement $P.dispose<settled> (s) = $extfcall(void, \"puts\", \"x\")"
 
 (* ============================================================
@@ -72,6 +76,18 @@ fn bats_in (t: !$D.test, dir: !$D.bytes): $D.command = bats_with(t, dir, bats_en
 (* --repository <the repository> *)
 fn repository (t: !$D.test, c: $D.command): $D.command = $D.command_argument(word(c, "--repository"), $D.test_argument(t, 2))
 
+(* a's source in the project at d1: before, then the lines of A_HEAD, line and A_TAIL *)
+fn plant_a {bn,ln:nat | bn <= 524288; ln <= 524288} (t: !$D.test, d1: !$D.bytes, before: string bn, line: string ln): void = let
+  val top = $D.bytes_of_string(before)
+  val head = $D.join_string(t, top, A_HEAD)
+  val with_line = $D.join_string(t, head, line)
+  val a = $D.join_string(t, with_line, A_TAIL)
+  val () = plant(t, d1, "/src/a.bats", a)
+  val () = $D.bytes_free(top)
+  val () = $D.bytes_free(head)
+  val () = $D.bytes_free(with_line)
+in $D.bytes_free(a) end
+
 (* The project of the case in <test directory>/<name>: its module a, whose line 10 is line, its binary m (with m's
    own implement too when twice), and its lock; the answer is its directory *)
 fn project {nn,ln:nat | nn <= 524288; ln <= 524288} (t: !$D.test, name: string nn, line: string ln, twice: bool): $D.bytes = let
@@ -80,13 +96,7 @@ fn project {nn,ln:nat | nn <= 524288; ln <= 524288} (t: !$D.test, name: string n
   val _ = $D.expect_step(t, name, $D.make_directories(src))
   val () = $D.bytes_free(src)
   val () = plant_string(t, d1, "/bats.toml", TOML)
-  val head = $D.bytes_of_string(A_HEAD)
-  val with_line = $D.join_string(t, head, line)
-  val a = $D.join_string(t, with_line, A_TAIL)
-  val () = plant(t, d1, "/src/a.bats", a)
-  val () = $D.bytes_free(head)
-  val () = $D.bytes_free(with_line)
-  val () = $D.bytes_free(a)
+  val () = plant_a(t, d1, "", line)
   val () = (if twice then let
       val m = $D.bytes_of_string(M_SOURCE)
       val m2 = $D.join_string(t, m, M_TWICE)
@@ -181,6 +191,43 @@ fn play_unsafe (t: !$D.test): void = let
   val () = $D.bytes_free(d)
 in $D.case_ok(t, "unsafe") end
 
+(* The project at d built, its binary run and its output holding text: the first line of that output *)
+fn build_located {xn:nat | xn <= 524288} (t: !$D.test, d: !$D.bytes, text: string xn): $D.bytes = let
+  val r = $D.run(t, build(t, d))
+  val _ = $D.expect_ending(t, "moved", r, $D.ending_exit_is(0))
+  val () = $D.run_result_free(r)
+  val run = $D.run(t, $D.command_new(t, $D.join_string(t, d, "/dist/debug/m"), $D.environment_empty()))
+  val _ = $D.expect_ending(t, "moved", run, $D.ending_exit_is(0))
+  val _ = $D.expect_stream(t, "moved", run, $D.stream_stdout(), $D.text_has($D.bytes_of_string(text)))
+  val line = $D.stream_line(run, $D.stream_stdout())
+  val () = $D.run_result_free(run)
+in line end
+
+(* program first second, in the project at d, exits 0 *)
+fn exits_0 {pn,fn1,sn:nat | pn <= 524288; fn1 <= 524288; sn <= 524288}
+  (t: !$D.test, d: !$D.bytes, program: string pn, first: string fn1, second: string sn): void = let
+  val c = $D.command_new(t, $D.bytes_of_string(program), bats_environment(t))
+  val c = $D.command_directory(word(word(c, first), second), $D.bytes_copy(d))
+  val r = $D.run(t, c)
+  val _ = $D.expect_ending(t, "moved", r, $D.ending_exit_is(0))
+in $D.run_result_free(r) end
+
+(* moved: the first line printed is the binary's own instance, whose C is made from a's shared implement *)
+fn play_moved (t: !$D.test): void = let
+  val d = project(t, "moved", LOCATED, false)
+  val () = $D.bytes_free(build_located(t, d, "(line=10, "))
+  val () = plant_a(t, d, "\n\n", LOCATED)
+  val again = build_located(t, d, "(line=12, ")
+  val () = exits_0(t, d, "mv", "build", "kept")
+  val cold = build_located(t, d, "(line=12, ")
+  val () = (if $D.bytes_equal(again, cold) then ()
+    else $D.test_fail(t, "moved", "the binary built again does not print what a cold build's does"))
+  val () = exits_0(t, d, "cmp", "kept/src/bin/m_dats.c", "build/src/bin/m_dats.c")
+  val () = $D.bytes_free(again)
+  val () = $D.bytes_free(cold)
+  val () = $D.bytes_free(d)
+in $D.case_ok(t, "moved") end
+
 implement main0 () =
   case+ $D.test_start("shared-instance") of
   | ~$R.err(f) => let val () = $D.start_failure_say(f) in exit_void(1) end
@@ -193,5 +240,6 @@ implement main0 () =
       val () = play_twice(t)
       val () = play_private(t)
       val () = play_unsafe(t)
+      val () = play_moved(t)
       val status = $D.test_end(t)
     in exit_void(status) end

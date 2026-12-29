@@ -5393,6 +5393,16 @@ implement dats_when (sats_ok, path, b) =
   in end
   else $B.builder_free(b)
 
+(* The text of the shared implements of a module that has none: the same
+   wherever its lines are, so a module that only moved is no change to the
+   modules that staload it (keyword: share-instance) *)
+#pub fn instances_none_text (): $B.builder_v
+
+implement instances_none_text () = let
+  var b : $B.builder_v = $B.create()
+  val () = bput_v(b, "(* written by bats: no shared implements *)\n")
+in b end
+
 (* The shared implements of a module bats writes itself, at path under
    build/src/bats_instances: none, but there to staload (keyword:
    share-instance); written when its .sats is in place (sats_ok) *)
@@ -5409,9 +5419,7 @@ implement instances_none (sats_ok, path) =
     val () = $R.discard<int><$F.io_error>(file_mkdir_m(bv_d, dl, 493))
     val () = $A.drop<byte>(fz_d, bv_d)
     val () = $A.free<byte>($A.thaw<byte>(fz_d))
-    var b : $B.builder_v = $B.create()
-    val () = bput_v(b, "(* written by bats: no shared implements *)\n")
-    val _ = write_changed(path, b)
+    val _ = write_changed(path, instances_none_text())
   in end
 
 
@@ -5552,26 +5560,23 @@ implement sats_moved (before, path, pm) =
    .sats's "size" is the length of that text, so it is still a negative
    only: a different length is a different interface. *)
 
-(* Whether the NUL-terminated path ends in ".sats", or is a module's
-   shared implements (bats_instances/<name>.dats), which are line for
-   line with its .bats and so move as its .sats does (keyword:
-   share-instance) *)
+(* Whether the NUL-terminated path ends in ".sats" *)
 fn is_sats_path {lp:agz}{n:pos}{m:nat | m <= n} (p: !$A.borrow(byte, lp, n), m: int m): bool = let
   val z = find_null_bv_from(p, 0, m)
-  val sats = (z >= 5 && peek(p, z - 5, m) = 46 && peek(p, z - 4, m) = 115
-    && peek(p, z - 3, m) = 97 && peek(p, z - 2, m) = 116
-    && peek(p, z - 1, m) = 115): bool
-  val dats = (z >= 5 && peek(p, z - 5, m) = 46 && peek(p, z - 4, m) = 100
-    && peek(p, z - 3, m) = 97 && peek(p, z - 2, m) = 116
-    && peek(p, z - 1, m) = 115): bool
+in
+  z >= 5 && peek(p, z - 5, m) = 46 && peek(p, z - 4, m) = 115
+  && peek(p, z - 3, m) = 97 && peek(p, z - 2, m) = 116
+  && peek(p, z - 1, m) = 115
+end
+
+(* Whether the NUL-terminated path is a module's shared implements
+   (bats_instances/<name>.dats). They are bodies, instantiated in the C of
+   each module that staloads them with their lines ($mylocation), so they
+   are digested by their bytes, as any .dats (keyword: share-instance) *)
+fn is_instances_path {lp:agz}{n:pos}{m:nat | m <= n} (p: !$A.borrow(byte, lp, n), m: int m): bool = let
   val bs = find_basename_start(p, 0, m, ~1)
   var c = @[char][15]('b', 'a', 't', 's', '_', 'i', 'n', 's', 't', 'a', 'n', 'c', 'e', 's', '/')
-in
-  if sats then true
-  else if ~dats then false
-  else if bs < 15 then false
-  else lit_at(p, bs - 15, m, c, 15)
-end
+in if bs < 15 then false else lit_at(p, bs - 15, m, c, 15) end
 
 (* src[i, k) written to dst from j without the line feeds that follow a
    line feed (prev is the byte before src[i], 0 at the start of a file);
@@ -5685,9 +5690,9 @@ in ok end
    what a no-change check cost over main's. The digest of such a file is
    kept in memory for the pass, in one table of this process, not in a file
    each (an unchanged check of a project of quire's size read about 5,000
-   small files for them, an open each: bats#311). Only a .sats and the files
-   under build/bats_modules are kept; a module's own .dats is hashed where
-   it is needed.
+   small files for them, an open each: bats#311). Only a .sats, a module's
+   shared implements and the files under build/bats_modules are kept; a
+   module's own .dats is hashed where it is needed.
 
    The table is one array of 1 MiB of entries and one of 16384 ints, the
    slots of an open-addressing index. An entry is the file's path, a line
@@ -5721,7 +5726,9 @@ fn in_modules {lp:agz}{n:pos}{m:nat | m <= n} (p: !$A.borrow(byte, lp, n), m: in
 in if m >= 19 then same(p, "build/bats_modules/", 0) else false end
 
 fn digest_kept {lp:agz}{n:pos}{m:nat | m <= n} (p: !$A.borrow(byte, lp, n), m: int m): bool =
-  if is_sats_path(p, m) then true else in_modules(p, m)
+  if is_sats_path(p, m) then true
+  else if is_instances_path(p, m) then true
+  else in_modules(p, m)
 
 datavtype digest_table =
   | table_none of ()

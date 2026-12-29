@@ -503,6 +503,16 @@ fun emit_spans {ls:agz}{ns:pos}{k:nat} .<k>.
     in emit_spans(src, src_max, tl, sats, dats, inst, build_target, owner, is_unsafe, errors + e1,
                   next_state(sp, ts, build_target, owner), next_share(sp, sh)) end
 
+(* Whether a shared implement among xs is code, not in a blanked block
+   (keyword: share-instance) *)
+fun shares_any {ns:int}{k:nat} .<k>.
+  (xs: !spans(ns, k), build_target: target, owner: module_owner, ts: int): bool =
+  case+ xs of
+  | spans_nil() => false
+  | spans_cons(sp, tl) => let
+      val here = (if ts > 0 then false else next_share(sp, false)): bool
+    in if here then true else shares_any(tl, build_target, owner, next_state(sp, ts, build_target, owner)) end
+
 (* Build dats prelude: a staload of each #use dependency, not in a
    blanked block; the number of them *)
 fun build_prelude {ls:agz}{ns:pos}{k:nat} .<k>.
@@ -708,11 +718,12 @@ in $A.free<byte>($A.thaw<byte>(fz_t)) end
    text to dats (which holds its two self-staload lines), its shared
    implements to inst, line for line with the .bats (keyword:
    share-instance); @(the lines of the dats prelude, both self-staloads
-   included, the number of errors) *)
+   included, the number of errors, whether inst has any shared
+   implement) *)
 #pub fn do_emit {ls:agz}{ns:pos}{k:nat}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
    build_target: target, owner: module_owner, is_unsafe: bool, sats: !$B.sized_rope, dats: !$B.sized_rope, inst: !$B.sized_rope
-  ): @(int, int)
+  ): @(int, int, bool)
 
 implement do_emit (src, src_max, xs, build_target, owner, is_unsafe, sats, dats, inst) = let
   (* The staload of each dependency, to the dats (after its self-staload
@@ -724,7 +735,7 @@ implement do_emit (src, src_max, xs, build_target, owner, is_unsafe, sats, dats,
   (* The entry point was renamed in the dats (emit_code_v); declare it *)
   val () = put_main0_decl(sats)
   val () = put_test_dispatch(src, src_max, xs, owner, sats, dats)
-in @(dep_count + 2, emit_errors) end
+in @(dep_count + 2, emit_errors, shares_any(xs, build_target, owner, 0)) end
 
 $UNITTEST.run(native) begin
 

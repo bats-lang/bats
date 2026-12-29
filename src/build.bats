@@ -122,8 +122,14 @@ in
       val () = copy_to_builder_v(sats_bv, bn_start, bn_end, ss, ib)
       val () = bput_v(ib, "\" ")
       val () = $B.sized_rope_append(inst, ib)
-      val @(pre_lines, safety_errors) =
+      val @(pre_lines, safety_errors, shares) =
         do_emit(bv_src, m, xs, build_target, owner, is_unsafe, sats, dats, inst)
+      (* none shared: a text that does not move with the module's lines *)
+      val inst = (if shares then inst else let
+          val () = text_list_free(rope_text(inst))
+          val none = $B.sized_rope_create()
+          val () = $B.sized_rope_append(none, instances_none_text())
+        in none end): $B.sized_rope
       val () = spans_free(xs)
       val () = $A.drop<byte>(fz_src, bv_src)
       val () = whole_free(ar, $A.thaw<byte>(fz_src))
