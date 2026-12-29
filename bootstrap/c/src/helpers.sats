@@ -5409,9 +5409,17 @@ fn dats_when {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn, b: 
 
 
 
+fn instances_none_text (): $B.builder_v
+
+
+
+
+
+
+
+
+
 fn instances_none {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn): void
-
-
 
 
 
@@ -5531,7 +5539,6 @@ fn instances_none {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn
 
 fn sats_moved {lp:agz}{np:pos}{pm:nat | pm <= np; pm <= 524288}
   (before: whole_file, path: !$A.borrow(byte, lp, np), pm: int pm): bool
-
 
 
 
