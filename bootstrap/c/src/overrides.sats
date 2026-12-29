@@ -71,6 +71,7 @@ datavtype file_fact =
   | DeclaresTemplate of (variants_live, name_bytes) (* the same, when its braces come before the name: fun{a:t@ype} f *)
   | DeclaresType of (variants_live, name_bytes) (* a datatype, datavtype, dataviewtype, abstype, absvtype, abst@ype or absvt@ype, public or not *)
   | ImplementsName of (variants_live, qualifier, name_bytes, instance_text) (* implement, primplement, implmnt *)
+  | SharesName of (variants_live, qualifier, name_bytes) (* a #pub implement, beside its ImplementsName (keyword: share-instance) *)
   | UsesPackage of (variants_live, name_bytes (* the root *), name_bytes (* the alias *)) (* #use P as A *)
   | AliasesFile of (variants_live, name_bytes (* the alias *), name_bytes (* the path as written *)) (* staload A = "path" *)
   | StaloadsFile of (variants_live, name_bytes (* the path as written *)) (* an unaliased staload "path" *)
@@ -171,6 +172,7 @@ datavtype refusal =
   | NamesNoType of () (* an instance that names no type *)
   | NotOwnType of (name_bytes (* the type as written *), maybe_name (* the root of the package that owns it, if one does *))
   | ImplementedTwice of () (* the same instance of the template, by the same package, once more *)
+  | SharesFunction of () (* a #pub implement of a function that is no template (keyword: share-instance) *)
 
 
 datavtype foreign_hit(np:int) =
@@ -191,6 +193,9 @@ fn oversized_files_of {np:pos} (whole: !project(np)): [k:nat] file_refs(np, k)
 fn foreign_hits_of {np:pos} (whole: !project(np), deny: bool): [k:nat] foreign_hits(np, k)
 
 
+datatype site_kind = EverySite | SharedSite
+
+
 datavtype implement_site =
   | ImplementSite of (pos_t (* keyword start *), pos_t (* name start *), pos_t (* name end *))
 
@@ -202,7 +207,229 @@ fun implement_sites_free {k:nat} (sites: implement_sites(k)): void
 
 fn implement_sites_of {l,la:agz}{n:pos}{source_length:nat | source_length <= n}{m:pos | m <= 1048576}
   (source_bytes: !$A.borrow(byte, l, n), source_length: int source_length, source_size: int n,
-   wanted: !$A.arr(byte, la, m), wanted_length: int m, wanted_instance: !instance_text): [k:nat] implement_sites(k)
+   wanted: !$A.arr(byte, la, m), wanted_length: int m, wanted_instance: !instance_text, site_wanted: site_kind): [k:nat] implement_sites(k)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

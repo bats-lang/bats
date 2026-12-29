@@ -672,13 +672,27 @@ fun skip_groups {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len} 
     else skip_groups(bv, len, skip_space(bv, len, c + 1, b), b)
   end
 
+(* Where the declaration of the line bv[a, b) starts: the implement after the #pub of a shared implement (keyword:
+   share-instance), else a *)
+fn declaration_start {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{a:nat | a <= len}
+  (bv: !$A.borrow(byte, l, bv_cap), len: int len, a: int a, b: xi): [r:nat | a <= r; r <= len] int r = let
+  val pub_end = space_from(bv, len, a, b)
+  val word = skip_space(bv, len, pub_end, b)
+  val word_end = space_from(bv, len, word, b)
+in
+  if pub_end - a <> 4 || word_end - word <> 9 then a
+  else if text_has(bv, len, a, "#pub") && text_has(bv, len, word, "implement") then word
+  else a
+end
+
 (* The name the declaration at line bv[a, b) declares as (start, end), if
-   it is one: one of the words fn, fun, fnx, prfn, prfun, implement, val,
-   var and and, then whitespace, then any number of {...} groups (each
+   it is one: one of the words fn, fun, fnx, prfn, prfun, implement (after
+   #pub too), val, var and and, then whitespace, then any number of {...} groups (each
    with the whitespace after it), then a name of letters, digits, '_' and
    '$' that starts with a letter or '_' (expect.py's DECLARATION) *)
 fn declared_name {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{a:nat | a <= len}
   (bv: !$A.borrow(byte, l, bv_cap), len: int len, a: int a, b: xi): @(xi, xi) = let
+  val a = declaration_start(bv, len, a, b)
   val w = space_from(bv, len, a, b)
 in
   if w >= b then @(~1, ~1)
