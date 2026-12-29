@@ -733,7 +733,7 @@ fn put_runtime_macros (b: !$B.builder_v >> $B.builder_v): void = let
   val () = bput_v(b, "BATS_FN2(atspre_eq_char1_char1, atstype_bool, atstype_char, lhs == rhs)\nBATS_FN2(atspre_neq_char0_char0, atstype_bool, atstype_char, lhs != rhs)\nBATS_FN2(atspre_neq_char1_char1, atstype_bool, atstype_char, lhs != rhs)\nBATS_FN2(atspre_lt_char0_char0, atstype_bool, atstype_char, lhs < rhs)\nBATS_FN2(atspre_gt_char0_char0, atstype_bool, atstype_char, lhs > rhs)\nBATS_FN1(atspre_char2int0, atstype_int, atstype_char, (atstype_int)val)\nBATS_FN1(atspre_char2int1, atstype_int, atstype_char, (atstype_int)val)\nBATS_FN1(atspre_int2char0, atstype_char, atstype_int, (atstype_char)val)\n")
   val () = bput_v(b, "BATS_FN1(atspre_byte2int0, atstype_int, atstype_byte, (atstype_int)val)\nBATS_FN1(atspre_int2byte0, atstype_byte, atstype_int, (atstype_byte)val)\nBATS_FN2(atspre_eq_bool0_bool0, atstype_bool, atstype_bool, lhs == rhs)\nBATS_FN1(atspre_neg_bool, atstype_bool, atstype_bool, !val)\nBATS_FN1(atspre_neg_bool0, atstype_bool, atstype_bool, !val)\nBATS_FN1(atspre_neg_bool1, atstype_bool, atstype_bool, !val)\n\n/* Pointers. */\n")
   val () = bput_v(b, "static inline atstype_ptr atspre_ptr_null(void) { return atsptr_null; }\nBATS_FN1(atspre_ptr_is_null, atstype_bool, atstype_ptr, atsptr_null == val)\nBATS_FN1(atspre_ptr0_is_null, atstype_bool, atstype_ptr, atsptr_null == val)\nBATS_FN1(atspre_ptr1_is_null, atstype_bool, atstype_ptr, atsptr_null == val)\nBATS_FN1(atspre_ptr_isnot_null, atstype_bool, atstype_ptr, atsptr_null != val)\nBATS_FN1(atspre_ptr0_isnot_null, atstype_bool, atstype_ptr, atsptr_null != val)\nBATS_FN1(atspre_ptr1_isnot_null, atstype_bool, atstype_ptr, atsptr_null != val)\nstatic inline atstype_ptr atspre_add_ptr0_bsz(atstype_ptr base, atstype_size nbytes)\n")
-  val () = bput_v(b, "{ return (char *)base + nbytes; }\nstatic inline atstype_ptr atspre_add_ptr1_bsz(atstype_ptr base, atstype_size nbytes)\n{ return (char *)base + nbytes; }\n#undef BATS_FN1\n#undef BATS_FN2\n\n/* Memory: blocks are the C library's (wasm: the runtime's own). */\n#define ATS_MALLOC(nbytes) bats_alloc(nbytes)\n")
+  val () = bput_v(b, "{ return (char *)base + nbytes; }\nstatic inline atstype_ptr atspre_add_ptr1_bsz(atstype_ptr base, atstype_size nbytes)\n{ return (char *)base + nbytes; }\n#undef BATS_FN1\n#undef BATS_FN2\n\n/* Memory: blocks are the C library's (wasm: the runtime's own malloc behind bats_alloc, which traps (wasm unreachable, no import) on a refused one). */\n#define ATS_MALLOC(nbytes) bats_alloc(nbytes)\n")
   val () = bput_v(b, "#define ATS_MFREE(block) free(block)\n#define atspre_cloptr_free(clo) ATS_MFREE(clo)\n#define atspre_ptr_alloc_tsz(nbytes) ATS_MALLOC(nbytes)\n#define atspre_strlen strlen\n")
 in end
 
@@ -825,13 +825,15 @@ implement write_wasm_runtime_h() = let
   var b : $B.builder_v = $B.create()
   val () = bput_v(b, "/* runtime.h -- Freestanding WASM runtime for ATS2 */\n#ifndef BATS_WASM_RUNTIME_H\n#define BATS_WASM_RUNTIME_H\n")
   val () = put_runtime_macros(b)
-  val () = bput_v(b, "void *malloc(int size);\n#define bats_alloc(nbytes) malloc(nbytes)\nvoid free(void *ptr);\nvoid *memset(void *s, int c, unsigned int n);\nvoid *memcpy(void *dst, const void *src, unsigned int n);\nvoid *memmove(void *dst, const void *src, unsigned int n);\nint memcmp(const void *a, const void *b, unsigned int n);\nstatic inline unsigned int strlen(const char *s) { unsigned int n = 0; while (s[n]) n++; return n; }\n")
+  val () = bput_v(b, "void *malloc(int size);\nvoid free(void *ptr);\nvoid *memset(void *s, int c, unsigned int n);\nvoid *memcpy(void *dst, const void *src, unsigned int n);\nvoid *memmove(void *dst, const void *src, unsigned int n);\nint memcmp(const void *a, const void *b, unsigned int n);\nstatic inline unsigned int strlen(const char *s) { unsigned int n = 0; while (s[n]) n++; return n; }\n")
   val () = bput_v(b, "static inline void *calloc(int n, int sz) { return malloc(n * sz); }\n")
   (* print and exit_void, from the host: bats test's wasm runner prints
      its PASS and FAIL lines and exits with them *)
   val () = bput_v(b, "__attribute__((import_module(\"env\"), import_name(\"bats_host_print\"))) extern void bats_host_print(const char *s, int n);\n")
   val () = bput_v(b, "__attribute__((import_module(\"env\"), import_name(\"bats_host_exit\"))) extern void bats_host_exit(int code);\n")
   val () = bput_v(b, "#define atspre_print_string(s) bats_host_print((s), (int)strlen(s))\n#define atspre_print_newline() bats_host_print(\"\\n\", 1)\n#define atspre_exit_void(c) bats_host_exit(c)\n")
+  (* a refused allocation traps and never answers 0; no message, so no new env import for a host (bats#816, keyword: native-malloc) *)
+  val () = bput_v(b, "static inline void *bats_alloc(int nbytes) { void *block = malloc(nbytes); if (block == 0) __builtin_trap(); return block; }\n")
   val () = bput_v(b, "static inline void atspre_print_int(int x) { char d[12]; int i = 12; int neg = x < 0; unsigned int u = neg ? 0u - (unsigned int)x : (unsigned int)x; do { d[--i] = (char)(48 + u % 10u); u /= 10u; } while (u); if (neg) d[--i] = 45; bats_host_print(d + i, 12 - i); }\n")
   val () = bput_v(b, "#endif\n")
   val @(p, p_len) = str_into_arr("build/_bats_wasm_runtime.h")
@@ -865,10 +867,12 @@ implement write_wasm_runtime_c() = let
   val () = bput_v(b, "static void *ward_bump(unsigned int usable){unsigned long a=(unsigned long)heap_ptr;a=(a+7u)&~7u;unsigned long end=a+WARD_HEADER+usable;\n")
   val () = bput_v(b, "unsigned long limit=(unsigned long)__builtin_wasm_memory_size(0)*65536UL;if(end>limit){unsigned long pages=(end-limit+65535UL)/65536UL;\n")
   val () = bput_v(b, "if(__builtin_wasm_memory_grow(0,pages)==(unsigned long)(-1))return(void*)0;}*(unsigned int*)a=usable;void *p=(void*)(a+WARD_HEADER);heap_ptr=(unsigned char*)end;return p;}\n")
+  (* what malloc answers, zeroed; memory that cannot grow is NULL, and nothing is written (#814) *)
+  val () = bput_v(b, "static inline void *ward_zeroed(void *p,unsigned int n){return p?memset(p,0,n):p;}\n")
   val () = bput_v(b, "void *malloc(int size){if(size<=0)size=1;unsigned int n=(unsigned int)size;int b=ward_bucket(n);if(b>=0){unsigned int bsz=ward_bsz[b];void *p;\n")
-  val () = bput_v(b, "if(ward_fl[b]){p=ward_fl[b];ward_fl[b]=*(void**)p;}else{p=ward_bump(bsz);}memset(p,0,bsz);return p;}\n")
-  val () = bput_v(b, "void **prev=&ward_fl_over;void *cur=ward_fl_over;while(cur){unsigned int bsz=ward_hdr_read(cur);if(bsz>=n&&bsz<=2*n){*prev=*(void**)cur;memset(cur,0,bsz);return cur;}\n")
-  val () = bput_v(b, "prev=(void**)cur;cur=*(void**)cur;}void *p=ward_bump(n);memset(p,0,n);return p;}\n")
+  val () = bput_v(b, "if(ward_fl[b]){p=ward_fl[b];ward_fl[b]=*(void**)p;}else{p=ward_bump(bsz);}return ward_zeroed(p,bsz);}\n")
+  val () = bput_v(b, "void **prev=&ward_fl_over;void *cur=ward_fl_over;while(cur){unsigned int bsz=ward_hdr_read(cur);if(bsz>=n&&bsz<=2*n){*prev=*(void**)cur;return ward_zeroed(cur,bsz);}\n")
+  val () = bput_v(b, "prev=(void**)cur;cur=*(void**)cur;}return ward_zeroed(ward_bump(n),n);}\n")
   val () = bput_v(b, "void free(void *ptr){if(!ptr)return;unsigned int sz=ward_hdr_read(ptr);int b=ward_bucket(sz);if(b>=0&&ward_bsz[b]==sz){*(void**)ptr=ward_fl[b];ward_fl[b]=ptr;}\n")
   val () = bput_v(b, "else{*(void**)ptr=ward_fl_over;ward_fl_over=ptr;}}\n")
   val @(p, p_len) = str_into_arr("build/_bats_wasm_runtime.c")
@@ -902,6 +906,23 @@ implement write_wasm_stubs() = let
   val r2 = write_stub("build/_bats_wasm_stubs/libats/libc/CATS/sys/stat.cats")
   val r3 = write_stub("build/_bats_wasm_stubs/libats/libc/CATS/sys/types.cats")
 in r0 + r1 + r2 + r3 end
+
+(* build/_bats_native_runtime.c, which do_build wrote, to its object *)
+fn compile_native_runtime(): int = let
+  val (nul_nrt_exec | nrt_exec) = $P.path_of_string_proved("clang")
+  val @(fz_nrt_exec, bv_nrt_exec) = $A.barr_freeze(nrt_exec)
+  var na1 = $B.create() val () = bput_v(na1, "clang")
+  var na2 = $B.create() val () = bput_v(na2, "-c")
+  var na3 = $B.create() val () = bput_v(na3, "-o")
+  var na4 = $B.create() val () = bput_v(na4, "build/_bats_native_runtime.o")
+  var na5 = $B.create() val () = bput_v(na5, "build/_bats_native_runtime.c")
+  val nrt_argv = $L.list_vt_cons(mk_arg(na1), $L.list_vt_cons(mk_arg(na2),
+    $L.list_vt_cons(mk_arg(na3), $L.list_vt_cons(mk_arg(na4),
+    $L.list_vt_cons(mk_arg(na5), $L.list_vt_nil())))))
+  val nrt_r = run_cmd(nul_nrt_exec | bv_nrt_exec, nrt_argv)
+  val () = $A.cborrow_drop(fz_nrt_exec, bv_nrt_exec)
+  val () = $A.barr_free($A.barr_thaw(fz_nrt_exec))
+in nrt_r end
 
 fn compile_wasm_runtime(): int = let
   val (nul_exec | exec) = $P.path_of_string_proved("clang")
@@ -1482,17 +1503,19 @@ in $A.free<byte>($A.thaw<byte>(fz_entry)) end
 (* do_build without --to-c *)
 
 
-implement do_build_plain(release, build_target) = let
+implement do_build_plain(release, build_target, extent) = let
   val none = $A.alloc<byte>(4096)
   val @(fz_n, bv_n) = $A.freeze<byte>(none)
-  val () = do_build(release, build_target, bv_n, 0)
+  val () = do_build(release, build_target, extent, bv_n, 0)
   val () = $A.drop<byte>(fz_n, bv_n)
 in $A.free<byte>($A.thaw<byte>(fz_n)) end
 
 (* After an error nothing more is built: Rust's build stops at its first
    error *)
-implement do_build {lt} (release, build_target, to_c, tclen) =
+implement do_build {lt} (release, build_target, extent, to_c, tclen) =
   if has_build_err() then () else let
+  (* objects are made and binaries linked: not by a check, nor with --to-c (keyword: check compiles nothing) *)
+  val links = (case+ extent of CheckOnly() => false | ThroughLink() => ~is_to_c()): bool
   val is_unsafe = read_unsafe_flag()
   (* This target and mode's cache in build/ (cache_swap) *)
   val () = cache_swap(target_mark(build_target, is_test_mode()))
@@ -1636,19 +1659,9 @@ in
         val () = $A.drop<byte>(fz_patshome, bv_patshome)
       in $A.free<byte>($A.thaw<byte>(fz_patshome)) end
       else let
-      val (nul_nrt_exec | nrt_exec) = $P.path_of_string_proved("clang")
-      val @(fz_nrt_exec, bv_nrt_exec) = $A.barr_freeze(nrt_exec)
-      var na1 = $B.create() val () = bput_v(na1, "clang")
-      var na2 = $B.create() val () = bput_v(na2, "-c")
-      var na3 = $B.create() val () = bput_v(na3, "-o")
-      var na4 = $B.create() val () = bput_v(na4, "build/_bats_native_runtime.o")
-      var na5 = $B.create() val () = bput_v(na5, "build/_bats_native_runtime.c")
-      val nrt_argv = $L.list_vt_cons(mk_arg(na1), $L.list_vt_cons(mk_arg(na2),
-        $L.list_vt_cons(mk_arg(na3), $L.list_vt_cons(mk_arg(na4),
-        $L.list_vt_cons(mk_arg(na5), $L.list_vt_nil())))))
-      val nrt_r = run_cmd(nul_nrt_exec | bv_nrt_exec, nrt_argv)
-      val () = $A.cborrow_drop(fz_nrt_exec, bv_nrt_exec)
-      val () = $A.barr_free($A.barr_thaw(fz_nrt_exec))
+      val nrt_r = (case+ extent of
+        | CheckOnly() => 0
+        | ThroughLink() => compile_native_runtime()): int
       val () = (if nrt_r <> 0 then let val () = set_build_err() in println! ("error: failed to compile native runtime") end else ())
 
       (* Step 3: Scan bats_modules/ for deps and preprocess *)
@@ -2712,8 +2725,8 @@ in
 
                     (* every patsopt job ended, so every C is in place (bats#563, keyword: patsopt jobs) *)
                     val () = patsopt_pool_drain()
-                    (* Step 7: clang compile all _dats.c -- skip when --to-c *)
-                    val rl = (if is_to_c() then 0 else if has_build_err() then 1 else let
+                    (* Step 7: clang compile all _dats.c -- skip in a check and when --to-c *)
+                    val rl = (if ~links then 0 else if has_build_err() then 1 else let
                     (* Compile deps *)
                     val @(bm4_arr, bm4_arr_len) = str_into_arr("bats_modules")
                     val @(fz_bm4, bv_bm4) = $A.freeze<byte>(bm4_arr)
@@ -3373,7 +3386,7 @@ in
                     val () = $A.drop<byte>(fz_sd, bv_sd)
                     val () = $A.free<byte>($A.thaw<byte>(fz_sd))
                     (* Rename .new to final for native builds *)
-                    val () = (if is_to_c() then ()
+                    val () = (if ~links then ()
                     else if rl = 0 then
                       if same_target(binary_target, Native()) then let
                         var mv_src : $B.builder_v = $B.create()
@@ -3400,7 +3413,7 @@ in
                         val () = $A.barr_free($A.barr_thaw(fz_mve))
                       in end else ()
                     else ())
-                    val () = (if is_to_c() then ()
+                    val () = (if ~links then ()
                     else if has_build_err() then ()
                     else if rl = 0 then
                       if ~is_quiet() then

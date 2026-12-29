@@ -218,22 +218,12 @@ runs:
         src="$RUNNER_TEMP/bats-src"
         rm -rf "$src"
         git init -q "$src"
-        # The fetch is tried ATTEMPTS times, because a refused request (a 403 of
-        # github.com, bats#708) is over in a minute; a failure names the commit and
-        # the attempt on standard output. The program between the markers is the
-        # text tests/setup-action/check.sh runs (keyword: fetch-retry).
+        # The fetch is tried ATTEMPTS times by attempts.sh, the loop the clone of the
+        # package repository and the fetch of the named commit run too (bats#708, bats#810). The program between the
+        # markers is the text tests/setup-action/check.sh runs (keyword: fetch-retry).
         # fetch-retry begin
-        attempt=1
-        while :; do
-          if git -C "$src" fetch -q --depth 1 https://github.com/bats-lang/bats.git "$BATS_COMMIT_BUILT"; then break; fi
-          echo "setup-bats: the fetch of bats $BATS_COMMIT_BUILT failed on attempt $attempt of $ATTEMPTS"
-          if [ "$attempt" -ge "$ATTEMPTS" ]; then
-            echo "::error::setup-bats: the fetch of bats $BATS_COMMIT_BUILT failed on every one of $ATTEMPTS attempts"
-            exit 1
-          fi
-          sleep $((attempt * 15))
-          attempt=$((attempt + 1))
-        done
+        sh "$GITHUB_ACTION_PATH/attempts.sh" "the fetch of bats $BATS_COMMIT_BUILT" \
+          git -C "$src" fetch -q --depth 1 https://github.com/bats-lang/bats.git "$BATS_COMMIT_BUILT"
         # fetch-retry end
         git -C "$src" checkout -q FETCH_HEAD
         [ -f "$src/bootstrap/c/_bats_native_runtime.h" ] \
@@ -288,11 +278,15 @@ runs:
       env:
         REPOSITORY_COMMIT: ${{ steps.pins.outputs.repository }}
         REPOSITORY_DIR: ${{ steps.pins.outputs.repository_dir }}
+        ATTEMPTS: '5'
       run: |
         set -eu
         # a bats that does not know the command prints its usage and exits 0:
         # only a single NAME=VALUE line reaches the environment
-        bats clone-repository "$REPOSITORY_COMMIT" --repository "$REPOSITORY_DIR" > "$RUNNER_TEMP/clone.env"
+        # clone-retry (bats#810): attempts.sh tries it ATTEMPTS times; the redirection is inside the command
+        # tried, so the file holds the last attempt's output and none of the loop's messages
+        sh "$GITHUB_ACTION_PATH/attempts.sh" "the clone of the package repository at $REPOSITORY_COMMIT" \
+          sh -c 'bats clone-repository "$REPOSITORY_COMMIT" --repository "$REPOSITORY_DIR" > "$RUNNER_TEMP/clone.env"'
         # env-line (bats#510, setup-action.md): the program between the markers is run on good
         # and bad lines by tests/setup-action/check.sh; the line is one NAME=VALUE, no CR, no second =
         awk '
@@ -308,7 +302,7 @@ runs:
     # commit's date and short SHA, bats#250) from BATS_COMMIT, for every
     # later step. A pull request's head is the merge's second parent, which a
     # checkout at the default depth (1) lacks, so the commit is fetched from
-    # origin when it is absent, tried ATTEMPTS times as the other fetch is (bats#702). The program between the markers is
+    # origin when it is absent, tried ATTEMPTS times by attempts.sh (bats#702, bats#810). The program between the markers is
     # the text tests/setup-action/check.sh runs (keyword: fetch-commit).
     # record-commit 'false' names no commit (bats#752, keyword: record-commit
     # false): the step is skipped and BATS_COMMIT stays unset.
@@ -323,17 +317,7 @@ runs:
         set -eu
         # fetch-commit begin
         if ! git cat-file -e "$COMMIT^{commit}" 2>/dev/null; then
-          attempt=1
-          while :; do
-            if git fetch -q --depth 1 origin "$COMMIT"; then break; fi
-            echo "setup-bats: the fetch of commit $COMMIT failed on attempt $attempt of $ATTEMPTS"
-            if [ "$attempt" -ge "$ATTEMPTS" ]; then
-              echo "::error::setup-bats: commit $COMMIT is not in the checkout and could not be fetched from origin in $ATTEMPTS attempts"
-              exit 1
-            fi
-            sleep $((attempt * 15))
-            attempt=$((attempt + 1))
-          done
+          sh "$GITHUB_ACTION_PATH/attempts.sh" "the fetch of commit $COMMIT" git fetch -q --depth 1 origin "$COMMIT"
           echo "setup-bats: fetched commit $COMMIT from origin, the checkout did not have it"
         fi
         # fetch-commit end

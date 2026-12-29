@@ -34,6 +34,7 @@ staload "with_env.sats"
 staload "fixtures.sats"
 staload "pins.sats"
 staload "merge_proof.sats"
+staload "lint.sats"
 staload "review_template.sats"
 staload "merge_group_run.sats"
 staload "pins_check.sats"
@@ -126,7 +127,7 @@ fn print_usage(): void = let
   val () = println! ("  test [--only native|wasm] [--filter <name>] [--repository <dir>]")
   val () = println! ("                               Run tests")
   val () = println! ("  check [--cold] [--deny-deprecated] [-j|--jobs <n>|cores] [--repository <dir>]")
-  val () = println! ("                               Type-check the project (no linking); --cold (or BATS_COLD) checks every module again;")
+  val () = println! ("                               Type-check the project (no object is compiled, nothing linked); --cold (or BATS_COLD) checks every module again;")
   val () = println! ("                               --deny-deprecated fails on each use of a function the package marks #deprecated (keyword: deprecated)")
   val () = println! ("  tree [--repository <dir>]    Show dependency tree")
   val () = println! ("  upload --repository <dir>    Package and upload a library")
@@ -137,6 +138,7 @@ fn print_usage(): void = let
   val () = println! ("                               Clone the package repository at a full commit; prints BATS_REPOSITORY=<dir>")
   val () = println! ("  record-commit <commit>       Check the commit is in this repository; prints BATS_COMMIT=<commit>")
   val () = println! ("  check-pins <file>...         Fail the CI inputs that move: uses:, -latest images, versions, npm, curl (a moving input turns a passing commit red later; keyword: inputs of CI that move)")
+  val () = println! ("  lint                         Fail a source line over the width of 100 columns (keyword: lint)")
   val () = println! ("  merge-proof <reviewed-sha> <head> [--repository <dir>]")
   val () = println! ("                               Print OK when the head is the reviewed head plus a merge of main (keyword: merge-proof)")
   val () = println! ("  merge-group-run <owner/repo> <ref> <workflow-file> <artifact-prefix>")
@@ -162,7 +164,7 @@ fn print_usage(): void = let
   val () = println! ("  fixture-shards run <pins file> <tests dir> <shard> <bats> <repository>")
   val () = println! ("                               Run the fixture groups of one shard with <tests dir>/run-fixtures.sh (keyword: fixture-shards)")
   val () = println! ("  completions <shell>          Generate shell completions (bash, zsh, fish)")
-  val () = println! ("  fixtures <dir> [--only <member>]... [--bless] [--cold] [--work <dir>] [--memo <dir>] [--prune] [--repository <dir>] [--list-affected <path>... | --changed-since <rev>]")
+  val () = println! ("  fixtures <dir> [--only <member>]... [--bless] [--cold] [--work <dir>] [--memo <dir>] [--prune] [--repository <dir>] [--list-affected <path>...]")
   val () = println! ("                               Run the accept and reject fixtures of <dir> against a copy of the project;")
   val () = println! ("                               --bless writes each reject's expect from its observed error (read it in the PR diff)")
   val () = println! ("  with-env <env-file> <command> [args...]")
@@ -613,15 +615,15 @@ in
                   val rls = makes_release(profile_choice)
                   val nat = makes_native(target_choice)
                   val wsm = makes_wasm(target_choice)
-                  val () = (if nat then (if dbg then do_build(Debug(), Native(), bv_tc, tc_len) else ()) else ())
-                  val () = (if nat then (if rls then do_build(Release(), Native(), bv_tc, tc_len) else ()) else ())
-                  val () = (if wsm then (if dbg then do_build(Debug(), Wasm(), bv_tc, tc_len) else ()) else ())
+                  val () = (if nat then (if dbg then do_build(Debug(), Native(), ThroughLink(), bv_tc, tc_len) else ()) else ())
+                  val () = (if nat then (if rls then do_build(Release(), Native(), ThroughLink(), bv_tc, tc_len) else ()) else ())
+                  val () = (if wsm then (if dbg then do_build(Debug(), Wasm(), ThroughLink(), bv_tc, tc_len) else ()) else ())
                   val () = (if named_only.wasm then
                     if is_to_c() then
                       println! ("error: --to-c wasm is not yet implemented without shell")
                     else ()
                   else ())
-                in (if wsm then (if rls then do_build(Release(), Wasm(), bv_tc, tc_len) else ()) else ()) end
+                in (if wsm then (if rls then do_build(Release(), Wasm(), ThroughLink(), bv_tc, tc_len) else ()) else ()) end
               end
               | Check() => let
                 val () = $AP.parse_result_free(r)
@@ -843,7 +845,7 @@ implement __BATS_main0 () = let
         val () = prerr! ("error: the arguments of _emit are longer than 8192 bytes\n")
       in exit_void (3) end
     | ~EmitNotCalled() =>
-      if with_env_main () then () else if fixtures_main () then () else if pins_main () then () else if merge_proof_main () then () else if review_template_main () then () else if merge_group_run_main () then () else if mutate_main () then () else if pins_check_main () then () else if check_push_main () then () else if prcheck_main () then () else if text_lint_main () then () else if fixture_shards_main () then () else if bootstrap_main () then () else bats_main ())
+      if with_env_main () then () else if fixtures_main () then () else if pins_main () then () else if lint_main () then () else if merge_proof_main () then () else if review_template_main () then () else if merge_group_run_main () then () else if mutate_main () then () else if pins_check_main () then () else if check_push_main () then () else if prcheck_main () then () else if text_lint_main () then () else if fixture_shards_main () then () else if bootstrap_main () then () else bats_main ())
 in
   if has_build_err () then exit_void (if get_cap_exit () <> 0 then get_cap_exit () else 1)
   else if get_exit_code () <> 0 then exit_void (get_exit_code ())

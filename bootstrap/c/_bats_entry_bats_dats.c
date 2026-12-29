@@ -293,6 +293,10 @@ ATSdynloadflag_init(build_057_src_057_lexer_056_dats__dynloadflag) ;
 ATSextern()
 atsvoid_t0ype
 build_057_src_057_lexer_056_dats__dynload(/*void*/) ;
+ATSdynloadflag_init(build_057_src_057_lint_056_dats__dynloadflag) ;
+ATSextern()
+atsvoid_t0ype
+build_057_src_057_lint_056_dats__dynload(/*void*/) ;
 ATSdynloadflag_init(build_057_src_057_lock_056_dats__dynloadflag) ;
 ATSextern()
 atsvoid_t0ype
@@ -349,10 +353,6 @@ ATSdynloadflag_init(build_057_src_057_validated_056_dats__dynloadflag) ;
 ATSextern()
 atsvoid_t0ype
 build_057_src_057_validated_056_dats__dynload(/*void*/) ;
-ATSdynloadflag_init(build_057_src_057_wide_056_dats__dynloadflag) ;
-ATSextern()
-atsvoid_t0ype
-build_057_src_057_wide_056_dats__dynload(/*void*/) ;
 ATSdynloadflag_init(build_057_src_057_with_env_056_dats__dynloadflag) ;
 ATSextern()
 atsvoid_t0ype
@@ -418,6 +418,7 @@ ATSdynloadfcall(build_057_src_057_fixtures_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_helpers_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_inputs_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_lexer_056_dats__dynload) ;
+ATSdynloadfcall(build_057_src_057_lint_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_lock_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_merge_group_run_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_merge_proof_056_dats__dynload) ;
@@ -432,7 +433,6 @@ ATSdynloadfcall(build_057_src_057_setup_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_stamp_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_text_lint_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_validated_056_dats__dynload) ;
-ATSdynloadfcall(build_057_src_057_wide_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_with_env_056_dats__dynload) ;
 ATSdynloadfcall(build_057_src_057_bin_057_bats_056_dats__dynload) ;
 } /* ATSendif */
