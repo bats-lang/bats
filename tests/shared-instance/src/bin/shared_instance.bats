@@ -20,6 +20,11 @@
       so is one of a function another module declares, staloaded (reached) or by its alias (qualified), and of main0
       (entry): its body would be in no object file, and the link would fail;
     * own: a shared implement of a template a itself declares, for one type and for every type, is accepted;
+    * unresolved: a shared implement calls a template instance only a.dats implements, so the binary's C has none: the
+      error is at the call's own line of a.bats;
+    * capturing: a plain function in a shared implement captures: the error is at the lambda's own line of a.bats;
+    * dependency: the body of a dependency's template calls an instance nothing implements: the error is at the call's
+      own line of the dependency's lib.bats, whose .dats has fewer lines before its text than the binary's;
     * moved: a shared implement prints its own location; after two blank lines are added at the top of a.bats, the
       build that finds the first one's build/ makes the binary's C again: the binary prints the new line, and its C
       and its output are a cold build's. *)
@@ -43,6 +48,15 @@
 #define QUALIFIED "#pub implement $P.dispose<settled> (_) = ()\n\nstaload C = \"./c.sats\"\n\n#pub implement $C.answer () = 1"
 #define C_SOURCE "#pub fn answer (): int\n"
 #define OWN "#pub implement $P.dispose<settled> (_) = ()\n\n#pub fn{a:t@ype} rank (x: a): int\n\n#pub implement rank<settled> (_) = 1\n\n#pub fn{a:t@ype} width (x: a): int\n\n#pub implement{a} width (_) = 2"
+#define UNRESOLVED "#pub fn{a:t@ype} rank (x: a): int\n\nimplement rank<settled> (_) = 1\n\n#pub implement $P.dispose<settled> (s) =\n  println! (\"rank \", rank<settled>(s))"
+#define CAPTURING "#pub implement $P.dispose<settled> (s) = let\n    val f = lam (x: int): int =<fun1> (case+ s of Undone() => x | Final() => x + 1)\n  in println! (f(1)) end"
+#define DEP_TOML "[package]\nname = \"dep\"\nkind = \"lib\"\n"
+#define DEP_SOURCE "#include \"share/atspre_staload.hats\"\n\n#pub fn{a:t@ype} need (x: a): void\n\n#pub fn{a:t@ype} call (x: a): void\n\nimplement{a} call (x) =\n  need<a>(x)\n"
+#define USER_TOML "[package]\nname = \"user\"\nkind = \"bin\"\n\n[dependencies]\ndep = \"\"\n"
+#define USER_SOURCE "#include \"share/atspre_staload.hats\"\n#use dep as E\n\nimplement main0 () = $E.call<int>(1)\n"
+#define RANK_MISSING "error: template 'rank' has no implementation for the instance rank<"
+#define NEED_MISSING "error: template 'need' has no implementation for the instance need<"
+#define CAPTURES "captures a variable, which a plain function cannot carry"
 #define ANSWER_REFUSED "error: '#pub implement answer' shares the body of a template, and answer is a function"
 #define ENTRY_REFUSED "error: '#pub implement main0' shares the body of a template, and main0 is a function"
 #define M_ENTRY "#pub implement main0 () = ()\n"
@@ -239,6 +253,38 @@ fn play_own (t: !$D.test): void = let
   val () = $D.bytes_free(d)
 in $D.case_ok(t, "own") end
 
+(* bats check of the project at d fails with message, in the file at (" --> ", its path and ": "), at place *)
+fn refused_at {cn,wn,an,pn:nat | cn <= 524288; wn <= 524288; an <= 524288; pn <= 524288}
+  (t: !$D.test, d: $D.bytes, name: string cn, message: string wn, at: string an, place: string pn): void = let
+  val r = $D.run(t, check_with(t, d, bats_environment(t)))
+  val _ = $D.expect_ending(t, name, r, $D.ending_exit_is(1))
+  val () = has(t, name, r, message)
+  val () = has(t, name, r, at)
+  val () = has(t, name, r, place)
+  val () = $D.run_result_free(r)
+  val () = $D.bytes_free(d)
+in $D.case_ok(t, name) end
+
+(* unresolved, capturing: what only cc would reject, in a shared implement that starts at line 14 and at line 10 *)
+fn play_flaws (t: !$D.test): void = let
+  val () = refused_at(t, project(t, "unresolved", UNRESOLVED, false), "unresolved", RANK_MISSING, " --> src/a.bats: ", "(line=15, ")
+in refused_at(t, project(t, "capturing", CAPTURING, false), "capturing", CAPTURES, " --> src/a.bats: ", "(line=11, ") end
+
+(* dependency: planted in bats_modules/, with no lock *)
+fn play_dependency (t: !$D.test): void = let
+  val d = $D.test_path(t, "dependency")
+  val src = $D.join_string(t, d, "/src/bin")
+  val _ = $D.expect_step(t, "dependency", $D.make_directories(src))
+  val () = $D.bytes_free(src)
+  val dep = $D.join_string(t, d, "/bats_modules/dep/src")
+  val _ = $D.expect_step(t, "dependency", $D.make_directories(dep))
+  val () = $D.bytes_free(dep)
+  val () = plant_string(t, d, "/bats.toml", USER_TOML)
+  val () = plant_string(t, d, "/src/bin/m.bats", USER_SOURCE)
+  val () = plant_string(t, d, "/bats_modules/dep/bats.toml", DEP_TOML)
+  val () = plant_string(t, d, "/bats_modules/dep/src/lib.bats", DEP_SOURCE)
+in refused_at(t, d, "dependency", NEED_MISSING, " --> bats_modules/dep/src/lib.bats: ", "(line=8, ") end
+
 (* The project at d built, its binary run and its output holding text: the first line of that output *)
 fn build_located {xn:nat | xn <= 524288} (t: !$D.test, d: !$D.bytes, text: string xn): $D.bytes = let
   val r = $D.run(t, build(t, d))
@@ -290,6 +336,8 @@ implement main0 () =
       val () = play_unsafe(t)
       val () = play_functions(t)
       val () = play_own(t)
+      val () = play_flaws(t)
+      val () = play_dependency(t)
       val () = play_moved(t)
       val status = $D.test_end(t)
     in exit_void(status) end
