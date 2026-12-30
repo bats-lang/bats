@@ -1794,11 +1794,20 @@ in @(arr, m) end
 (* The output bound of a check, in bytes: 16 MiB (keyword: check bound) *)
 #define CHECK_OUTPUT_BYTES 16777216
 
+(* "check <file>: " on stderr, before a line that says a check began or ended (keyword: check bound) *)
+fn check_lead {la:agz}{t:nat | t <= 65536}{fa,fb:nat | fa <= fb; fb <= t}
+  (abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb): void = let
+  val () = prerr! ("check ")
+  val () = print_err_span(abv, t, fa, fb)
+in prerr! (": ") end
+
 (* `<this bats> check [--repository <dir>]` in the current directory, its standard output and error in the log,
    within the bounds (keyword: check bound) *)
 fn run_check {la:agz}{t:nat | t <= 65536}{a0,fa,fb:nat | a0 <= t; fa <= fb; fb <= t}{s:nat | s <= 86400}{b:nat}
   (abv: !$A.borrow(byte, la, 65536), t: int t, a0: int a0, fa: int fa, fb: int fb, has_repo: bool, repo: span(t),
    seconds: int s, output_bytes: int b): check_outcome = let
+  val () = check_lead(abv, t, fa, fb)
+  val () = prerr! ("started\n")
   var prog : $B.builder_v = $B.create()
   val () = put_span(abv, t, 0, a0, prog)
   var argv0 : $B.builder_v = $B.create()
@@ -1819,6 +1828,13 @@ fn run_check {la:agz}{t:nat | t <= 65536}{a0,fa,fb:nat | a0 <= t; fa <= fb; fb <
   val ended = check_bounded(nul | pbv, argv, ".bats-mutate.log", seconds, output_bytes)
   val () = $A.cborrow_drop(fz, pbv)
   val () = $A.barr_free($A.barr_thaw(fz))
+  val () = check_lead(abv, t, fa, fb)
+  val () = (case+ ended of
+    | CheckEnded(n) => prerr! ("exit ", n, "\n")
+    | CheckPastTime(_) => prerr! ("TIMEOUT\n")
+    | CheckPastOutput(_) => prerr! ("FLOOD\n")
+    | CheckNotStarted() => prerr! ("could not be started\n")
+    | CheckLost() => prerr! ("its end is not known\n"))
 in ended end
 
 (* ============================================================
