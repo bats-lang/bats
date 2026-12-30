@@ -9,6 +9,8 @@
     * arguments: an unknown profile is status 2 with the usage on stderr; a flag without its value is status 2;
     * a directory git names no commit in is status 1, said;
     * an untracked source is status 1, said, the file named; a changed tracked file is status 1; no bats.pin is left;
+    * the seed made in the checkout, as check-push's fix line says (make -C bootstrap/c debug/bats), leaves git status
+      empty under the checkout's own .gitignore; the build below then runs in that tree;
     * one call is status 0, stdout names the commit and the record, and --only debug records no release binary;
     * pre-push check 3: dist/debug/bats.pin is one line, "<P> <sha256 of dist/debug/bats>";
     * check-push check 2: the built binary passes check-push in an app pinned to P, and the bats under test (unnamed,
@@ -158,7 +160,33 @@ in
   else $D.bytes_free(from)
 end
 
-(* The commit P of the checkout made in src *)
+(* A file of the checkout: src/<rel> holds text *)
+fn plant {rn:nat | rn <= 524288}{xn:nat | xn <= 524288} (t: !$D.test, src: !$D.bytes, rel: string rn, text: string xn): void = let
+  val path = $D.join_string(t, src, rel)
+  val held = $D.bytes_of_string(text)
+  val _ = $D.expect_step(t, rel, $D.write_file(path, held, 420))
+  val () = $D.bytes_free(held)
+in $D.bytes_free(path) end
+
+(* bootstrap/c of the checkout: its own Makefile over four one-line C files, one in each place the seed has them (the
+   entry, the runtime, a module, a package's module), so make writes the names it writes for the seed, in no time *)
+fn plant_seed (t: !$D.test, src: !$D.bytes): void = let
+  val modules = $D.join_string(t, src, "/bootstrap/c/bats_modules/pkg/src")
+  val _ = $D.expect_step(t, "bootstrap/c", $D.make_directories(modules))
+  val () = $D.bytes_free(modules)
+  val own = $D.join_string(t, src, "/bootstrap/c/src")
+  val _ = $D.expect_step(t, "bootstrap/c", $D.make_directories(own))
+  val () = $D.bytes_free(own)
+  val seed = $D.join_string(t, src, "/bootstrap/c")
+  val () = copy_in(t, "/bootstrap/c/Makefile", seed)
+  val () = $D.bytes_free(seed)
+  val () = plant(t, src, "/bootstrap/c/_bats_native_runtime.h", "extern int runtime_part;\n")
+  val () = plant(t, src, "/bootstrap/c/_bats_native_runtime.c", "int runtime_part;\n")
+  val () = plant(t, src, "/bootstrap/c/_bats_entry_bats_dats.c", "int main(void) { return 0; }\n")
+  val () = plant(t, src, "/bootstrap/c/src/own_dats.c", "int own_part;\n")
+in plant(t, src, "/bootstrap/c/bats_modules/pkg/src/lib_dats.c", "int package_part;\n") end
+
+(* The commit P of the checkout made in src, with the .gitignore of the checkout of bats under test *)
 fn checkout (t: !$D.test, src: !$D.bytes): $D.bytes = let
   val _ = $D.expect_step(t, "checkout", $D.make_directories(src))
   val () = copy_in(t, "/bats.toml", src)
@@ -166,11 +194,8 @@ fn checkout (t: !$D.test, src: !$D.bytes): $D.bytes = let
   val () = copy_in(t, "/src", src)
   val () = copy_if_there(t, "/build", src)
   val () = copy_if_there(t, "/bats_modules", src)
-  val ignore = $D.join_string(t, src, "/.gitignore")
-  val text = $D.bytes_of_string("build/\ndist/\nbats_modules/\n")
-  val _ = $D.expect_step(t, ".gitignore", $D.write_file(ignore, text, 420))
-  val () = $D.bytes_free(text)
-  val () = $D.bytes_free(ignore)
+  val () = copy_in(t, "/.gitignore", src)
+  val () = plant_seed(t, src)
   val () = step(t, "git init", word(word(word(word(git_in(t, src), "init"), "-q"), "-b"), "main"))
   val () = step(t, "git add", word(word(git_in(t, src), "add"), "-A"))
   val () = step(t, "git commit", word(word(word(word(git_in(t, src), "commit"), "-q"), "-m"), "source"))
@@ -231,6 +256,25 @@ fn play_refusals (t: !$D.test, src: !$D.bytes): void = let
   val _ = $D.expect_path(t, "a refused build left a record", record, $D.path_absent())
   val () = $D.bytes_free(record)
 in $D.case_ok(t, "a working tree that differs from the commit is refused, and nothing is recorded") end
+
+(* The seed made in the checkout, the step check-push's fix line puts before build-named (and make's release build):
+   git status lists nothing, so build-named takes the tree as the commit's (keyword: build-named) *)
+fn play_seed (t: !$D.test, src: !$D.bytes): void = let
+  val seed = $D.join_string(t, src, "/bootstrap/c")
+  val () = step(t, "make -C bootstrap/c debug/bats", word($D.command_argument(word(tool(t, "make"), "-C"), $D.bytes_copy(seed)), "debug/bats"))
+  val () = step(t, "make -C bootstrap/c release/bats", word($D.command_argument(word(tool(t, "make"), "-C"), $D.bytes_copy(seed)), "release/bats"))
+  val made = $D.join_string(t, seed, "/debug/bats")
+  val _ = $D.expect_path(t, "make left no bootstrap/c/debug/bats", made, $D.path_file())
+  val () = $D.bytes_free(made)
+  val made = $D.join_string(t, seed, "/bats_modules/pkg/src/lib_dats_debug.o")
+  val _ = $D.expect_path(t, "make left no object of a package's module", made, $D.path_file())
+  val () = $D.bytes_free(made)
+  val () = $D.bytes_free(seed)
+  val r = $D.run(t, word(word(git_in(t, src), "status"), "--porcelain"))
+  val _ = $D.expect_ending(t, "git status after make", r, $D.ending_exit_is(0))
+  val _ = $D.expect_stream(t, "git status lists what make wrote in bootstrap/c", r, $D.stream_stdout(), $D.text_empty())
+  val () = $D.run_result_free(r)
+in $D.case_ok(t, "the seed made in bootstrap/c leaves the working tree the commit's") end
 
 (* The build: one call *)
 fn play_build (t: !$D.test, src: !$D.bytes, commit: !$D.bytes): void = let
@@ -321,6 +365,8 @@ fn play_check_push (t: !$D.test, binary: !$D.bytes, commit: !$D.bytes): void = l
   val r = check_push(t, $D.test_argument(t, 1), app, pkg)
   val _ = $D.expect_ending(t, "the unnamed compiler passed check 2", r, $D.ending_exit_not_zero())
   val () = has(t, "the unnamed compiler did not fail check 2", r, $D.stream_stderr(), "bats check-push: check 2 (compiler) failed")
+  (* the fix it prints is the recipe the cases above follow *)
+  val () = has(t, "the fix is not the recipe", r, $D.stream_stderr(), "make -C bootstrap/c debug/bats, then bootstrap/c/debug/bats build-named --only debug --repository <dir>")
   val () = $D.run_result_free(r)
   val () = $D.bytes_free(github)
   val () = $D.bytes_free(app)
@@ -351,6 +397,7 @@ fn play (t: !$D.test): void = let
   val binary = $D.join_string(t, src, "/dist/debug/bats")
   val record = $D.join_string(t, src, "/dist/debug/bats.pin")
   val () = (if passing(t) then play_refusals(t, src) else ())
+  val () = (if passing(t) then play_seed(t, src) else ())
   val () = (if passing(t) then play_build(t, src, commit) else ())
   val () = (if passing(t) then play_record(t, binary, record, commit) else ())
   val () = (if passing(t) then play_check_push(t, binary, commit) else ())

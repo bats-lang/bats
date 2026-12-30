@@ -3,3 +3,8 @@ dist/
 bats_modules/
 !/bootstrap/c/bats_modules/
 tests/*/bats.lock
+# What make writes in bootstrap/c, so a checkout stays clean for bats build-named (keyword: build-named)
+/bootstrap/c/debug/
+/bootstrap/c/release/
+/bootstrap/c/**/*_debug.o
+/bootstrap/c/**/*_release.o
