@@ -1,12 +1,12 @@
-staload "./inputs.sats"
+staload "./inputs.sats" staload _ = "./bats_instances/inputs.dats"
 staload BATS_SELF = "./inputs.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "file/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
-staload "sha256/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "sha256/src/lib.dats" staload _ = "sha256/src/bats_instances/lib.dats"
 (* inputs -- what a build is made from, as a module bats writes
    (bats-lang/bats#267).
 
@@ -38,7 +38,7 @@ staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 staload SHA = "sha256/src/lib.sats"
 
-staload "helpers.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
 
 (* sh -c script with the arguments: its exit status *)
 fn sh_run {sn:nat} (script: string sn, args: $L.listv($P.arg_entry)): int = let
@@ -197,5 +197,6 @@ implement write_inputs () =
       val () = append_builder(dats, hex)
       val () = bput_v(dats, "\"\n")
       val () = dats_when(sats_ok, "build/src/_bats_inputs.dats", dats)
+      val () = instances_none(sats_ok, "build/src/bats_instances/_bats_inputs.dats")
     in () end
   end

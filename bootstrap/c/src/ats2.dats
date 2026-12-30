@@ -1,11 +1,11 @@
-staload "./ats2.sats"
+staload "./ats2.sats" staload _ = "./bats_instances/ats2.dats"
 staload BATS_SELF = "./ats2.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "file/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* ats2 -- the ATS2 toolchain bats keeps in ~/.bats/ats2 (bats-lang/bats#283, #264).
 
    patsopt, the compiler from ATS to C, is not part of bats: bats finds it
@@ -13,7 +13,7 @@ staload "result/src/lib.dats"
    is absent, bats build, check, test and run) puts it there. Building
    bats itself from bootstrap/c needs none of this.
 
-   The pin is here and nowhere else: the tarball's name, its URL and its
+   The pin is here and nowhere else: the tarball's name, its URLs and its
    SHA-256. It is the GMP build of ATS2 (the -int build's constraint
    solver computes in C int and accepts false statements). The tarball is
    fetched with curl and checked by bats's own SHA-256 against the pin
@@ -45,11 +45,13 @@ staload L = "list/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
 
 #define ATS2_NAME "ATS2-Postiats-gmp-0.4.2"
 #define ATS2_SHA256 "73c64f1480df170d65aef5c7e5648677898855a2fa9ea2f3c0502f1b6d7e1b80"
 #define ATS2_URL "https://raw.githubusercontent.com/ats-lang/ats-lang.github.io/master/FROZEN000/ATS-Postiats/ATS2-Postiats-gmp-0.4.2.tgz"
+(* The same file from another host, asked when ATS2_URL gives no file (ats2 made whole) *)
+#define ATS2_SECOND_URL "https://cdn.jsdelivr.net/gh/ats-lang/ats-lang.github.io@master/FROZEN000/ATS-Postiats/ATS2-Postiats-gmp-0.4.2.tgz"
 
 (* Whether to say that nothing needed doing *)
 
@@ -226,11 +228,13 @@ fn write_marker (): bool = let
   val () = $A.free<byte>($A.thaw<byte>(marker_frozen))
 in marker_kept end
 
-(* The install itself, under the lock: false (said) when it fails; ForcedInstall replaces what is at ats2 after ats2-temp is whole *)
-fn install_now (mode: ats2_install_mode): bool = let
-  val _ = sh_exec(CLEAR, base_arg(), empty_arg(), empty_arg())
-  val () = println! ("installing ", ATS2_NAME, " into ~/.bats/ats2 ...")
-  val out = $A.alloc<byte>(4096)
+(* What one address gave: the length of the download's directory in the buffer, or of what curl said (ats2 made whole) *)
+datavtype ats2_fetched =
+  | Fetched of ([k:nat | k <= 4096] int k)
+  | NotFetched of ([k:nat | k <= 4096] int k)
+
+(* FETCH of one address, its output in out (ats2 made whole) *)
+fn fetch_from {lo:agz}{sn:nat} (url: string sn, out: !$A.arr(byte, lo, 4096)): ats2_fetched = let
   val (nul_fetch | fetch_exec) = $P.path_of_string_proved("sh")
   val @(fexec, fbv) = $A.barr_freeze(fetch_exec)
   var s1 = $B.create()
@@ -243,62 +247,87 @@ fn install_now (mode: ats2_install_mode): bool = let
   val () = bput_v(s4, "sh")
   val outcome = run_cmd_capture_outcome(nul_fetch | fbv, $L.list_vt_cons(mk_arg(s1), $L.list_vt_cons(mk_arg(s2),
     $L.list_vt_cons(mk_arg(s3), $L.list_vt_cons(mk_arg(s4),
-    $L.list_vt_cons(mk_arg(base_arg()), $L.list_vt_cons(mk_arg(text_arg(ATS2_URL)), $L.list_vt_nil())))))), out)
-  (* the script prints one directory name on success: a longer output is a failure (its first 4096 bytes said), never a directory (capture area) *)
-  val @(rc, k) = (case+ outcome of
-    | ~CaptureFits(n) => @(0, n)
-    | ~CaptureFailed(status, n) => @(status, n)
-    | ~CaptureLonger(status, _, _) => @((if status = 0 then ~1 else status), 4096)
-    | ~CaptureReadFailed(n, _) => @(~1, n)
-    | ~CaptureWaitFailed(n, _, _) => @(~1, n)
-    | ~CaptureNotRun(e) => @(0 - e, 0)): @(int, [k:nat | k <= 4096] int k)
+    $L.list_vt_cons(mk_arg(base_arg()), $L.list_vt_cons(mk_arg(text_arg(url)), $L.list_vt_nil())))))), out)
   val () = $A.cborrow_drop(fexec, fbv)
   val () = $A.barr_free($A.barr_thaw(fexec))
-  val @(fz_o, bv_o) = $A.freeze<byte>(out)
 in
-  if rc <> 0 then let
-    val () = (if k > 0 then prerr_seg(bv_o, 0, k, 4096) else ())
+  (* the script prints one directory name on success: a longer output is a failure (its first 4096 bytes said), never a directory (capture area) *)
+  case+ outcome of
+  | ~CaptureFits(n) => Fetched(n)
+  | ~CaptureFailed(_, n) => NotFetched(n)
+  | ~CaptureLonger(_, _, _) => NotFetched(4096)
+  | ~CaptureReadFailed(n, _) => NotFetched(n)
+  | ~CaptureWaitFailed(n, _, _) => NotFetched(n)
+  | ~CaptureNotRun(_) => NotFetched(0)
+end
+
+(* The first k bytes of out, what curl said, on stderr; out is given back *)
+fn say_fetch_failure {lo:agz}{k:nat | k <= 4096} (out: $A.arr(byte, lo, 4096), k: int k): $A.arr(byte, lo, 4096) = let
+  val @(fz_o, bv_o) = $A.freeze<byte>(out)
+  val () = (if k > 0 then prerr_seg(bv_o, 0, k, 4096) else ())
+  val () = $A.drop<byte>(fz_o, bv_o)
+in $A.thaw<byte>(fz_o) end
+
+(* The download in the directory the k bytes of out name: judged by the pin, built and placed (ats2 made whole) *)
+fn install_fetched {lo:agz}{k:nat | k <= 4096} (mode: ats2_install_mode, out: $A.arr(byte, lo, 4096), k: int k): bool = let
+  val @(fz_o, bv_o) = $A.freeze<byte>(out)
+  val checked = sh_exec(VERIFY, download_digest(bv_o, k), text_arg(ATS2_SHA256), dir_arg(bv_o, k))
+in
+  if checked <> 0 then let
     val () = $A.drop<byte>(fz_o, bv_o)
     val () = $A.free<byte>($A.thaw<byte>(fz_o))
   in false end
   else let
-    val checked = sh_exec(VERIFY, download_digest(bv_o, k), text_arg(ATS2_SHA256), dir_arg(bv_o, k))
+    val () = println! ("building patsopt ...")
+    val built = sh_exec(BUILD, base_arg(), dir_arg(bv_o, k), empty_arg())
   in
-    if checked <> 0 then let
+    if built <> 0 then let
+      val _ = sh_exec(CLEAR_ONE, base_arg(), dir_arg(bv_o, k), empty_arg())
       val () = $A.drop<byte>(fz_o, bv_o)
       val () = $A.free<byte>($A.thaw<byte>(fz_o))
+      val () = println! ("note: the ATS2 build bats installs does its constraint solving in infinite precision (GMP), so it needs libgmp and its headers (libgmp-dev on Debian and Ubuntu, gmp on macOS with Homebrew), and make and a C compiler")
     in false end
     else let
-      val () = println! ("building patsopt ...")
-      val built = sh_exec(BUILD, base_arg(), dir_arg(bv_o, k), empty_arg())
+      val () = $A.drop<byte>(fz_o, bv_o)
+      val () = $A.free<byte>($A.thaw<byte>(fz_o))
+      val marked = write_marker()
     in
-      if built <> 0 then let
-        val _ = sh_exec(CLEAR_ONE, base_arg(), dir_arg(bv_o, k), empty_arg())
-        val () = $A.drop<byte>(fz_o, bv_o)
-        val () = $A.free<byte>($A.thaw<byte>(fz_o))
-        val () = println! ("note: the ATS2 build bats installs does its constraint solving in infinite precision (GMP), so it needs libgmp and its headers (libgmp-dev on Debian and Ubuntu, gmp on macOS with Homebrew), and make and a C compiler")
+      if ~marked then let
+        val _ = sh_exec(CLEAR, base_arg(), empty_arg(), empty_arg())
       in false end
       else let
-        val () = $A.drop<byte>(fz_o, bv_o)
-        val () = $A.free<byte>($A.thaw<byte>(fz_o))
-        val marked = write_marker()
+        val placed = sh_exec(PLACE, base_arg(), marker_arg(), mode_arg(mode))
       in
-        if ~marked then let
+        if placed <> 0 then let
           val _ = sh_exec(CLEAR, base_arg(), empty_arg(), empty_arg())
         in false end
         else let
-          val placed = sh_exec(PLACE, base_arg(), marker_arg(), mode_arg(mode))
-        in
-          if placed <> 0 then let
-            val _ = sh_exec(CLEAR, base_arg(), empty_arg(), empty_arg())
-          in false end
-          else let
-            val () = println! ("ATS2 installed successfully")
-          in true end
-        end
+          val () = println! ("ATS2 installed successfully")
+        in true end
       end
     end
   end
+end
+
+(* The install itself, under the lock: false (said) when it fails; ForcedInstall replaces what is at ats2 after ats2-temp is whole *)
+fn install_now (mode: ats2_install_mode): bool = let
+  val _ = sh_exec(CLEAR, base_arg(), empty_arg(), empty_arg())
+  val () = println! ("installing ", ATS2_NAME, " into ~/.bats/ats2 ...")
+  val out = $A.alloc<byte>(4096)
+in
+  case+ fetch_from(ATS2_URL, out) of
+  | ~Fetched(k) => install_fetched(mode, out, k)
+  | ~NotFetched(said) => let
+      val out = say_fetch_failure(out, said)
+      val () = prerr! ("note: ", ATS2_URL, " did not give the ATS2 tarball; trying ", ATS2_SECOND_URL, "\n")
+    in
+      case+ fetch_from(ATS2_SECOND_URL, out) of
+      | ~Fetched(k) => install_fetched(mode, out, k)
+      | ~NotFetched(said_second) => let
+          val () = $A.free<byte>(say_fetch_failure(out, said_second))
+          val () = prerr! ("error: both addresses failed to give the ATS2 tarball (", ATS2_URL, " and ", ATS2_SECOND_URL, "): nothing was installed\n")
+        in false end
+    end
 end
 
 fn no_home (): bool = let

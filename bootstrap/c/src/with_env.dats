@@ -1,17 +1,14 @@
-staload "./with_env.sats"
+staload "./with_env.sats" staload _ = "./bats_instances/with_env.dats"
 staload BATS_SELF = "./with_env.sats"
-staload "arith/src/lib.dats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "file/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
+staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* with_env -- bats with-env <env-file> <command> [args...] (bats-lang/bats#277).
-
-   Deprecated (keyword: with-env): callers use python-dotenv's `dotenv -f FILE run -- cmd` (bats-lang/bats#599);
-   this subcommand is removed by bats-lang/bats#600.
 
    A shell that reads no profile gets a machine's bats settings
    (BATS_SLOTS, BATS_LOCK_DIR, BATS_CACHE_DIR, BATS_REPOSITORY, and whatever
@@ -71,7 +68,7 @@ staload L = "list/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
 
 (* The byte at p of bv[0, n), p being proved below n *)
 fn read_byte {l:agz}{nb:pos}{n:pos | n <= nb}{p:nat | p < n}
@@ -536,7 +533,7 @@ fn try_candidate {lp:agz}{np:pos}{lc:agz}{p:nat}{q:nat | p <= q; q <= np}{ca:nat
     else put_char_v(candidate, 46))
   val () = put_char_v(candidate, 47)
   val () = put_range(bv, command_at, command_to, 4096, candidate)
-  val (nul_c | candidate_a, text_len) = path_of_builder(candidate)
+  val (nul_c | candidate_a, text_len) = $P.path_of_builder_proved(candidate)
   val @(fz_c, bv_c) = $A.barr_freeze(candidate_a)
   val view_c = $A.cborrow_view(fz_c, bv_c)
   val state = (if ~(file_exists_m(view_c, text_len)) then 0
@@ -601,7 +598,7 @@ fn resolve_command {l:agz}{lp:agz}{np:pos}{plen:nat | plen <= np}{ca:nat | ca <=
     val () = $A.free<byte>(path_a)
     var direct : $B.builder_v = $B.create()
     val () = put_range(bv, command_at, command_to, 4096, direct)
-    val (nul_d | direct_a, _) = path_of_builder(direct)
+    val (nul_d | direct_a, _) = $P.path_of_builder_proved(direct)
   in CommandFound(nul_d | direct_a) end
   else let
     val @(fz_t, bv_t) = $A.freeze<byte>(path_a)

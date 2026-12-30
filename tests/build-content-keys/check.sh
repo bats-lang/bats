@@ -103,11 +103,8 @@ k=build/bats_modules/plain/src/lib_dats.c.key
 printf 'garbled\n' > "$k"
 run c6.log check
 [ "$(count c6.log patsopt)" = 1 ] || { echo "FAIL: a garbled key did not make its C again, once"; cat c6.log; exit 1; }
-rm -f build/bats_modules/ns.example/mine/src/util_dats.o.key
-run c7.log check
-[ "$(count c7.log patsopt)" = 0 ] && [ "$(count c7.log cc)" = 1 ] || { echo "FAIL: a missing key did not make its object again, once"; cat c7.log; exit 1; }
 run c8.log check
-quiet c8.log "the check after those"
+quiet c8.log "the check after that"
 # A source changed with its size kept and its time put back is made again,
 # alone (its .sats is the same)
 cp "$TMP/plain/src/lib.bats" "$TMP/lib.keep"
@@ -160,6 +157,10 @@ run b1.log build --only debug --only native
 quiet b1.log "the first no-change build"
 run b2.log build --only debug --only native
 quiet b2.log "the second no-change build"
+# (a build's case: a check compiles nothing, bats#812)
+rm -f build/bats_modules/ns.example/mine/src/util_dats.o.key
+run c7.log build --only debug --only native
+[ "$(count c7.log patsopt)" = 0 ] && [ "$(count c7.log cc)" = 1 ] || { echo "FAIL: a missing key did not make its object again, once"; cat c7.log; exit 1; }
 find build -type f -exec touch -d '2040-01-01 00:00:00' {} +
 run b3.log build --only debug --only native
 quiet b3.log "a build with every file of build/ in the future"

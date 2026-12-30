@@ -328,6 +328,57 @@ fn preprocess_one
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 datavtype emit_call =
   | EmitRan of ()
   | EmitNotCalled of ()
@@ -339,6 +390,14 @@ datavtype emit_call =
 
 
 fn emit_main (): emit_call
+
+
+
+
+
+
+
+
 
 
 
@@ -841,6 +900,8 @@ fn write_wasm_runtime_h(): int
 
 
 
+
+
 fn write_wasm_runtime_c(): int
 
 
@@ -878,7 +939,26 @@ fn write_wasm_runtime_c(): int
 
 
 
+
+
 fn write_wasm_stubs(): int
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -1475,18 +1555,10 @@ fn check_wasm_binary {l:agz}{n:pos}{m:nat | m <= n; m <= 524288}
 
 
 fn do_build {lt:agz}
-  (release: profile, build_target: target, to_c: !$A.borrow(byte, lt, 4096), tclen: int): void
+  (release: profile, build_target: target, extent: extent, to_c: !$A.borrow(byte, lt, 4096), tclen: int): void
 
 
-fn do_build_plain(release: profile, build_target: target): void
-
-
-
-
-
-
-
-
+fn do_build_plain(release: profile, build_target: target, extent: extent): void
 
 
 

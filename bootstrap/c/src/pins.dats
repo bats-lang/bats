@@ -1,11 +1,11 @@
-staload "./pins.sats"
+staload "./pins.sats" staload _ = "./bats_instances/pins.dats"
 staload BATS_SELF = "./pins.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* pins -- bats check-pins <file>...: the inputs of CI that move under a passing commit (bats-lang/bats#390) *)
 
 #include "share/atspre_staload.hats"
@@ -17,7 +17,7 @@ staload L = "list/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
 
 (* The byte at p of bv[0, n) *)
 fn read_byte {l:agz}{n:pos}{p:nat | p < n}

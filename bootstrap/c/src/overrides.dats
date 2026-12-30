@@ -1,11 +1,11 @@
-staload "./overrides.sats"
+staload "./overrides.sats" staload _ = "./bats_instances/overrides.dats"
 staload BATS_SELF = "./overrides.sats"
-staload "arith/src/lib.dats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "file/src/lib.dats"
-staload "result/src/lib.dats"
-staload "str/src/lib.dats"
+staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "str/src/lib.dats" staload _ = "str/src/bats_instances/lib.dats"
 (* overrides: no implement replaces what another package implements (overrides.md) *)
 
 #include "share/atspre_staload.hats"
@@ -17,9 +17,9 @@ staload F = "file/src/lib.sats"
 staload R = "result/src/lib.sats"
 staload S = "str/src/lib.sats"
 
-staload "helpers.sats"
-staload "lexer.sats"
-staload "validated.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "lexer.sats" staload _ = "bats_instances/lexer.dats"
+staload "validated.sats" staload _ = "bats_instances/validated.dats"
 
 (* the listing a file is in: the package's own or ./bats_modules (overrides.md) *)
 
@@ -68,6 +68,7 @@ staload "validated.sats"
 
 
 (* What a file says: its facts, each live in some builds *)
+
 
 
 
@@ -174,6 +175,7 @@ staload "validated.sats"
 
 
 
+
 (* an implement of another package's name that is refused (overrides.md) *)
 
 
@@ -190,6 +192,9 @@ staload "validated.sats"
 
 
 (* the hits of a project (overrides.md) *)
+
+
+(* the implements to find in a source: every one, or those a #pub implement shares *)
 
 
 (* where an implement of a name is in a source (overrides.md) *)
@@ -257,6 +262,9 @@ implement file_facts_free {k} (facts) = let
               val () = (case+ q of ~Unqualified() => () | ~QualifiedBy(a) => name_bytes_free(a))
               val () = name_bytes_free(name)
             in (case+ inst of ~NoInstance() => () | ~InstanceText(t) => name_bytes_free(t)) end
+          | ~SharesName(_, q, name) => let
+              val () = name_bytes_free(name)
+            in (case+ q of ~Unqualified() => () | ~QualifiedBy(a) => name_bytes_free(a)) end
           | ~UsesPackage(_, root, alias) => let
               val () = name_bytes_free(root)
             in name_bytes_free(alias) end
@@ -334,6 +342,7 @@ datavtype raw_fact(n:int) =
   | RawTemplate(n) of (variants_live, range(n))
   | RawTypeDecl(n) of (variants_live, range(n))
   | RawImplements(n) of (variants_live, range(n), range(n), range(n), range(n))
+  | RawShares(n) of (variants_live, range(n), range(n), range(n)) (* the #pub, the alias, the name *)
   | RawUses(n) of (variants_live, range(n), range(n))
   | RawAliases(n) of (variants_live, range(n), range(n))
   | RawStaloads(n) of (variants_live, range(n))
@@ -348,7 +357,7 @@ fun raw_facts_free {n:int}{k:nat} .<k>. (xs: raw_facts(n, k)): void =
   | ~raw_facts_cons(f, tl) => let
       val () = (case+ f of
         | ~RawDeclares(_, _) => () | ~RawTemplate(_, _) => () | ~RawTypeDecl(_, _) => ()
-        | ~RawImplements(_, _, _, _, _) => ()
+        | ~RawImplements(_, _, _, _, _) => () | ~RawShares(_, _, _, _) => ()
         | ~RawUses(_, _, _) => () | ~RawAliases(_, _, _) => () | ~RawStaloads(_, _) => ())
     in raw_facts_free(tl) end
 
@@ -671,6 +680,26 @@ fn staload_fact {l:agz}{n:pos}{m:nat | m <= n}{s,e:nat | s <= m; e <= m}{k:nat}
     else acc
   end
 
+(* the fact of a #pub implement whose #pub is at ps and whose code starts at cs: the name it shares, read from the
+   source as scan_code reads an implement's (keyword: share-instance) *)
+fn share_fact {l:agz}{n:pos}{k:nat}
+  (bv: !$A.borrow(byte, l, n), mx: int n, ps: spos(n), cs: spos(n), live: variants_live, acc: raw_facts(n, k))
+  : [k2:nat] raw_facts(n, k2) = let
+  val ns = head_skip(bv, mx, ident_stop(bv, mx, cs, mx), mx, 0)
+in
+  if ns >= mx then acc
+  else if is_ident_first(byte2int0($A.read<byte>(bv, ns))) then
+    raw_facts_cons(RawShares(live, @(ps, cs), @(ns, ns), @(ns, ident_stop(bv, mx, ns + 1, mx))), acc)
+  else if byte2int0($A.read<byte>(bv, ns)) <> 36 then acc
+  else let
+    val ae = ident_stop(bv, mx, ns + 1, mx)
+  in
+    if ae >= mx then acc
+    else if byte2int0($A.read<byte>(bv, ae)) <> 46 then acc
+    else raw_facts_cons(RawShares(live, @(ps, cs), @(ns + 1, ae), @(ae + 1, ident_stop(bv, mx, ae + 1, mx))), acc)
+  end
+end
+
 (* what one span adds to the facts (overrides.md) *)
 fn scan_one {l:agz}{n:pos}{k,j:nat}
   (bv: !$A.borrow(byte, l, n), mx: int n, sp: !span(n), next: !spans(n, j), live: variants_live,
@@ -697,6 +726,7 @@ fn scan_one {l:agz}{n:pos}{k,j:nat}
       val f = RawImplements(live, awaiting, @(as0, ae), @(ms, me), inst)
     in @(raw_facts_cons(f, acc), false, awaiting) end
     else @(acc, false, awaiting)
+  | SShareBegin(ps, cs) => let val acc2 = share_fact(bv, mx, ps, cs, live, acc) in @(acc2, false, awaiting) end
   | _ => @(acc, false, awaiting)
 
 fun scan_spans {l:agz}{n:pos}{k,j:nat} .<j>.
@@ -758,6 +788,13 @@ fn materialize {l:agz}{n:pos}{k:nat}
           | ~ReadNone() => finish_implement(bv, mx, live, Unqualified(), nm, inst, acc)
           | ~ReadOversized() => let val () = name_bytes_free(nm) in file_facts_cons(OversizedName(live), acc) end
           | ~ReadHere(a) => finish_implement(bv, mx, live, QualifiedBy(a), nm, inst, acc)))
+  | ~RawShares(live, _, alias, name) => (case+ read_name_of(bv, mx, name, false) of
+      | ~ReadNone() => acc
+      | ~ReadOversized() => file_facts_cons(OversizedName(live), acc)
+      | ~ReadHere(nm) => (case+ read_name_of(bv, mx, alias, false) of
+          | ~ReadNone() => file_facts_cons(SharesName(live, Unqualified(), nm), acc)
+          | ~ReadOversized() => let val () = name_bytes_free(nm) in file_facts_cons(OversizedName(live), acc) end
+          | ~ReadHere(a) => file_facts_cons(SharesName(live, QualifiedBy(a), nm), acc)))
   | ~RawUses(live, pkg, alias) => (case+ read_name_of(bv, mx, pkg, false) of
       | ~ReadNone() => acc
       | ~ReadOversized() => file_facts_cons(OversizedName(live), acc)
@@ -831,7 +868,7 @@ end
 
 fun sites_in {l:agz}{n:pos}{la:agz}{m:pos}{j,k:nat} .<j>.
   (bv: !$A.borrow(byte, l, n), mx: int n, xs: raw_facts(n, j), a: !$A.arr(byte, la, m), m: int m,
-   wanted_instance: !instance_text, acc: implement_sites(k)): [k2:nat] implement_sites(k2) =
+   wanted_instance: !instance_text, site_wanted: site_kind, acc: implement_sites(k)): [k2:nat] implement_sites(k2) =
   case+ xs of
   | ~raw_facts_nil() => acc
   | ~raw_facts_cons(f, tl) => let
@@ -840,8 +877,21 @@ fun sites_in {l:agz}{n:pos}{la:agz}{m:pos}{j,k:nat} .<j>.
             val @(kw_start, _) = kw
             val @(name_start, name_end) = name
           in
-            if ~variants_any(live) then acc
+            if (case+ site_wanted of EverySite() => false | SharedSite() => true) then acc
+            else if ~variants_any(live) then acc
             else if ~instance_range_is(bv, inst_range, wanted_instance) then acc
+            else if name_end - name_start <> m then acc
+            else if name_start + m > mx then acc
+            else if range_holds(bv, mx, name_start, a, m, 0)
+            then implement_sites_cons(ImplementSite(kw_start, name_start, name_end), acc)
+            else acc
+          end
+        | ~RawShares(live, keyword, _, name) => let
+            val @(kw_start, _) = keyword
+            val @(name_start, name_end) = name
+          in
+            if (case+ site_wanted of EverySite() => true | SharedSite() => false) then acc
+            else if ~variants_any(live) then acc
             else if name_end - name_start <> m then acc
             else if name_start + m > mx then acc
             else if range_holds(bv, mx, name_start, a, m, 0)
@@ -851,13 +901,13 @@ fun sites_in {l:agz}{n:pos}{la:agz}{m:pos}{j,k:nat} .<j>.
         | ~RawDeclares(_, _) => acc | ~RawTemplate(_, _) => acc | ~RawTypeDecl(_, _) => acc
         | ~RawUses(_, _, _) => acc
         | ~RawAliases(_, _, _) => acc | ~RawStaloads(_, _) => acc): [k2:nat] implement_sites(k2)
-    in sites_in(bv, mx, tl, a, m, wanted_instance, acc2) end
+    in sites_in(bv, mx, tl, a, m, wanted_instance, site_wanted, acc2) end
 
-implement implement_sites_of (source_bytes, source_length, source_size, wanted, wanted_length, wanted_instance) = let
+implement implement_sites_of (source_bytes, source_length, source_size, wanted, wanted_length, wanted_instance, site_wanted) = let
   val xs = lex_spans(source_bytes, source_length, source_size)
   val raws = scan_spans(source_bytes, source_size, xs, states_start(), false, @(0, 0), raw_facts_nil())
   val () = spans_free(xs)
-in sites_in(source_bytes, source_size, raws, wanted, wanted_length, wanted_instance, implement_sites_nil()) end
+in sites_in(source_bytes, source_size, raws, wanted, wanted_length, wanted_instance, site_wanted, implement_sites_nil()) end
 
 (* the record of a file's facts (validated.md, overrides.md) *)
 
@@ -909,6 +959,13 @@ fn put_implement (live: variants_live, q: !qualifier, name: !name_bytes, inst: !
   val () = put_name_nul(name, out)
 in (case+ inst of NoInstance() => put_empty_nul(out) | InstanceText(t) => put_name_nul(t, out)) end
 
+fn put_share (live: variants_live, q: !qualifier, name: !name_bytes,
+              out: !$B.builder_v >> $B.builder_v): void = let
+  val () = put_char_v(out, 72)
+  val () = put_char_v(out, live_byte(live))
+  val () = (case+ q of Unqualified() => put_empty_nul(out) | QualifiedBy(a) => put_name_nul(a, out))
+in put_name_nul(name, out) end
+
 (* the record body of the facts (overrides.md) *)
 fn put_fact (f: !file_fact, out: !$B.builder_v >> $B.builder_v): void =
   case+ f of
@@ -925,6 +982,7 @@ fn put_fact (f: !file_fact, out: !$B.builder_v >> $B.builder_v): void =
       val () = put_char_v(out, live_byte(live))
     in put_name_nul(name, out) end
   | ImplementsName(live, q, name, inst) => put_implement(live, q, name, inst, out)
+  | SharesName(live, q, name) => put_share(live, q, name, out)
   | UsesPackage(live, root, alias) => let
       val () = put_char_v(out, 85)
       val () = put_char_v(out, live_byte(live))
@@ -951,11 +1009,11 @@ fun put_facts {k:nat} .<k>. (facts: !file_facts(k), out: !$B.builder_v >> $B.bui
     in put_facts(tl, out) end
 
 (* What a record's tag byte stands for *)
-datatype fact_tag = TagTemplate | TagType | TagDeclares | TagImplements | TagUses | TagAliases | TagStaloads | TagOversized | TagUnknown
+datatype fact_tag = TagTemplate | TagType | TagDeclares | TagImplements | TagShares | TagUses | TagAliases | TagStaloads | TagOversized | TagUnknown
 
 fn tag_of (b: int): fact_tag =
   if b = 68 then TagDeclares() else if b = 84 then TagTemplate() else if b = 89 then TagType()
-  else if b = 73 then TagImplements()
+  else if b = 73 then TagImplements() else if b = 72 then TagShares()
   else if b = 85 then TagUses() else if b = 65 then TagAliases()
   else if b = 83 then TagStaloads() else if b = 79 then TagOversized() else TagUnknown()
 
@@ -1034,6 +1092,14 @@ fun parse_facts {l:agz}{n:pos}{m:nat | m <= n}{len:nat | len <= m}{off:nat | off
                 | ~FieldHere(f2, n2) => (case+ f2 of
                     | ~NameAbsent() => let val () = name_bytes_free(a) in @(false, acc) end
                     | ~NameHere(b) => parse_facts(bv, mx, len, n2, file_facts_cons(AliasesFile(live, a, b), acc))))))
+    | TagShares() => (case+ field_at(bv, mx, len, start) of
+        | ~FieldMissing() => @(false, acc)
+        | ~FieldHere(f1, n1) => (case+ field_at(bv, mx, len, n1) of
+            | ~FieldMissing() => let val () = free_maybe(f1) in @(false, acc) end
+            | ~FieldHere(f2, n2) => (case+ f2 of
+                | ~NameAbsent() => let val () = free_maybe(f1) in @(false, acc) end
+                | ~NameHere(nm) =>
+                  parse_facts(bv, mx, len, n2, file_facts_cons(SharesName(live, qualifier_of(f1), nm), acc)))))
     | TagImplements() => (case+ field_at(bv, mx, len, start) of
         | ~FieldMissing() => @(false, acc)
         | ~FieldHere(f1, n1) => (case+ field_at(bv, mx, len, n1) of
@@ -1327,6 +1393,11 @@ fn variants_union (a: variants_live, b: variants_live): variants_live =
   @{native= a.native || b.native, native_test= a.native_test || b.native_test,
     wasm= a.wasm || b.wasm, wasm_test= a.wasm_test || b.wasm_test}
 
+(* The builds of a that are not of b *)
+fn variants_without (a: variants_live, b: variants_live): variants_live =
+  @{native= a.native && ~b.native, native_test= a.native_test && ~b.native_test,
+    wasm= a.wasm && ~b.wasm, wasm_test= a.wasm_test && ~b.wasm_test}
+
 (* a way a file reaches another, as copies of its facts (overrides.md) *)
 datavtype binding =
   | BindUse of (variants_live, name_bytes (* alias *), name_bytes (* root *))
@@ -1358,7 +1429,7 @@ fun file_bindings {k,j:nat} .<k>. (facts: !file_facts(k), acc: bindings(j)): [j2
         | StaloadsFile(live, path) => bindings_cons(BindOpen(live, name_copy(path)), acc)
         | OversizedName(_) => acc
         | DeclaresName(_, _) => acc | DeclaresTemplate(_, _) => acc | DeclaresType(_, _) => acc
-        | ImplementsName(_, _, _, _) => acc): [j2:nat] bindings(j2)
+        | ImplementsName(_, _, _, _) => acc | SharesName(_, _, _) => acc): [j2:nat] bindings(j2)
     in file_bindings(tl, acc2) end
 
 (* The bindings of the file (own, lst, off) of the files scan *)
@@ -1405,6 +1476,61 @@ fun resolve_bindings {np:int}{kr,kf,k,j:nat} .<k>.
         | BindOpen(_, path) => add_found(resolve_text(roots, files, path), acc)): [j2:nat] file_refs(np, j2)
     in resolve_bindings(roots, files, tl, acc2) end
 
+(* Whether the bytes of a from i are the bytes of b from j, a's last .bats for .sats in b (as same_tail) *)
+fun same_rest {la,lb:agz}{m,z:pos}{i:nat | i <= m}{j:nat | j <= z} .<m - i>.
+  (a: !$A.arr(byte, la, m), m: int m, b: !$A.arr(byte, lb, z), z: int z, i: int i, j: int j): bool =
+  if i >= m then j >= z
+  else if j >= z then false
+  else let
+    val x = byte2int0($A.get<byte>(a, i))
+    val y = byte2int0($A.get<byte>(b, j))
+  in
+    if x = y || (i + 4 = m && x = 98 && y = 115) then same_rest(a, m, b, z, i + 1, j + 1) else false
+  end
+
+(* Where a staload path of a module of its own package starts, past each leading "./" and "../" *)
+fun past_dots {l:agz}{m:pos}{i:nat | i <= m} .<m - i>.
+  (a: !$A.arr(byte, l, m), m: int m, i: int i): [j:nat | j <= m] int j =
+  if i + 2 > m then i
+  else if byte2int0($A.get<byte>(a, i)) <> 46 then i
+  else if byte2int0($A.get<byte>(a, i + 1)) = 47 then past_dots(a, m, i + 2)
+  else if i + 3 > m then i
+  else if byte2int0($A.get<byte>(a, i + 1)) = 46 && byte2int0($A.get<byte>(a, i + 2)) = 47 then past_dots(a, m, i + 3)
+  else i
+
+(* Whether text names the module file_path (src/<module>.bats) of the package text is written in *)
+fn own_path_is (file_path: !name_bytes, text: !name_bytes): bool = let
+  val+ @NameBytes(a, m) = file_path
+  val+ @NameBytes(b, z) = text
+  val start = past_dots(b, z, 0)
+  val r = (if m < 4 then false else same_rest(a, m, b, z, 4, start)): bool
+  prval () = fold@(file_path)
+  prval () = fold@(text)
+in r end
+
+(* The module of the package owner that a staload in that package names (resolve_text finds another package's) *)
+fun find_own {np:int}{k:nat} .<k>.
+  (files: !project_files(np, k), owner: package_number(np), text: !name_bytes): found_file(np) =
+  case+ files of
+  | project_files_nil() => NoFile()
+  | project_files_cons(f, tl) => (case+ f of
+      | ProjectFile(pkg, lst, off, path, _) =>
+        if pkg = owner && own_path_is(path, text) then FoundFile(FileRef(pkg, lst, off))
+        else find_own(tl, owner, text))
+
+(* The modules of the package owner that the bindings bs reach, added to acc *)
+fun own_reached {np:int}{kf,k,j:nat} .<k>.
+  (files: !project_files(np, kf), owner: package_number(np), bs: !bindings(k), acc: file_refs(np, j))
+  : [j2:nat] file_refs(np, j2) =
+  case+ bs of
+  | bindings_nil() => acc
+  | bindings_cons(b, tl) => let
+      val acc2 = (case+ b of
+        | BindUse(_, _, _) => acc
+        | BindAlias(_, _, path) => add_found(find_own(files, owner, path), acc)
+        | BindOpen(_, path) => add_found(find_own(files, owner, path), acc)): [j2:nat] file_refs(np, j2)
+    in own_reached(files, owner, tl, acc2) end
+
 implement files_reached {np} (whole, by, through) = let
   val+ @Project(roots, files) = whole
   val+ FileRef(own, lst, off) = by
@@ -1433,6 +1559,7 @@ fun implements_in_facts {k:nat} .<k>.
         | ImplementsName(live, q, nm, other) => (case+ q of
             | Unqualified() => name_equal(nm, name) && variants_any(variants_meet(common, live)) && replaces(other, inst)
             | QualifiedBy(_) => false)
+        | SharesName(_, _, _) => false
         | DeclaresName(_, _) => false | DeclaresTemplate(_, _) => false | DeclaresType(_, _) => false
         | UsesPackage(_, _, _) => false
         | AliasesFile(_, _, _) => false | StaloadsFile(_, _) => false
@@ -1504,6 +1631,7 @@ fn dependency_fact (fact: file_fact): file_fact =
   | ~DeclaresTemplate(live, name) => DeclaresTemplate(dependency_live(live), name)
   | ~DeclaresType(live, name) => DeclaresType(dependency_live(live), name)
   | ~ImplementsName(live, q, name, inst) => ImplementsName(dependency_live(live), q, name, inst)
+  | ~SharesName(live, q, name) => SharesName(dependency_live(live), q, name)
   | ~UsesPackage(live, root, alias) => UsesPackage(dependency_live(live), root, alias)
   | ~AliasesFile(live, alias, path) => AliasesFile(dependency_live(live), alias, path)
   | ~StaloadsFile(live, path) => StaloadsFile(dependency_live(live), path)
@@ -1532,6 +1660,7 @@ fun has_oversized {k:nat} .<k>. (facts: !file_facts(k)): bool =
   | file_facts_cons(f, tl) => (case+ f of
       | OversizedName(_) => true
       | DeclaresName(_, _) => has_oversized(tl) | ImplementsName(_, _, _, _) => has_oversized(tl)
+      | SharesName(_, _, _) => has_oversized(tl)
       | DeclaresTemplate(_, _) => has_oversized(tl) | DeclaresType(_, _) => has_oversized(tl)
       | UsesPackage(_, _, _) => has_oversized(tl) | AliasesFile(_, _, _) => has_oversized(tl)
       | StaloadsFile(_, _) => has_oversized(tl))
@@ -1612,6 +1741,7 @@ fun queries_of_facts {np:int}{k,kb,j:nat} .<k>.
             else let val () = bindings_free(selected) in acc end
           end
           else acc
+        | SharesName(_, _, _) => acc
         | DeclaresName(_, _) => acc | DeclaresTemplate(_, _) => acc | DeclaresType(_, _) => acc
         | UsesPackage(_, _, _) => acc
         | AliasesFile(_, _, _) => acc | StaloadsFile(_, _) => acc
@@ -1638,7 +1768,7 @@ fun declared_in_facts {k:nat} .<k>.
       val acc2 = (case+ f of
         | DeclaresName(live, nm) => if ~template && name_equal(nm, name) then variants_union(acc, live) else acc
         | DeclaresTemplate(live, nm) => if template && name_equal(nm, name) then variants_union(acc, live) else acc
-        | ImplementsName(_, _, _, _) => acc | UsesPackage(_, _, _) => acc
+        | ImplementsName(_, _, _, _) => acc | SharesName(_, _, _) => acc | UsesPackage(_, _, _) => acc
         | DeclaresType(_, _) => acc
         | AliasesFile(_, _, _) => acc | StaloadsFile(_, _) => acc
         | OversizedName(_) => acc): variants_live
@@ -1663,7 +1793,7 @@ fun type_in_facts {k:nat} .<k>. (facts: !file_facts(k), name: !name_bytes, commo
       val here = (case+ f of
         | DeclaresType(live, nm) => name_equal(nm, name) && variants_any(variants_meet(common, live))
         | DeclaresName(_, _) => false | DeclaresTemplate(_, _) => false
-        | ImplementsName(_, _, _, _) => false | UsesPackage(_, _, _) => false
+        | ImplementsName(_, _, _, _) => false | SharesName(_, _, _) => false | UsesPackage(_, _, _) => false
         | AliasesFile(_, _, _) => false | StaloadsFile(_, _) => false
         | OversizedName(_) => false): bool
     in if here then true else type_in_facts(tl, name, common) end
@@ -1836,11 +1966,12 @@ fn orphan_check {np:int}{kr,kf,ka:nat}
 fn refusal_tag (why: !refusal): int =
   case+ why of
   | ReplacesImplement() => 1 | GivesNoInstance() => 2 | NamesNoType() => 3
-  | NotOwnType(_, _) => 4 | ImplementedTwice() => 5
+  | NotOwnType(_, _) => 4 | ImplementedTwice() => 5 | SharesFunction() => 6
 
 fn refusal_free (why: refusal): void =
   case+ why of
   | ~ReplacesImplement() => () | ~GivesNoInstance() => () | ~NamesNoType() => () | ~ImplementedTwice() => ()
+  | ~SharesFunction() => ()
   | ~NotOwnType(ty, root) => let val () = name_bytes_free(ty) in free_maybe(root) end
 
 implement foreign_hits_free {np}{k} (hits) = let
@@ -1981,14 +2112,110 @@ fun answer_queries {np:int}{kr,kf,k,h,ac:nat} .<k>.
           in r end): [h2,ac2:nat] @(foreign_hits(np, h2), accepted(np, ac2))
     in answer_queries(tl, roots, files, deny, acc2, seen2) end
 
+(* The builds in which a file among refs declares name (as a template when template is set), added to acc *)
+fun reached_live {np:int}{kf,k:nat} .<k>.
+  (refs: !file_refs(np, k), files: !project_files(np, kf), name: !name_bytes, template: bool, acc: variants_live): variants_live =
+  case+ refs of
+  | file_refs_nil() => acc
+  | file_refs_cons(r, tl) => let
+      val acc2 = (case+ r of FileRef(target, lst, off) => declared_live(files, target, lst, off, name, template, acc)): variants_live
+    in reached_live(tl, files, name, template, acc2) end
+
+(* Whether name is a program's entry point, which the prelude declares and which is no template *)
+fn entry_point (name: !name_bytes): bool = let
+  var main0_chars = @[char][5]('m', 'a', 'i', 'n', '0')
+  val main0_name = NameBytes($S.from_char_array(main0_chars, 5), 5)
+  var main_chars = @[char][4]('m', 'a', 'i', 'n')
+  val main_name = NameBytes($S.from_char_array(main_chars, 4), 4)
+  val r = (name_equal(name, main0_name) || name_equal(name, main_name)): bool
+  val () = name_bytes_free(main0_name)
+  val () = name_bytes_free(main_name)
+in r end
+
+(* acc, with the finding of a #pub implement of name in the file (owner, lst, off) when, in a build of common, the
+   file or one its name reaches declares name and none declares it as a template: a shared body is compiled only
+   where a template is instantiated, so a function's body would be in no object file (keyword: share-instance) *)
+fn answer_share {np:int}{kr,kf,kb,h:nat}
+  (roots: !package_roots(np, kr), files: !project_files(np, kf), all: !bindings(kb), owner: package_number(np), lst: listing,
+   off: path_offset, common: variants_live, q: !qualifier, name: !name_bytes, acc: foreign_hits(np, h))
+  : [h2:nat] foreign_hits(np, h2) = let
+  val none = @{native= false, native_test= false, wasm= false, wasm_test= false}: variants_live
+  val @(selected, _) = select_bindings(all, q, none, bindings_nil())
+  val foreign = resolve_bindings(roots, files, selected, file_refs_nil())
+  val reached = own_reached(files, owner, selected, foreign)
+  val () = bindings_free(selected)
+  val @(refs, entry) = (case+ q of
+    | Unqualified() => @(file_refs_cons(FileRef(owner, lst, off), reached), entry_point(name))
+    | QualifiedBy(_) => @(reached, false)): [k:nat] @(file_refs(np, k), bool)
+  val declared = reached_live(refs, files, name, false, none)
+  val templated = reached_live(refs, files, name, true, none)
+  val () = file_refs_free(refs)
+  val function = variants_meet(common, variants_without(declared, templated))
+in
+  if variants_any(function) || (entry && ~variants_any(templated)) then let
+    val whole_function = NoInstance()
+    val found = add_hit(acc, owner, lst, off, owner, lst, off, name, whole_function, SharesFunction(), true)
+    val () = (case+ whole_function of ~NoInstance() => () | ~InstanceText(t) => name_bytes_free(t)): void
+  in found end
+  else acc
+end
+
+(* the #pub implements of the project: the file, its builds, the qualifier and the name, and the file's bindings *)
+datavtype shares(np:int, k:int) =
+  | shares_nil(np, 0) of ()
+  | {j,kb:nat} shares_cons(np, j + 1) of (package_number(np), listing, path_offset, variants_live, qualifier, name_bytes,
+                                         bindings(kb), shares(np, j))
+
+(* the #pub implements among the facts of a file, added to acc *)
+fun shares_of_facts {np:int}{k,kb,j:nat} .<k>.
+  (facts: !file_facts(k), all: !bindings(kb), owner: package_number(np), lst: listing, off: path_offset, acc: shares(np, j))
+  : [j2:nat] shares(np, j2) =
+  case+ facts of
+  | file_facts_nil() => acc
+  | file_facts_cons(f, tl) => let
+      val acc2 = (case+ f of
+        | SharesName(live, q, name) =>
+          if variants_any(live) then
+            shares_cons(owner, lst, off, live, qualifier_copy(q), name_copy(name), bindings_copy(all, bindings_nil()), acc)
+          else acc
+        | ImplementsName(_, _, _, _) => acc | DeclaresName(_, _) => acc | DeclaresTemplate(_, _) => acc
+        | DeclaresType(_, _) => acc | UsesPackage(_, _, _) => acc | AliasesFile(_, _, _) => acc
+        | StaloadsFile(_, _) => acc | OversizedName(_) => acc): [j2:nat] shares(np, j2)
+    in shares_of_facts(tl, all, owner, lst, off, acc2) end
+
+fun shares_of_files {np:int}{k,j:nat} .<k>. (scan: !project_files(np, k), acc: shares(np, j)): [j2:nat] shares(np, j2) =
+  case+ scan of
+  | project_files_nil() => acc
+  | project_files_cons(f, tl) => (case+ f of
+      | ProjectFile(owner, lst, off, _, facts) => let
+          val all = file_bindings(facts, bindings_nil())
+          val acc2 = shares_of_facts(facts, all, owner, lst, off, acc)
+          val () = bindings_free(all)
+        in shares_of_files(tl, acc2) end)
+
+(* the findings of the #pub implements, which are freed *)
+fun answer_shares {np:int}{kr,kf,k,h:nat} .<k>.
+  (xs: shares(np, k), roots: !package_roots(np, kr), files: !project_files(np, kf), acc: foreign_hits(np, h))
+  : [h2:nat] foreign_hits(np, h2) =
+  case+ xs of
+  | ~shares_nil() => acc
+  | ~shares_cons(owner, lst, off, live, q, name, all, tl) => let
+      val acc2 = answer_share(roots, files, all, owner, lst, off, live, q, name, acc)
+      val () = bindings_free(all)
+      val () = name_bytes_free(name)
+      val () = (case+ q of ~Unqualified() => () | ~QualifiedBy(a) => name_bytes_free(a)): void
+    in answer_shares(tl, roots, files, acc2) end
+
 implement foreign_hits_of {np} (whole, deny) = let
   val+ @Project(roots, files) = whole
   val qs = queries_of_files(files, queries_nil())
   val @(hits, seen) = answer_queries(qs, roots, files, deny, foreign_hits_nil(), accepted_nil())
   val () = accepted_free(seen)
   val () = queries_free(qs)
+  val all_hits = answer_shares(shares_of_files(files, shares_nil()), roots, files, hits)
   prval () = fold@(whole)
-in hits end
+in all_hits end
+
 
 
 

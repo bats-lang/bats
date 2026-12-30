@@ -1,12 +1,12 @@
-staload "./check_push.sats"
+staload "./check_push.sats" staload _ = "./bats_instances/check_push.dats"
 staload BATS_SELF = "./check_push.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "file/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* check_push -- bats check-push [--repository <dir>]: the deterministic first-minute checks of a push, as one subcommand any app's pre-push hook calls (bats-lang/bats#575; keyword: check-push) *)
 
 #include "share/atspre_staload.hats"
@@ -19,10 +19,10 @@ staload L = "list/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats"
-staload "pins.sats"
-staload "merge_proof.sats"
-staload "_bats_built.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "pins.sats" staload _ = "bats_instances/pins.dats"
+staload "merge_proof.sats" staload _ = "bats_instances/merge_proof.dats"
+staload "_bats_built.sats" staload _ = "bats_instances/_bats_built.dats"
 
 (* ------------------------------------------------------------------ *)
 (* Reporting (keyword: check-push). A failed check says what it found on one line of stderr,
@@ -349,7 +349,7 @@ fn report_locks (result: locks_result): bool =
   | LocksPassed() => true
   | LocksPinUnreadable() => say_fix("restore .github/repository-version: the commit of bats-lang/repository-prototype that CI clones")
   | LocksPinNotCommit() => say_fix("write the commit of bats-lang/repository-prototype that CI clones in .github/repository-version, 40 lowercase hex digits")
-  | LocksNoRepository() => say_fix("name a clone of bats-lang/repository-prototype: bats check-push --repository <dir>, or BATS_REPOSITORY (an env file read by dotenv run)")
+  | LocksNoRepository() => say_fix("name a clone of bats-lang/repository-prototype: bats check-push --repository <dir>, or BATS_REPOSITORY (an env file read by bats with-env)")
   | LocksRepositoryLacksPin() => say_fix("fetch the commit into the clone: git -C <repository> fetch origin <the commit>")
   | LocksListingFailed() => say_fix("run bats check-push at the root of a git repository")
   | LocksListingTooLong() => say_fix("keep fewer bats.lock files in the tree, or run the checks of each directory of its own")
@@ -418,8 +418,8 @@ fn report_compiler (result: compiler_result): bool =
   | CompilerIsPin() => true
   | CompilerPinUnreadable() => say_fix("restore .github/bats-version: the commit of bats-lang/bats that CI builds")
   | CompilerPinNotCommit() => say_fix("write the commit of bats-lang/bats that CI builds in .github/bats-version, 40 lowercase hex digits")
-  | CompilerUnnamed() => say_fix("build the compiler of the commit of .github/bats-version with itself, in a checkout of bats at that commit: make -C bootstrap/c debug/bats, then BATS_COMMIT=<that commit> bootstrap/c/debug/bats build --repository <dir>, and put dist/debug first on PATH")
-  | CompilerOther() => say_fix("build the compiler of the commit of .github/bats-version with itself, in a checkout of bats at that commit: make -C bootstrap/c debug/bats, then BATS_COMMIT=<that commit> bootstrap/c/debug/bats build --repository <dir>, and put dist/debug first on PATH")
+  | CompilerUnnamed() => say_fix("build the compiler of the commit of .github/bats-version, in a checkout of bats at that commit: make -C bootstrap/c debug/bats, then bootstrap/c/debug/bats build-named --only debug --repository <dir>, and put dist/debug first on PATH")
+  | CompilerOther() => say_fix("build the compiler of the commit of .github/bats-version, in a checkout of bats at that commit: make -C bootstrap/c debug/bats, then bootstrap/c/debug/bats build-named --only debug --repository <dir>, and put dist/debug first on PATH")
 
 (* ------------------------------------------------------------------ *)
 (* Check 3, memory: BATS_PATSOPT_MEM_MB is what CI runs with (keyword: check-push) *)
@@ -453,8 +453,8 @@ in result end
 fn report_memory (result: memory_result): bool =
   case+ result of
   | MemoryIsCi() => true
-  | MemoryUnset() => say_fix("set BATS_PATSOPT_MEM_MB=4096 in the pushing shell (an env file read by dotenv run): a patsopt that needs more fails in CI as it does with this cap")
-  | MemoryOther() => say_fix("set BATS_PATSOPT_MEM_MB=4096 in the pushing shell (an env file read by dotenv run): a patsopt that needs more fails in CI as it does with this cap")
+  | MemoryUnset() => say_fix("set BATS_PATSOPT_MEM_MB=4096 in the pushing shell (an env file read by bats with-env): a patsopt that needs more fails in CI as it does with this cap")
+  | MemoryOther() => say_fix("set BATS_PATSOPT_MEM_MB=4096 in the pushing shell (an env file read by bats with-env): a patsopt that needs more fails in CI as it does with this cap")
 
 (* ------------------------------------------------------------------ *)
 

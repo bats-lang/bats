@@ -1,10 +1,10 @@
-staload "./setup.sats"
+staload "./setup.sats" staload _ = "./bats_instances/setup.dats"
 staload BATS_SELF = "./setup.sats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* setup -- what a CI job does after bats is built (bats-lang/bats#283):
    `bats clone-repository <commit>` and `bats record-commit <commit>`.
 
@@ -23,7 +23,7 @@ staload L = "list/src/lib.sats"
 staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 
-staload "helpers.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
 
 #define REPOSITORY_URL "https://github.com/bats-lang/repository-prototype.git"
 

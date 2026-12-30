@@ -225,7 +225,124 @@ staload "lexer.sats"
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 datatype module_owner = ProjectModule | DependencyModule
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -529,7 +646,7 @@ datatype module_owner = ProjectModule | DependencyModule
 
 fn collect_tests {ls:agz}{ns:pos}{k:nat}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   out: !$B.builder_v >> $B.builder_v): int
+   out: !$B.builder_v >> $B.builder_v): [r:nat] int r
 
 
 
@@ -609,8 +726,10 @@ fn collect_tests {ls:agz}{ns:pos}{k:nat}
 
 fn do_emit {ls:agz}{ns:pos}{k:nat}
   (src: !$A.borrow(byte, ls, ns), src_max: int ns, xs: !spans(ns, k),
-   build_target: target, owner: module_owner, is_unsafe: bool, sats: !$B.sized_rope, dats: !$B.sized_rope
-  ): @(int, int)
+   build_target: target, owner: module_owner, is_unsafe: bool, sats: !$B.sized_rope, dats: !$B.sized_rope, inst: !$B.sized_rope
+  ): @(int, int, bool)
+
+
 
 
 

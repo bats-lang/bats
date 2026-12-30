@@ -40,6 +40,7 @@ pin() { # <name>: the quoted value of the pin's #define
 name=$(pin ATS2_NAME)
 sha=$(pin ATS2_SHA256)
 url=$(pin ATS2_URL)
+second=$(pin ATS2_SECOND_URL)
 [ ${#sha} -eq 64 ] || fail "the pin's sha256 is '$sha'"
 case $url in https://*"/$name.tgz") ;; *) fail "the pin's url is '$url'" ;; esac
 unset BATS_SLOTS BATS_LOCK_DIR BATS_SLOT_HELD
@@ -52,12 +53,15 @@ cat > "$FAKE/curl" <<SH
 #!/bin/sh
 echo "curl \$*" >> "$TMP/calls"
 out=
-while [ \$# -gt 0 ]; do [ "\$1" = -o ] && out=\$2; shift; done
-case \$(cat "$TMP/curl-mode") in
+mode=second-mode
+while [ \$# -gt 0 ]; do [ "\$1" = -o ] && out=\$2; [ "\$1" = "$url" ] && mode=curl-mode; shift; done
+[ -f "$TMP/\$mode" ] || mode=curl-mode
+case \$(cat "$TMP/\$mode") in
   real) [ -f "$TMP/curl-sleep" ] && sleep 2; cp "$TMP/real.tgz" "\$out" ;;
   modified) cp "$TMP/modified.tgz" "\$out" ;;
   junk) echo not a tarball > "\$out" ;;
   fail) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;
+  unavailable) echo "curl: (22) The requested URL returned error: 503" >&2; exit 22 ;;
 esac
 SH
 cat > "$FAKE/make" <<SH
@@ -86,6 +90,7 @@ run && fail "a modified but valid tarball was installed"
 grep -q "not the pinned" "$TMP/out" || fail "the modified tarball is not refused for its digest"
 [ ! -e "$H/.bats/ats2" ] && leftovers || fail "a modified tarball left files"
 grep -q '^make' "$TMP/calls" && fail "make ran on a modified tarball"
+[ "$(grep -c '^curl' "$TMP/calls")" = 1 ] || fail "the second address was asked after the first one answered"
 ok "a valid tarball with one file changed is refused"
 
 echo junk > "$TMP/curl-mode"; echo ok > "$TMP/make-mode"
@@ -101,6 +106,35 @@ newhome nodownload
 run && fail "a failed download was installed"
 [ ! -e "$H/.bats/ats2" ] && leftovers || fail "a failed download left files"
 ok "a failed download installs nothing"
+
+# the second address (keyword: ats2 made whole): asked when the first gives no file, and the pin judges its bytes
+asked() { grep '^curl' "$TMP/calls" | grep -oF -e "$url" -e "$second"; }
+echo unavailable > "$TMP/curl-mode"
+echo real > "$TMP/second-mode"
+newhome second
+run || { cat "$TMP/out"; fail "the first address failed and the second one's pinned bytes were not installed"; }
+[ "$(cat "$H/.bats/ats2/.bats-ats2")" = "$name $sha" ] && [ -x "$H/.bats/ats2/bin/patsopt" ] && leftovers || fail "the install from the second address is wrong"
+[ "$(asked)" = "$(printf '%s\n%s' "$url" "$second")" ] || { cat "$TMP/calls"; fail "the addresses asked are not the first, then the second"; }
+case $second in https://*"/$name.tgz") ;; *) fail "the pin's second url is '$second'" ;; esac
+[ "$(echo "$second" | cut -d/ -f3)" != "$(echo "$url" | cut -d/ -f3)" ] || fail "both addresses are on one host"
+ok "the first address answers 503 and the second serves the pinned bytes: installed"
+
+echo modified > "$TMP/second-mode"
+newhome second-modified
+run && fail "other bytes from the second address were installed"
+grep -q "not the pinned" "$TMP/out" || { cat "$TMP/out"; fail "the second address's bytes are not refused for their digest"; }
+[ ! -e "$H/.bats/ats2" ] && leftovers || fail "a refused download from the second address left files"
+grep -q '^make' "$TMP/calls" && fail "make ran on a refused download from the second address"
+ok "the first address answers 503 and the second serves other bytes: refused for the digest"
+
+echo unavailable > "$TMP/second-mode"
+newhome second-unavailable
+run && fail "an install with no address answering succeeded"
+grep -qF "error: both addresses failed to give the ATS2 tarball ($url and $second): nothing was installed" "$TMP/out" || { cat "$TMP/out"; fail "it is not said that both addresses failed"; }
+[ "$(grep -c "returned error: 503" "$TMP/out")" = 2 ] || { cat "$TMP/out"; fail "what curl said of each address is not shown"; }
+[ ! -e "$H/.bats/ats2" ] && leftovers || fail "two failed downloads left files"
+rm -f "$TMP/second-mode"
+ok "both addresses answer 503: both are said to have failed, and nothing is installed"
 
 echo real > "$TMP/curl-mode"; echo fail > "$TMP/make-mode"
 newhome nobuild

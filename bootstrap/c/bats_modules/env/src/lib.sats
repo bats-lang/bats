@@ -57,6 +57,35 @@ fn stderr_is_terminal (): bool
 
 
 
+fn uid_real (): uint
+
+
+fn uid_effective (): uint
+
+
+
+datavtype sudo_uid =
+  | SudoUid of uint
+  | SudoUnset
+  | SudoMalformed
+
+fn sudo_uid_read (): sudo_uid
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

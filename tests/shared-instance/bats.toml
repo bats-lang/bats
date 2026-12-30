@@ -1,0 +1,14 @@
+[package]
+name = "shared-instance"
+kind = "bin"
+
+[dependencies]
+"array" = ""
+"arith" = ""
+"builder" = ""
+"driver" = { path = "../driver" }
+"env" = ""
+"file" = ""
+"list" = ""
+"process" = ""
+"result" = ""

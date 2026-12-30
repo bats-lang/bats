@@ -1,11 +1,11 @@
-staload "./recursion.sats"
+staload "./recursion.sats" staload _ = "./bats_instances/recursion.dats"
 staload BATS_SELF = "./recursion.sats"
-staload "arith/src/lib.dats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "file/src/lib.dats"
-staload "result/src/lib.dats"
-staload "str/src/lib.dats"
+staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "str/src/lib.dats" staload _ = "str/src/bats_instances/lib.dats"
 (* recursion -- no call cycle through an implement
 
    A metric cannot be given to a function declared in a .sats, so the
@@ -29,8 +29,8 @@ staload F = "file/src/lib.sats"
 staload R = "result/src/lib.sats"
 staload S = "str/src/lib.sats"
 
-staload "helpers.sats"
-staload "lexer.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "lexer.sats" staload _ = "bats_instances/lexer.dats"
 
 #define RMAX 524288
 
@@ -258,44 +258,61 @@ fn joined {n:pos}{l:agz}{p:nat | p < n} (bv: !$A.borrow(byte, l, n), p: int p): 
     val c = rb(bv, p - 1)
   in is_ident_byte(c) || c = 39 || c = 46 || c = 36 end
 
+(* What comes right before code: the #pub of a shared implement, whose first word begins a definition as a word at
+   the start of a line does (keyword: share-instance), or anything else *)
+datatype code_before = AfterSharedPub | AfterOther
+
+(* Whether a word at p, with before right before it, is where a definition may begin *)
+fn definition_start {n:pos}{l:agz}{p:nat | p < n}
+  (bv: !$A.borrow(byte, l, n), p: int p, before: code_before): bool =
+  case+ before of
+  | AfterSharedPub() => true
+  | AfterOther() => line_start(bv, p)
+
 (* The definitions and identifiers of the code src[p, e) *)
 fun scan_code {n:pos}{l:agz}{k,m:nat}{p,e:nat | p <= e; e <= n} .<e - p>.
-  (bv: !$A.borrow(byte, l, n), sn: int n, p: int p, e: int e, st: found(n, k, m), fi: spos(RMAX))
+  (bv: !$A.borrow(byte, l, n), sn: int n, p: int p, e: int e, before: code_before, st: found(n, k, m), fi: spos(RMAX))
   : [k2,m2:nat | m2 - m == k2 - k] found(n, k2, m2) =
   if p >= e then st
-  else if ~is_ident_start(rb(bv, p)) then scan_code(bv, sn, p + 1, e, st, fi)
-  else if joined(bv, p) then scan_code(bv, sn, ident_end(bv, p + 1, e), e, st, fi)
+  else if ~is_ident_start(rb(bv, p)) then scan_code(bv, sn, p + 1, e, AfterOther(), st, fi)
+  else if joined(bv, p) then scan_code(bv, sn, ident_end(bv, p + 1, e), e, AfterOther(), st, fi)
   else let
     val q = ident_end(bv, p + 1, e)
-    val kind = (if line_start(bv, p) then def_kind(bv, sn, p, q) else NoDefinition()): definition
+    val kind = (if definition_start(bv, p, before) then def_kind(bv, sn, p, q) else NoDefinition()): definition
   in
     if (case+ kind of NoDefinition() => false | _ => true) then let
       val @(st2, r) = start_def(bv, st, kind, p, q, e, fi)
-    in scan_code(bv, sn, r, e, st2, fi) end
-    else scan_code(bv, sn, q, e, add_occ(st, p, q), fi)
+    in scan_code(bv, sn, r, e, AfterOther(), st2, fi) end
+    else scan_code(bv, sn, q, e, AfterOther(), add_occ(st, p, q), fi)
   end
 
 (* The definitions and identifiers of the span sp: code is read, a
    comment, string, qualified name or construct is not, and anything
-   else (a #pub declaration, a #use, a $UNSAFE block, a block's begin or
-   end) ends the definition being read *)
+   else (a #pub declaration, a #use, a $UNSAFE block, a block's or a
+   shared implement's begin or end) ends the definition being read *)
 fn scan_span {n:pos}{l:agz}{k,m:nat}
-  (bv: !$A.borrow(byte, l, n), sn: int n, sp: !span(n), st: found(n, k, m), fi: spos(RMAX))
+  (bv: !$A.borrow(byte, l, n), sn: int n, sp: !span(n), before: code_before, st: found(n, k, m), fi: spos(RMAX))
   : [k2,m2:nat | m2 - m == k2 - k] found(n, k2, m2) =
   case+ sp of
   | SPass(s, e, verbatim) =>
-    if verbatim then st else scan_code(bv, sn, s, e, st, fi)
+    if verbatim then st else scan_code(bv, sn, s, e, before, st, fi)
   | SQual(_, _, _, _, _, _) => st
   | SConstruct(_, _) => st
   | SLexError(_, _, _, _, _) => st
   | _ => end_def(st, fi)
 
+(* What the span after sp comes right after *)
+fn before_next {n:int} (sp: !span(n)): code_before =
+  case+ sp of
+  | SShareBegin(_, _) => AfterSharedPub()
+  | _ => AfterOther()
+
 fun scan_spans {n:pos}{l:agz}{k,m:nat}{j:nat} .<j>.
-  (bv: !$A.borrow(byte, l, n), sn: int n, xs: !spans(n, j), st: found(n, k, m), fi: spos(RMAX))
+  (bv: !$A.borrow(byte, l, n), sn: int n, xs: !spans(n, j), before: code_before, st: found(n, k, m), fi: spos(RMAX))
   : [k2,m2:nat | m2 - m == k2 - k] found(n, k2, m2) =
   case+ xs of
   | spans_nil() => st
-  | spans_cons(sp, tl) => scan_spans(bv, sn, tl, scan_span(bv, sn, sp, st, fi), fi)
+  | spans_cons(sp, tl) => scan_spans(bv, sn, tl, before_next(sp), scan_span(bv, sn, sp, before, st, fi), fi)
 
 (* ============================================================
    The package's files
@@ -561,7 +578,7 @@ fn scan_file {lp:agz}{np:pos}{path_mark:nat | path_mark <= np}{l:agz}{n:pos}{m:n
     : [k:nat] @(found(n, k, name_count + k), bool)
   val final_state = (if hit then memo_state else let
       val xs = lex_spans(bytes_view, len, source_size)
-      val scanned_state = scan_spans(bytes_view, source_size, xs, memo_state, file_index)
+      val scanned_state = scan_spans(bytes_view, source_size, xs, AfterOther(), memo_state, file_index)
       val () = spans_free(xs)
     in end_def(scanned_state, file_index) end): [k:nat] found(n, k, name_count + k)
   val memo2 = scans_keep(memo, remember, hit, path_view, path_mark, bytes_view, source_size,
