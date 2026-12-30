@@ -3,6 +3,7 @@
 #include "share/atspre_staload.hats"
 
 staload "mutate.sats"
+staload "check_bound.sats"
 
 (* A module in memory, a diff and a shard; two checks through a memo (keyword: mutate tests) *)
 
@@ -33,5 +34,69 @@ fn test_shard_second (): bool =
 
 (* A second run with the same memo runs no check (keyword: mutate tests) *)
 fn test_memo_second_run_no_check (): bool = mutate_memo_fixture("build/mutate-tests-memo") = 0
+
+(* A check that sleeps past its time is the time constructor, and is gone when it is answered: its last command
+   never runs (keyword: check bound) *)
+fn test_check_bound_past_time (): bool = let
+  val ended = check_bound_fixture("rm -f build/.check-bound-end; sleep 8; echo > build/.check-bound-end", 1, 4096)
+  val timed = (case+ ended of
+    | ~CheckPastTime(seconds) => seconds = 1
+    | ~CheckEnded(_) => false
+    | ~CheckPastOutput(_) => false
+    | ~CheckNotStarted() => false
+    | ~CheckLost() => false): bool
+in timed && check_bound_status("test ! -e build/.check-bound-end") = 0 end
+
+(* A check that goes on writing is the output constructor long before its time, and is gone when it is answered
+   (keyword: check bound) *)
+fn test_check_bound_past_output (): bool = let
+  val ended = check_bound_fixture("rm -f build/.check-bound-end; for i in 1 2 3 4 5 6 7 8; do echo 0123456789; sleep 1; done; echo > build/.check-bound-end", 60, 25)
+  val flooded = (case+ ended of
+    | ~CheckPastOutput(output_bytes) => output_bytes = 25
+    | ~CheckEnded(_) => false
+    | ~CheckPastTime(_) => false
+    | ~CheckNotStarted() => false
+    | ~CheckLost() => false): bool
+in flooded && check_bound_status("test ! -e build/.check-bound-end") = 0 end
+
+(* One that ended before a look, over the output bound, is past it too (keyword: check bound) *)
+fn test_check_bound_output_at_the_end (): bool =
+  case+ check_bound_fixture("echo 0123456789", 60, 10) of
+  | ~CheckPastOutput(output_bytes) => output_bytes = 10
+  | ~CheckEnded(_) => false
+  | ~CheckPastTime(_) => false
+  | ~CheckNotStarted() => false
+  | ~CheckLost() => false
+
+(* One within both bounds, the last byte allowed included, is the check that ended, with its status or its
+   signal's (keyword: check bound) *)
+fn test_check_bound_within_both (): bool =
+  check_bound_status("echo 012345678; exit 7") = 7 && check_bound_status("kill -9 $$") = 137
+
+(* A stopped check leaves no memo entry, and its module is checked no further and written back
+   (keyword: check bound) *)
+fn stopped_once (run: bound_run): bool = run.stopped = 1 && ~run.kept && run.back
+
+fn test_check_bound_no_memo_past_time (): bool = stopped_once(mutate_bound_fixture("sleep 8", 1, 4096))
+
+fn test_check_bound_no_memo_past_output (): bool = stopped_once(mutate_bound_fixture("echo 0123456789", 60, 10))
+
+(* The control: a check within both bounds is kept (keyword: check bound) *)
+fn test_check_bound_memo_within_both (): bool = let
+  val run = mutate_bound_fixture("exit 1", 60, 4096)
+in run.stopped = 0 && run.kept && run.back end
+
+(* The controls pass, the first mutant written in place is stopped, and no other check runs
+   (keyword: check bound) *)
+fn test_check_bound_in_place (): bool = let
+  val run = mutate_bound_fixture("if [ -e build/mutate-bound/first ]; then echo 0123456789; else echo > build/mutate-bound/first; fi", 60, 10)
+in run.stopped = 1 && run.kept && run.back end
+
+(* The verdicts: the module, the bound and the last line of the output (keyword: check bound) *)
+fn test_check_bound_timeout_line (): bool =
+  mutate_verdict_fixture(false, 1800, "one\ntwo\n\n", "TIMEOUT   src/x.bats: a check ran past 1800 s; its last line: two\n")
+
+fn test_check_bound_flood_line (): bool =
+  mutate_verdict_fixture(true, 16777216, "", "FLOOD     src/x.bats: a check wrote more than 16777216 bytes; its last line: no output\n")
 
 end
