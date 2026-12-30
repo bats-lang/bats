@@ -250,7 +250,7 @@ fn play_build (t: !$D.test, src: !$D.bytes, commit: !$D.bytes): void = let
   val () = $D.bytes_free(release)
 in $D.case_ok(t, "one call builds the compiler of the commit") end
 
-(* quire's pre-push check 3 (scripts/pre-push.py, check_compiler): bats.pin beside the binary is one line, "<commit>
+(* quire's pre-push check 3 (tests/static/lints/src/bin/pre_push.bats): bats.pin beside the binary is one line, "<commit>
    <sha256>", the sha256 the binary's and the commit the pin. It is compared through sha256sum's line "<sha256>
    <path>": "<commit> " then that line is "<the record's line>  <path>" exactly when the record names both *)
 fn play_record (t: !$D.test, binary: !$D.bytes, record: !$D.bytes, commit: !$D.bytes): void = let
