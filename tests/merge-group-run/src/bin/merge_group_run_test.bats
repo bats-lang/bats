@@ -79,23 +79,6 @@ fn exact_path (b: $B.builder_v): [l:agz][n:pos | n <= 524289] @($A.arr(byte, l, 
   val () = $A.free<byte>($A.thaw<byte>(fz))
 in @(grown, len + 1) end
 
-(* The builder's text as a NUL-terminated path for spawn: the NUL is the byte after the text *)
-fn spawn_path (b: $B.builder_v)
-  : [l:agz][n:pos][cs:$A.cells][k:nat | k < n] ($P.NUL_AT(cs, n, k) | $A.barr(l, n, cs), int k) = let
-  val @(small, len) = $B.into_arr(b)
-  val grown = $A.alloc<byte>(len + 1)
-  val @(fz, bv) = $A.freeze<byte>(small)
-  val @(text, rest) = $A.borrow_split<byte>(fz, bv, len)
-  val () = $A.write_borrow(grown, 0, text, len)
-  val () = $A.drop<byte>(fz, $A.borrow_join<byte>(fz, text, rest))
-  val () = $A.free<byte>($A.thaw<byte>(fz))
-  val (cells | a) = $A.barr_of_arr(grown)
-  val (set | a) = $A.barr_set(a, len, 0)
-  prval len_ok = $A.setc_len(set, cells)
-  prval nul_ok = $A.setc_nth_same(set)
-  prval nul = $P.NUL_mk(len_ok, nul_ok)
-in (nul | a, len) end
-
 (* ============================================================
    Files: the process package has no working directory, so this process
    enters the directory and the children inherit it
@@ -248,20 +231,15 @@ end
 (* The program as a NUL-terminated path for spawn, copied from bv[0, len) *)
 fn spawn_path_from {l:agz}{n:pos}{m:nat | m <= n; m <= 524288} (bv: !$A.borrow(byte, l, n), len: int m)
   : [lg:agz][ng:pos][cs:$A.cells][k:nat | k < ng] ($P.NUL_AT(cs, ng, k) | $A.barr(lg, ng, cs), int k) = let
-  fun fill {l:agz}{n:pos}{m:nat | m <= n}{lg:agz}{ng:pos | m < ng}{j:nat | j <= m} .<m - j>.
-    (src: !$A.borrow(byte, l, n), dst: !$A.arr(byte, lg, ng), len: int m, j: int j): void =
+  fun fill {l:agz}{n:pos}{m:nat | m <= n; m <= $B.BUILDER_CAP}{j:nat | j <= m} .<m - j>.
+    (src: !$A.borrow(byte, l, n), dst: !$B.builder(j) >> $B.builder(m), len: int m, j: int j): void =
     if j >= len then ()
     else let
-      val () = $A.set<byte>(dst, j, $A.int2byte($AR.low_byte(byte2int0($A.read<byte>(src, j)))))
+      val () = $B.put_byte(dst, $AR.low_byte(byte2int0($A.read<byte>(src, j))))
     in fill(src, dst, len, j + 1) end
-  val grown = $A.alloc<byte>(len + 1)
-  val () = fill(bv, grown, len, 0)
-  val (cells | a) = $A.barr_of_arr(grown)
-  val (set | a) = $A.barr_set(a, len, 0)
-  prval len_ok = $A.setc_len(set, cells)
-  prval nul_ok = $A.setc_nth_same(set)
-  prval nul = $P.NUL_mk(len_ok, nul_ok)
-in (nul | a, len) end
+  var text = $B.create()
+  val () = fill(bv, text, len, 0)
+in $P.path_of_builder_proved(text) end
 
 fn prerr_bytes {l:agz}{n:pos}{m:nat | m <= n} (bv: !$A.borrow(byte, l, n), len: int m): void = let
   fun loop {l:agz}{n:pos}{m:nat | m <= n}{i:nat | i <= m} .<m - i>.

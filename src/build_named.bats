@@ -12,7 +12,6 @@
 
 staload "helpers.sats"
 staload "pins.sats"
-staload "fixture_shards.sats"
 
 (* What the arguments say: debug and release named by --only (neither: both), and the repository cmd[at, to), or at < 0 *)
 datavtype named_args =
@@ -106,7 +105,7 @@ fn run_build {lc,lh:agz}
   val () = bput_v(named, "BATS_COMMIT=")
   val () = copy_to_builder_v(commit, 0, 40, 4096, named)
   val extra = $L.list_vt_cons(mk_arg(named), $L.list_vt_nil())
-  val (nul | exec, _) = spawn_path(program)
+  val (nul | exec, _) = $P.path_of_builder_proved(program)
   val @(fz, bv) = $A.barr_freeze(exec)
   val spawned = spawn_child_with(nul | bv, argv, extra, $P.dev_null(), $P.inherit(), $P.inherit())
   val status = (case+ spawned of

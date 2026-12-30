@@ -293,7 +293,7 @@ static inline atstype_ptr atspre_add_ptr1_bsz(atstype_ptr base, atstype_size nby
 #undef BATS_FN1
 #undef BATS_FN2
 
-/* Memory: blocks are the C library's (wasm: the runtime's own). */
+/* Memory: blocks are the C library's (wasm: the runtime's own malloc behind bats_alloc, which traps (wasm unreachable, no import) on a refused one). */
 #define ATS_MALLOC(nbytes) bats_alloc(nbytes)
 #define ATS_MFREE(block) free(block)
 #define atspre_cloptr_free(clo) ATS_MFREE(clo)

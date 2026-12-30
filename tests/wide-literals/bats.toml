@@ -1,0 +1,14 @@
+[package]
+name = "wide-literals"
+kind = "bin"
+
+[dependencies]
+"array" = ""
+"arith" = ""
+"builder" = ""
+"driver" = { path = "../driver" }
+"env" = ""
+"file" = ""
+"list" = ""
+"process" = ""
+"result" = ""

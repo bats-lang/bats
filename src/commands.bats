@@ -315,7 +315,7 @@ in
     (* The runner is built as any binary, but not announced *)
     val q = is_quiet()
     val () = set_quiet(true)
-    val () = do_build_plain(Debug(), (if wasm then Wasm() else Native()): target)
+    val () = do_build_plain(Debug(), (if wasm then Wasm() else Native()): target, ThroughLink())
     val () = set_quiet(q)
     val back = chdir_to("../..")
   in
@@ -1080,11 +1080,11 @@ implement do_upload {lr} (repo, rplen) =
 implement do_completions(target) =
   case+ target of
   | Bash() =>
-    print_string "# bash completions\ncomplete -W 'build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins merge-proof pins-check check-push completions with-env fixtures fixture-shards' bats\n"
+    print_string "# bash completions\ncomplete -W 'build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins lint merge-proof pins-check check-push completions with-env fixtures fixture-shards' bats\n"
   | Zsh() =>
-    print_string "#compdef bats\n_bats_cmds=(build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins merge-proof pins-check check-push completions with-env fixtures fixture-shards)\ncompadd $_bats_cmds\n"
+    print_string "#compdef bats\n_bats_cmds=(build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins lint merge-proof pins-check check-push completions with-env fixtures fixture-shards)\ncompadd $_bats_cmds\n"
   | Fish() =>
-    print_string "# fish completions\nfor c in build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins merge-proof pins-check check-push completions with-env fixtures fixture-shards; complete -c bats -n __fish_use_subcommand -a $c; end\n"
+    print_string "# fish completions\nfor c in build check clean lock run test tree add remove upload init ats2 clone-repository record-commit check-pins lint merge-proof pins-check check-push completions with-env fixtures fixture-shards; complete -c bats -n __fish_use_subcommand -a $c; end\n"
 
 (* Check if a file exists by trying to open it *)
 
@@ -1640,7 +1640,7 @@ fun prerr_names {ln:agz}{nn:pos}{nl:nat | nl <= nn}{s:nat | s <= nl} .<nl - s>.
    program run holds nothing: a server run with bats run does not stop
    the project from being built meanwhile *)
 implement do_run {lb,le} (release, bin, blen, extra, elen, lk) = let
-  val () = do_build_plain(release, Native())
+  val () = do_build_plain(release, Native(), ThroughLink())
   val () = project_lock_release(lk)
   (* The binaries the build produced, NUL-terminated, in name order *)
   var names: $B.builder_v = $B.create()
@@ -1671,7 +1671,7 @@ implement do_run {lb,le} (release, bin, blen, extra, elen, lk) = let
   val chosen = (case+ choice of NoBinary() => false | _ => true): bool
   val () = $A.drop<byte>(fz_n, bv_n)
   val () = $A.free<byte>($A.thaw<byte>(fz_n))
-  val (nul_ea | exec_a, exec_len) = path_of_builder(cmd)
+  val (nul_ea | exec_a, exec_len) = $P.path_of_builder_proved(cmd)
   val @(fz_ea, bv_ea) = $A.barr_freeze(exec_a)
 in
   if ~chosen then let
@@ -1698,7 +1698,8 @@ in
 end
 
 (* ============================================================
-   do_check: preprocess + patsopt, no cc/link
+   do_check: the .bats emitted, patsopt and bats's own checks; no C preprocessed, no object, no link
+   (bats#812, keyword: check compiles nothing)
    ============================================================ *)
 
 #pub fn do_check(): void
@@ -1708,12 +1709,13 @@ implement do_check() = let
   (* Check mode: the project's $UNITTEST blocks are type-checked too (Rust:
      build::check preprocesses with check_mode); a dependency's are not (keyword: dependency tests) *)
   val () = set_test_mode(true)
-  val () = do_build_plain(Debug(), Native())
-  val () = do_build_plain(Debug(), Wasm())
+  val () = do_build_plain(Debug(), Native(), CheckOnly())
+  val () = do_build_plain(Debug(), Wasm(), CheckOnly())
   val () = set_test_mode(false)
   (* A seed project's C is built again without the $UNITTEST blocks, which the seed does not
-     have, and compiled against the runtime header alone (runtime-header keyword, bats#624) *)
-  val () = (if read_seed_flag() then do_build_plain(Debug(), Native()) else ())
+     have, and read by clang -fsyntax-only against the runtime header alone, which makes no object
+     (runtime-header keyword, bats#624) *)
+  val () = (if read_seed_flag() then do_build_plain(Debug(), Native(), CheckOnly()) else ())
 in
   (* The error is already reported, as Rust's check reports it *)
   if has_build_err() then ()

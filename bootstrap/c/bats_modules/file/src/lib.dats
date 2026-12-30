@@ -1,8 +1,8 @@
-staload "./lib.sats"
+staload "./lib.sats" staload _ = "./bats_instances/lib.dats"
 staload BATS_SELF = "./lib.sats"
-staload "array/src/lib.dats"
-staload "arith/src/lib.dats"
-staload "result/src/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
 (* file -- POSIX file I/O with linear type safety *)
 (* Linear fd must be closed exactly once. Reads/writes through arrays. *)
 (* Returns result/option types -- errors cannot be ignored. *)

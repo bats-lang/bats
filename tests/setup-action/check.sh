@@ -244,7 +244,7 @@ apt_mutant failed-update-stops 'if ! sudo apt-get update -q; then' 'sudo apt-get
 
 # The fetch of the pinned bats commit (bats#708, keyword: fetch-retry): the text between `# fetch-retry begin` and
 # `# fetch-retry end` of the action runs here with stand-ins for sleep and git, the git one refusing as a runner
-# that github.com answers 403 does.
+# that github.com answers 403 does. The loop is attempts.sh of the action's directory, which the clone and the fetch-commit program below run too.
 {
   inside=0
   while IFS= read -r line || [ -n "$line" ]; do
@@ -269,43 +269,108 @@ fi
 GIT
 chmod +x "$TMP/stand-in/git"
 
-# fetch_run <program> <fail count>: the exit status; stdout in $TMP/fetch.out, the calls in $TMP/fetch/calls
+# fetch_run <program> <fail count> [<action directory>]: the exit status; stdout in $TMP/fetch.out, the calls in $TMP/fetch/calls
 fetch_run() {
   rm -rf "$TMP/fetch"; mkdir -p "$TMP/fetch"
   status=0
   FETCH_TMP="$TMP/fetch" APT_TMP="$TMP/fetch" FAIL_COUNT=$2 ATTEMPTS=5 BATS_COMMIT_BUILT=0123456789abcdef0123456789abcdef01234567 src="$TMP/src" \
+    GITHUB_ACTION_PATH=${3:-$(dirname "$ACTION")} \
     PATH="$TMP/stand-in:$PATH" sh -eu "$1" > "$TMP/fetch.out" 2> "$TMP/fetch.err" || status=$?
   [ -f "$TMP/fetch/calls" ] || : > "$TMP/fetch/calls"
 }
 fetch_calls() { wc -l < "$TMP/fetch/calls" | tr -d ' '; }
 fetch_sleeps() { [ -f "$TMP/fetch/sleeps" ] && tr '\n' ' ' < "$TMP/fetch/sleeps" || true; }
-fetch_cases() { # <program> <label>: 0 when every case has its verdict; the first wrong one is named
-  fetch_run "$1" 0
+fetch_cases() { # <program> <label> [<action directory>]: 0 when every case has its verdict; the first wrong one is named
+  fetch_run "$1" 0 "${3:-}"
   [ "$status" -eq 0 ] && [ "$(fetch_calls)" = 1 ] && [ -z "$(fetch_sleeps)" ] || { echo "$2: a clean run"; return 1; }
-  fetch_run "$1" 1
+  fetch_run "$1" 1 "${3:-}"
   [ "$status" -eq 0 ] && [ "$(fetch_calls)" = 2 ] && [ "$(fetch_sleeps)" = "15 " ] \
     && grep -qx "setup-bats: the fetch of bats 0123456789abcdef0123456789abcdef01234567 failed on attempt 1 of 5" "$TMP/fetch.out" || { echo "$2: the first attempt is refused"; return 1; }
-  fetch_run "$1" 4
+  fetch_run "$1" 4 "${3:-}"
   [ "$status" -eq 0 ] && [ "$(fetch_calls)" = 5 ] && [ "$(fetch_sleeps)" = "15 30 45 60 " ] || { echo "$2: four attempts are refused"; return 1; }
-  fetch_run "$1" 99
+  fetch_run "$1" 99 "${3:-}"
   [ "$status" -eq 1 ] && [ "$(fetch_calls)" = 5 ] && [ "$(fetch_sleeps)" = "15 30 45 60 " ] \
     && grep -qx "setup-bats: the fetch of bats 0123456789abcdef0123456789abcdef01234567 failed on attempt 5 of 5" "$TMP/fetch.out" \
     && grep -qx "::error::setup-bats: the fetch of bats 0123456789abcdef0123456789abcdef01234567 failed on every one of 5 attempts" "$TMP/fetch.out" || { echo "$2: every attempt is refused"; return 1; }
 }
 fetch_cases "$TMP/fetch.sh" fetch-retry || fail "the fetch program gives a wrong answer"
 echo "ok   the fetch program: a first attempt refused, four attempts, every attempt"
-fetch_mutant() { # <label> <old> <new>
+fetch_mutant() { # <label> <old> <new>: an edit of the action's own text
   text_replace "$2" "$3" < "$TMP/fetch.sh" > "$TMP/fetch-mutant.sh"
   if cmp -s "$TMP/fetch.sh" "$TMP/fetch-mutant.sh"; then fail "fetch mutant $1 changed nothing"; fi
   if fetch_cases "$TMP/fetch-mutant.sh" "$1" > "$TMP/fetch-mutant.log"; then fail "fetch mutant $1 passed every case"; fi
   echo "ok   fetch mutant $1 is caught by '$(cat "$TMP/fetch-mutant.log")'"
 }
-fetch_mutant no-retry '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -ge 1'
-fetch_mutant one-more-attempt '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -gt "$ATTEMPTS"'
-fetch_mutant no-commit-name 'the fetch of bats $BATS_COMMIT_BUILT failed on attempt' 'the fetch failed on attempt'
-fetch_mutant no-sleep 'sleep $((attempt * 15))' ':'
-fetch_mutant flat-wait 'sleep $((attempt * 15))' 'sleep 15'
-fetch_mutant no-attempt-number 'on attempt $attempt of' 'on attempt of'
+fetch_mutant no-commit-name 'the fetch of bats $BATS_COMMIT_BUILT' 'the fetch'
+
+# The clone of the package repository (bats#810, keyword: clone-retry): the whole `run` text of the action's step runs
+# here with stand-ins for sleep and bats, the bats one failing as a runner that cannot reach github.com does. A failed
+# attempt also prints a line, so the environment file is shown to hold the last attempt's output and nothing else.
+{
+  inside=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    case $line in
+      "    - name: Clone the package repository at its pinned commit") inside=1; continue ;;
+      "      run: |") if [ "$inside" -eq 1 ]; then inside=2; fi; continue ;;
+      "        "*|'') if [ "$inside" -eq 2 ]; then printf '%s\n' "${line#        }"; fi ;;
+      *) if [ "$inside" -eq 2 ]; then inside=0; fi ;;
+    esac
+  done < "$ACTION"
+} > "$TMP/clone.sh"
+[ -s "$TMP/clone.sh" ] || fail "the action holds no step that clones the package repository"
+cat > "$TMP/stand-in/bats" <<'BATS'
+#!/bin/sh
+# bats clone-repository <commit> --repository <dir>: fails FAIL_COUNT times, as a host that cannot be reached does
+echo "$*" >> "$CLONE_TMP/calls"
+if [ "$(wc -l < "$CLONE_TMP/calls")" -le "$FAIL_COUNT" ]; then
+  echo "a line of a failed attempt"
+  echo "fatal: unable to access 'https://github.com/bats-lang/repository-prototype.git/': Failed to connect to github.com port 443" >&2
+  exit 1
+fi
+echo "BATS_REPOSITORY=$4"
+BATS
+chmod +x "$TMP/stand-in/bats"
+CLONE_COMMIT=89abcdef0123456789abcdef0123456789abcdef
+CLONE_CALL="clone-repository $CLONE_COMMIT --repository $TMP/clone/with space"
+
+# clone_run <program> <fail count> [<action directory>]: the exit status; stdout in $TMP/clone.out, the calls in
+# $TMP/clone/calls, what reached the environment in $TMP/clone/github.env
+clone_run() {
+  rm -rf "$TMP/clone"; mkdir -p "$TMP/clone"; : > "$TMP/clone/github.env"
+  status=0
+  CLONE_TMP="$TMP/clone" APT_TMP="$TMP/clone" FAIL_COUNT=$2 ATTEMPTS=5 REPOSITORY_COMMIT=$CLONE_COMMIT REPOSITORY_DIR="$TMP/clone/with space" \
+    RUNNER_TEMP="$TMP/clone" GITHUB_ENV="$TMP/clone/github.env" GITHUB_ACTION_PATH=${3:-$(dirname "$ACTION")} \
+    PATH="$TMP/stand-in:$PATH" sh -eu "$1" > "$TMP/clone.out" 2> "$TMP/clone.err" || status=$?
+}
+clone_sleeps() { [ -f "$TMP/clone/sleeps" ] && tr '\n' ' ' < "$TMP/clone/sleeps" || true; }
+clone_calls() { # <n>: bats was called n times, each time with the commit and the directory
+  [ "$(wc -l < "$TMP/clone/calls")" -eq "$1" ] && [ "$(grep -c -x -F -e "$CLONE_CALL" "$TMP/clone/calls")" -eq "$1" ]
+}
+clone_named() { [ "$(cat "$TMP/clone/github.env")" = "BATS_REPOSITORY=$TMP/clone/with space" ]; }
+clone_cases() { # <program> <label> [<action directory>]: 0 when every case has its verdict; the first wrong one is named
+  clone_run "$1" 0 "${3:-}"
+  [ "$status" -eq 0 ] && clone_calls 1 && [ -z "$(clone_sleeps)" ] && clone_named || { echo "$2: a clean run"; return 1; }
+  clone_run "$1" 1 "${3:-}"
+  [ "$status" -eq 0 ] && clone_calls 2 && [ "$(clone_sleeps)" = "15 " ] && clone_named \
+    && grep -qx "setup-bats: the clone of the package repository at $CLONE_COMMIT failed on attempt 1 of 5" "$TMP/clone.out" || { echo "$2: the first attempt fails (exit $status, $(wc -l < "$TMP/clone/calls" | tr -d ' ') attempts)"; return 1; }
+  clone_run "$1" 4 "${3:-}"
+  [ "$status" -eq 0 ] && clone_calls 5 && [ "$(clone_sleeps)" = "15 30 45 60 " ] && clone_named || { echo "$2: four attempts fail"; return 1; }
+  clone_run "$1" 99 "${3:-}"
+  [ "$status" -eq 1 ] && clone_calls 5 && [ "$(clone_sleeps)" = "15 30 45 60 " ] && [ ! -s "$TMP/clone/github.env" ] \
+    && [ "$(grep -c '^::error::' "$TMP/clone.out")" -eq 1 ] \
+    && grep -qx "::error::setup-bats: the clone of the package repository at $CLONE_COMMIT failed on every one of 5 attempts" "$TMP/clone.out" || { echo "$2: every attempt fails"; return 1; }
+}
+clone_cases "$TMP/clone.sh" clone-retry || fail "the clone step gives a wrong answer"
+echo "ok   the clone step: a first attempt that fails and the step goes on, four attempts, every attempt"
+clone_mutant() { # <label> <old> <new>: an edit of the action's own text
+  text_replace "$2" "$3" < "$TMP/clone.sh" > "$TMP/clone-mutant.sh"
+  if cmp -s "$TMP/clone.sh" "$TMP/clone-mutant.sh"; then fail "clone mutant $1 changed nothing"; fi
+  if clone_cases "$TMP/clone-mutant.sh" "$1" > "$TMP/clone-mutant.log"; then fail "clone mutant $1 passed every case"; fi
+  echo "ok   clone mutant $1 is caught by '$(cat "$TMP/clone-mutant.log")'"
+}
+clone_mutant no-commit-name 'the clone of the package repository at $REPOSITORY_COMMIT' 'the clone'
+clone_mutant loop-messages-in-the-file '> "$RUNNER_TEMP/clone.env"'"'" "' > \"\$RUNNER_TEMP/clone.env\""
+clone_mutant appended-to-the-file '> "$RUNNER_TEMP/clone.env"'"'" '>> "$RUNNER_TEMP/clone.env"'"'"
 
 # The commit the version names (bats#702, keyword: fetch-commit): the text between `# fetch-commit begin` and
 # `# fetch-commit end` of the action runs here in a depth-1 clone of a merge whose second parent is
@@ -350,31 +415,31 @@ exec $REAL_GIT "\$@"
 GIT
 printf '#!/bin/sh\necho "$1" >> "$COMMIT_RUN/sleeps"\n' > "$TMP/commit-stand-in/sleep"
 chmod +x "$TMP/commit-stand-in/git" "$TMP/commit-stand-in/sleep"
-# fetch_commit_run <program> <commit> [<fail count>]: the exit status; stdout in $TMP/fetch-commit.out, in a new depth-1 clone
+# fetch_commit_run <program> <commit> <fail count> [<action directory>]: the exit status; stdout in $TMP/fetch-commit.out, in a new depth-1 clone
 fetch_commit_run() {
   rm -rf "$TMP/commit-clone" "$TMP/commit-run"; mkdir -p "$TMP/commit-run"
   git clone -q --depth 1 "file://$SRC" "$TMP/commit-clone"
   status=0
-  (cd "$TMP/commit-clone" && COMMIT=$2 ATTEMPTS=5 FAIL_COUNT=${3:-0} COMMIT_RUN="$TMP/commit-run" PATH="$TMP/commit-stand-in:$PATH" sh -eu "$1") > "$TMP/fetch-commit.out" 2> "$TMP/fetch-commit.err" || status=$?
+  (cd "$TMP/commit-clone" && COMMIT=$2 ATTEMPTS=5 FAIL_COUNT=$3 COMMIT_RUN="$TMP/commit-run" GITHUB_ACTION_PATH=${4:-$(dirname "$ACTION")} PATH="$TMP/commit-stand-in:$PATH" sh -eu "$1") > "$TMP/fetch-commit.out" 2> "$TMP/fetch-commit.err" || status=$?
 }
 commit_sleeps() { [ -f "$TMP/commit-run/sleeps" ] && tr '\n' ' ' < "$TMP/commit-run/sleeps" || true; }
-fetch_commit_cases() { # <program> <label>: 0 when every case has its verdict; the first wrong one is named
-  fetch_commit_run "$1" "$PR_HEAD"
+fetch_commit_cases() { # <program> <label> [<action directory>]: 0 when every case has its verdict; the first wrong one is named
+  fetch_commit_run "$1" "$PR_HEAD" 0 "${3:-}"
   [ "$status" -eq 0 ] && git -C "$TMP/commit-clone" cat-file -e "$PR_HEAD^{commit}" && [ -z "$(commit_sleeps)" ] \
     && grep -qx "setup-bats: fetched commit $PR_HEAD from origin, the checkout did not have it" "$TMP/fetch-commit.out" || { echo "$2: a head the depth-1 checkout lacks"; return 1; }
-  fetch_commit_run "$1" "$(git -C "$SRC" rev-parse main)"
+  fetch_commit_run "$1" "$(git -C "$SRC" rev-parse main)" 0 "${3:-}"
   [ "$status" -eq 0 ] && [ ! -s "$TMP/fetch-commit.out" ] || { echo "$2: a commit the checkout has is fetched"; return 1; }
-  fetch_commit_run "$1" "$PR_HEAD" 1
+  fetch_commit_run "$1" "$PR_HEAD" 1 "${3:-}"
   [ "$status" -eq 0 ] && [ "$(commit_sleeps)" = "15 " ] && git -C "$TMP/commit-clone" cat-file -e "$PR_HEAD^{commit}" \
     && grep -qx "setup-bats: the fetch of commit $PR_HEAD failed on attempt 1 of 5" "$TMP/fetch-commit.out" || { echo "$2: the first fetch is refused"; return 1; }
-  fetch_commit_run "$1" "$PR_HEAD" 4
+  fetch_commit_run "$1" "$PR_HEAD" 4 "${3:-}"
   [ "$status" -eq 0 ] && [ "$(commit_sleeps)" = "15 30 45 60 " ] || { echo "$2: four fetches are refused"; return 1; }
-  fetch_commit_run "$1" "$PR_HEAD" 99
+  fetch_commit_run "$1" "$PR_HEAD" 99 "${3:-}"
   [ "$status" -eq 1 ] && [ "$(commit_sleeps)" = "15 30 45 60 " ] \
-    && grep -qx "::error::setup-bats: commit $PR_HEAD is not in the checkout and could not be fetched from origin in 5 attempts" "$TMP/fetch-commit.out" || { echo "$2: every fetch is refused"; return 1; }
-  fetch_commit_run "$1" 0000000000000000000000000000000000000001
+    && grep -qx "::error::setup-bats: the fetch of commit $PR_HEAD failed on every one of 5 attempts" "$TMP/fetch-commit.out" || { echo "$2: every fetch is refused"; return 1; }
+  fetch_commit_run "$1" 0000000000000000000000000000000000000001 0 "${3:-}"
   [ "$status" -eq 1 ] \
-    && grep -qx "::error::setup-bats: commit 0000000000000000000000000000000000000001 is not in the checkout and could not be fetched from origin in 5 attempts" "$TMP/fetch-commit.out" || { echo "$2: a commit origin does not have"; return 1; }
+    && grep -qx "::error::setup-bats: the fetch of commit 0000000000000000000000000000000000000001 failed on every one of 5 attempts" "$TMP/fetch-commit.out" || { echo "$2: a commit origin does not have"; return 1; }
 }
 fetch_commit_cases "$TMP/fetch-commit.sh" fetch-commit || fail "the fetch-commit program gives a wrong answer"
 echo "ok   the fetch-commit program: a head a depth-1 checkout lacks, a commit it has, a first fetch refused, four, every fetch, a commit origin lacks"
@@ -386,11 +451,24 @@ fetch_commit_mutant() { # <label> <old> <new>
 }
 fetch_commit_mutant no-fetch 'git fetch -q --depth 1 origin "$COMMIT"' 'false'
 fetch_commit_mutant always-fetch 'if ! git cat-file -e' 'if git cat-file -e'
-fetch_commit_mutant failed-fetch-ignored 'exit 1' ':'
-fetch_commit_mutant no-retry '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -ge 1'
-fetch_commit_mutant one-more-attempt '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -gt "$ATTEMPTS"'
-fetch_commit_mutant no-sleep 'sleep $((attempt * 15))' ':'
-fetch_commit_mutant no-attempt-number 'on attempt $attempt of' 'on attempt of'
-fetch_commit_mutant no-commit-name 'commit $COMMIT is not in the checkout' 'the commit is not in the checkout'
+fetch_commit_mutant failed-fetch-ignored 'origin "$COMMIT"' 'origin "$COMMIT" || :'
+fetch_commit_mutant no-commit-name 'the fetch of commit $COMMIT' 'the fetch'
+
+# An edit of the loop is caught by the fetch, the clone and the fetch-commit program, so the three run the one loop of attempts.sh
+loop_mutant() { # <label> <old> <new>
+  mkdir -p "$TMP/loop-mutant"
+  text_replace "$2" "$3" < "$(dirname "$ACTION")/attempts.sh" > "$TMP/loop-mutant/attempts.sh"
+  if cmp -s "$(dirname "$ACTION")/attempts.sh" "$TMP/loop-mutant/attempts.sh"; then fail "loop mutant $1 changed nothing"; fi
+  if fetch_cases "$TMP/fetch.sh" "$1" "$TMP/loop-mutant" > "$TMP/loop-fetch.log"; then fail "loop mutant $1 passed every case of the fetch"; fi
+  if clone_cases "$TMP/clone.sh" "$1" "$TMP/loop-mutant" > "$TMP/loop-clone.log"; then fail "loop mutant $1 passed every case of the clone"; fi
+  if fetch_commit_cases "$TMP/fetch-commit.sh" "$1" "$TMP/loop-mutant" > "$TMP/loop-commit.log"; then fail "loop mutant $1 passed every case of the fetch-commit program"; fi
+  echo "ok   loop mutant $1 is caught by the fetch, '$(cat "$TMP/loop-fetch.log")', by the clone, '$(cat "$TMP/loop-clone.log")', and by the fetch-commit program, '$(cat "$TMP/loop-commit.log")'"
+}
+loop_mutant no-retry '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -ge 1'
+loop_mutant one-more-attempt '"$attempt" -ge "$ATTEMPTS"' '"$attempt" -gt "$ATTEMPTS"'
+loop_mutant no-sleep 'sleep $((attempt * 15))' ':'
+loop_mutant flat-wait 'sleep $((attempt * 15))' 'sleep 15'
+loop_mutant no-attempt-number 'on attempt $attempt of' 'on attempt of'
+loop_mutant failure-ignored 'exit 1' 'exit 0'
 
 echo "setup-action: ok"

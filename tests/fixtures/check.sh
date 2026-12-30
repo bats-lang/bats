@@ -129,7 +129,7 @@
 #     else false): bool`, and `hashed` for `wrote_key` in the `if` that follows
 #     killed by: "memo truncated key"
 #
-# --bless is tests/fixtures/bless.sh and --list-affected tests/fixtures/list.sh, run at the end of this script.
+# --bless is tests/fixtures/bless.sh, --list-affected tests/fixtures/list.sh and --changed-since the bats test tests/fixtures/changed-since, run at the end of this script.
 #
 # usage: tests/fixtures/check.sh <bats-binary> <repository-dir> [memo]
 set -u
@@ -266,6 +266,13 @@ pattern match is nonexhaustive:
 B()
 pattern match is nonexhaustive:
 C()'
+# a shared implement (#pub implement, bats#660, keyword: share-instance) is the declaration its error is in
+fixture "$G" reject shared-implement '#pub fn{a:t@ype} width (x: a): int
+
+#pub implement width<int> (x) = case+ x of 0 => 1' 'function width
+line 3
+pattern match is nonexhaustive:
+[^0]'
 run "$TMP/good.log" "$G" --cold
 [ $rc = 0 ] || { cat "$TMP/good.log"; fail "good fixtures: status $rc"; }
 okline "$TMP/good.log" accept/ok good
@@ -281,7 +288,8 @@ okline "$TMP/good.log" reject/evar-bare good
 okline "$TMP/good.log" reject/among-first good
 okline "$TMP/good.log" reject/among-last good
 okline "$TMP/good.log" reject/among-old-form good
-said "$TMP/good.log" "fixtures: 13 ok, 0 failed" good
+okline "$TMP/good.log" reject/shared-implement good
+said "$TMP/good.log" "fixtures: 14 ok, 0 failed" good
 nofail "$TMP/good.log" good
 [ -z "$(ls "$TMP/tmp")" ] || fail "the run left a temporary directory: $(ls "$TMP/tmp")"
 # the project is as it was
@@ -1059,6 +1067,11 @@ rm -rf "$MPS" "$MWS" "$MS"
 
 # ---- a fixture that is a package (bats-lang/bats#543): its own script (REPOSITORY_ARG: the `set --` at "free" overwrites $2)
 "$(dirname "$0")/package.sh" "$BATS" "$REPOSITORY_ARG" || fail "package.sh"
+
+# ---- --changed-since (bats-lang/bats#582): a test written in bats on the test driver (bats#760), built here
+CS=$(cd "$(dirname "$0")/changed-since" && pwd)
+(cd "$CS" && "$BATS" build ${REPOSITORY_ARG:+--repository "$REPOSITORY_ARG"}) > "$TMP/changed-since-build.log" 2>&1 || { cat "$TMP/changed-since-build.log"; fail "the changed-since test did not build"; }
+"$CS/dist/debug/changed_since" "$BATS" || fail "changed-since"
 
 [ -z "${TIMES:-}" ] || cat "$TMP/times"
 echo "ok"

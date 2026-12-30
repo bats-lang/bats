@@ -188,5 +188,6 @@ implement write_inputs () =
       val () = append_builder(dats, hex)
       val () = bput_v(dats, "\"\n")
       val () = dats_when(sats_ok, "build/src/_bats_inputs.dats", dats)
+      val () = instances_none(sats_ok, "build/src/bats_instances/_bats_inputs.dats")
     in () end
   end
