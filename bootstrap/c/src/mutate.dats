@@ -34,6 +34,7 @@ staload SHA = "sha256/src/lib.sats"
 
 staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
 staload "docs.sats" staload _ = "bats_instances/docs.dats"
+staload "check_bound.sats" staload _ = "bats_instances/check_bound.dats"
 
 (* A position in a text of k bytes (keyword: mutate) *)
 typedef ps(k:int) = [p:nat | p <= k] int p
@@ -1796,79 +1797,55 @@ fn log_path (): [l:agz][c:pos][n:nat | n < c; c <= $B.BUILDER_CAP] @($A.arr(byte
   val m = pred_nat(n)
 in @(arr, m) end
 
-(* The log file opened (a fresh one with how, else for appending) *)
-fn log_open (fresh: bool): $R.result($F.fd, $F.io_error) = let
-  val @(pa, pn) = log_path()
-  val @(fz, pbv) = $A.freeze<byte>(pa)
-  val r = (if fresh then file_open_m(pbv, pn, $F.WriteOnly(), $F.CreateOrTruncate(), 420)
-    else file_open_m(pbv, pn, $F.WriteOnly(), $F.AppendExisting(), 420)): $R.result($F.fd, $F.io_error)
-  val () = $A.drop<byte>(fz, pbv)
-  val () = $A.free<byte>($A.thaw<byte>(fz))
-in r end
+(* The time bound of a check, in seconds: three times the setup action's 600 s cap on one patsopt run
+   (keyword: check bound) *)
+#define CHECK_SECONDS 1800
 
-(* `<this bats> check [--repository <dir>]` in the current directory, its standard output and error in the log:
-   its exit status (128 + n for a signal), ~1 when it could not be run *)
-fn run_check {la:agz}{t:nat | t <= 65536}{a0:nat | a0 <= t}
-  (abv: !$A.borrow(byte, la, 65536), t: int t, a0: int a0, has_repo: bool, repo: span(t)): int = let
-  val made = (case+ log_open(true) of
-    | ~$R.ok(fd) => let val () = $R.discard<int><$F.io_error>($F.file_close(fd)) in true end
-    | ~$R.err(_) => false): bool
-in
-  if ~made then let
-    val () = prerr! ("error: bats mutate: the log .bats-mutate.log could not be made\n")
-  in ~1 end
-  else (case+ log_open(false) of
-  | ~$R.err(_) => let
-      val () = prerr! ("error: bats mutate: the log .bats-mutate.log could not be opened\n")
-    in ~1 end
-  | ~$R.ok(out_fd) =>
-    (case+ log_open(false) of
-    | ~$R.err(_) => let
-        val () = $R.discard<int><$F.io_error>($F.file_close(out_fd))
-        val () = prerr! ("error: bats mutate: the log .bats-mutate.log could not be opened\n")
-      in ~1 end
-    | ~$R.ok(err_fd) => let
-        var prog : $B.builder_v = $B.create()
-        val () = put_span(abv, t, 0, a0, prog)
-        var argv0 : $B.builder_v = $B.create()
-        val () = put_span(abv, t, 0, a0, argv0)
-        var word : $B.builder_v = $B.create()
-        val () = bput_v(word, "check")
-        val @(ra, rb) = repo
-        val rest = (if has_repo then let
-            var flag : $B.builder_v = $B.create()
-            val () = bput_v(flag, "--repository")
-            var dir : $B.builder_v = $B.create()
-            val () = put_span(abv, t, ra, rb, dir)
-          in $L.list_vt_cons(mk_arg(flag), $L.list_vt_cons(mk_arg(dir), $L.list_vt_nil())) end
-          else $L.list_vt_nil()): $L.listv($P.arg_entry)
-        val argv = $L.list_vt_cons(mk_arg(argv0), $L.list_vt_cons(mk_arg(word), rest))
-        val (nul | pa, _) = $P.path_of_builder_proved(prog)
-        val @(fz, pbv) = $A.barr_freeze(pa)
-        val spawned = spawn_child(nul | pbv, argv, $P.dev_null(), $P.inherit_fd(out_fd), $P.inherit_fd(err_fd))
-        val () = $A.cborrow_drop(fz, pbv)
-        val () = $A.barr_free($A.barr_thaw(fz))
-      in
-        case+ spawned of
-        | ~$R.err(_) => let
-            val () = prerr! ("error: bats mutate: ")
-            val () = print_err_span(abv, t, 0, a0)
-            val () = prerr! (" check could not be started\n")
-          in ~1 end
-        | ~$R.ok(sp) => let
-            val+ ~$P.spawn_pipes_mk(child, sin_p, sout_p, serr_p) = sp
-            val () = $P.pipe_end_close(sin_p)
-            val () = $P.pipe_end_close(sout_p)
-            val () = $P.pipe_end_close(serr_p)
-          in
-            case+ $P.child_wait_outcome(child) of
-            | ~$P.child_exited(n) => n
-            | ~$P.child_signaled(n) => 128 + n
-            | ~$P.child_wait_failed(_) => 1
-            | ~$P.child_wait_unexpected(_) => 1
-          end
-      end))
-end
+(* The output bound of a check, in bytes: 16 MiB (keyword: check bound) *)
+#define CHECK_OUTPUT_BYTES 16777216
+
+(* "check <file>: " on stderr, before a line that says a check began or ended (keyword: check bound) *)
+fn check_lead {la:agz}{t:nat | t <= 65536}{fa,fb:nat | fa <= fb; fb <= t}
+  (abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb): void = let
+  val () = prerr! ("check ")
+  val () = print_err_span(abv, t, fa, fb)
+in prerr! (": ") end
+
+(* `<this bats> check [--repository <dir>]` in the current directory, its standard output and error in the log,
+   within the bounds (keyword: check bound) *)
+fn run_check {la:agz}{t:nat | t <= 65536}{a0,fa,fb:nat | a0 <= t; fa <= fb; fb <= t}{s:nat | s <= 86400}{b:nat}
+  (abv: !$A.borrow(byte, la, 65536), t: int t, a0: int a0, fa: int fa, fb: int fb, has_repo: bool, repo: span(t),
+   seconds: int s, output_bytes: int b): check_outcome = let
+  val () = check_lead(abv, t, fa, fb)
+  val () = prerr! ("started\n")
+  var prog : $B.builder_v = $B.create()
+  val () = put_span(abv, t, 0, a0, prog)
+  var argv0 : $B.builder_v = $B.create()
+  val () = put_span(abv, t, 0, a0, argv0)
+  var word : $B.builder_v = $B.create()
+  val () = bput_v(word, "check")
+  val @(ra, rb) = repo
+  val rest = (if has_repo then let
+      var flag : $B.builder_v = $B.create()
+      val () = bput_v(flag, "--repository")
+      var dir : $B.builder_v = $B.create()
+      val () = put_span(abv, t, ra, rb, dir)
+    in $L.list_vt_cons(mk_arg(flag), $L.list_vt_cons(mk_arg(dir), $L.list_vt_nil())) end
+    else $L.list_vt_nil()): $L.listv($P.arg_entry)
+  val argv = $L.list_vt_cons(mk_arg(argv0), $L.list_vt_cons(mk_arg(word), rest))
+  val (nul | pa, _) = $P.path_of_builder_proved(prog)
+  val @(fz, pbv) = $A.barr_freeze(pa)
+  val ended = check_bounded(nul | pbv, argv, ".bats-mutate.log", seconds, output_bytes)
+  val () = $A.cborrow_drop(fz, pbv)
+  val () = $A.barr_free($A.barr_thaw(fz))
+  val () = check_lead(abv, t, fa, fb)
+  val () = (case+ ended of
+    | CheckEnded(n) => prerr! ("exit ", n, "\n")
+    | CheckPastTime(_) => prerr! ("TIMEOUT\n")
+    | CheckPastOutput(_) => prerr! ("FLOOD\n")
+    | CheckNotStarted() => prerr! ("could not be started\n")
+    | CheckLost() => prerr! ("its end is not known\n"))
+in ended end
 
 (* ============================================================
    The errors of the check's output (Python's errors: patsopt's header lines, and bats's own
@@ -2056,6 +2033,7 @@ val g_rejected = ref<int>(0)
 val g_accepted = ref<int>(0)
 val g_broken = ref<int>(0)
 val g_harness = ref<int>(0)
+val g_stopped = ref<int>(0)
 
 (* bv[a, min(b, a + most)) on stdout *)
 fn print_cut {l:agz}{c:pos}{k:nat | k <= c}{a,b:nat | a <= b; b <= k}{m:nat}
@@ -2073,11 +2051,20 @@ fn last_line_start {l:agz}{c:pos}{k:nat | k <= c}{a,b:nat | a <= b; b <= k}
   (bv: !$A.borrow(byte, l, c), k: int k, a: int a, b: int b): [x:nat | a <= x; x <= b] int x =
   if a > 0 then a else skip_ws(bv, k, a, b)
 
-fn print_last_line {l:agz}{c:pos}{k:nat | k <= c}{m:nat} (bv: !$A.borrow(byte, l, c), k: int k, most: int m): void = let
+fn put_last_line {l:agz}{c:pos}{k:nat | k <= c}{m:nat}
+  (bv: !$A.borrow(byte, l, c), k: int k, most: int m, out: !$B.builder_v >> $B.builder_v): void = let
   val b = trim_back(bv, k, 0, k)
   val a = line_back(bv, k, b)
-  val a2 = last_line_start(bv, k, a, b)
-in if b <= 0 then print! ("no output") else print_cut(bv, k, a2, b, most) end
+  val [a2:int] a2 = last_line_start(bv, k, a, b)
+in
+  if b <= 0 then bput_v(out, "no output")
+  else put_span(bv, k, a2, (if b - a2 > most then a2 + most else b): [x:nat | a2 <= x; x <= k] int x, out)
+end
+
+fn print_last_line {l:agz}{c:pos}{k:nat | k <= c}{m:nat} (bv: !$A.borrow(byte, l, c), k: int k, most: int m): void = let
+  var out : $B.builder_v = $B.create()
+  val () = put_last_line(bv, k, most, out)
+in print_builder(out) end
 
 (* "<status padded to 9> <file> <lemma> <op>" *)
 fn print_lead {la,lo,lp:agz}{t:nat | t <= 65536}{fa,fb:nat | fa <= fb; fb <= t}{co:pos}{k:nat | k <= co}{cp:pos}{np:nat | np <= cp}{sl:nat}
@@ -2584,10 +2571,13 @@ fn memo_store {la,lk:agz}{t:nat | t <= 65536}{ck:pos}{kn:nat | kn <= ck}
 (* Who answers a check: bats check, or the stand-in of bats test (keyword: mutate memo) *)
 datatype checker = RealCheck | StandInCheck
 
+(* ... and the bounds it is held to (keyword: check bound) *)
+typedef runner = @{by= checker, seconds= [s:nat | s <= 86400] int s, output_bytes= [b:nat] int b}
+
 val g_stand_in_runs = ref<int>(0)
 
 (* The stand-in: its log written, its run counted, the status 1 (keyword: mutate memo) *)
-fn stand_in_check (): int = let
+fn stand_in_check (): check_outcome = let
   val () = !g_stand_in_runs := !g_stand_in_runs + 1
   val @(pa, pn) = nul_path(builder_of(".bats-mutate.log"))
   val @(fz, pbv) = $A.freeze<byte>(pa)
@@ -2596,12 +2586,13 @@ fn stand_in_check (): int = let
     | ~Failed() => ())
   val () = $A.drop<byte>(fz, pbv)
   val () = $A.free<byte>($A.thaw<byte>(fz))
-in 1 end
+in CheckEnded(1) end
 
-fn checked {la:agz}{t:nat | t <= 65536}{a0:nat | a0 <= t}
-  (how: checker, abv: !$A.borrow(byte, la, 65536), t: int t, a0: int a0, has_repo: bool, repo: span(t)): int =
-  case+ how of
-  | RealCheck() => run_check(abv, t, a0, has_repo, repo)
+fn checked {la:agz}{t:nat | t <= 65536}{a0,fa,fb:nat | a0 <= t; fa <= fb; fb <= t}
+  (how: runner, abv: !$A.borrow(byte, la, 65536), t: int t, a0: int a0, fa: int fa, fb: int fb, has_repo: bool,
+   repo: span(t)): check_outcome =
+  case+ how.by of
+  | RealCheck() => run_check(abv, t, a0, fa, fb, has_repo, repo, how.seconds, how.output_bytes)
   | StandInCheck() => stand_in_check()
 
 (* The key of a check of the module as written; false with no stamp (keyword: mutate memo) *)
@@ -2617,26 +2608,31 @@ fn memo_key {la:agz}{t:nat | t <= 65536}{a0,fa,fb:nat | a0 <= t; fa <= fb; fb <=
   val () = $A.free<byte>($A.thaw<byte>(kfz))
 in stamped end
 
-(* A check's status: the memo's for its key, else the check's, kept (keyword: mutate memo) *)
+(* How a check ended: as the memo says for its key, else as the check did, kept when it ended within its bounds
+   (keyword: mutate memo) *)
 fn answered_check {la:agz}{t:nat | t <= 65536}{a0,fa,fb:nat | a0 <= t; fa <= fb; fb <= t}
-  (how: checker, abv: !$A.borrow(byte, la, 65536), t: int t, a0: int a0, fa: int fa, fb: int fb, has_repo: bool,
-   repo: span(t), has_memo: bool, memo: span(t)): int =
-  if ~has_memo then checked(how, abv, t, a0, has_repo, repo)
+  (how: runner, abv: !$A.borrow(byte, la, 65536), t: int t, a0: int a0, fa: int fa, fb: int fb, has_repo: bool,
+   repo: span(t), has_memo: bool, memo: span(t)): check_outcome =
+  if ~has_memo then checked(how, abv, t, a0, fa, fb, has_repo, repo)
   else let
     var kh : $B.builder_v = $B.create()
     val stamped = memo_key(abv, t, a0, fa, fb, has_repo, repo, kh)
     val @(ha, hn) = own(kh)
     val @(hfz, hbv) = $A.freeze<byte>(ha)
     val served = (if stamped then memo_lookup(abv, t, memo, hbv, hn) else ~1): int
-    val code = (if served >= 0 then served
+    val ended = (if served >= 0 then CheckEnded(served)
       else let
-        val c = checked(how, abv, t, a0, has_repo, repo)
-        val () = (if stamped && c >= 0 then memo_store(abv, t, memo, hbv, hn, c) else ())
-      in c end): int
+        val e = checked(how, abv, t, a0, fa, fb, has_repo, repo)
+        val () = (case+ e of
+          | CheckEnded(c) => (if stamped then memo_store(abv, t, memo, hbv, hn, c) else ())
+          | CheckPastTime(_) => ()
+          | CheckPastOutput(_) => ()
+          | CheckNotStarted() => ()
+          | CheckLost() => ())
+      in e end): check_outcome
     val () = $A.drop<byte>(hfz, hbv)
     val () = $A.free<byte>($A.thaw<byte>(hfz))
-  in code end
-
+  in ended end
 
 (* The log of the last check *)
 fn read_log (): whole_file = let
@@ -2647,11 +2643,13 @@ fn read_log (): whole_file = let
   val () = $A.free<byte>($A.thaw<byte>(fz))
 in w end
 
-(* The module written for a round and checked: the check's status, ~1 when it could not be written or run *)
+(* The module written for a round and checked: how the check ended (one of a module not written did not start) *)
 fn run_written {lo,ls,la:agz}{co,cs:pos}{k:nat | k <= co; k <= cs}{n:nat}{t:nat | t <= 65536}{fa,fb,a0:nat | fa <= fb; fb <= t; a0 <= t}
   (o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, lms: !lemmalist(k, n), round: int,
-   abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0, has_repo: bool, repo: span(t), has_memo: bool, memo: span(t)): int =
-  if emit_round(o, s, k, lms, round, abv, t, fa, fb) then answered_check(RealCheck(), abv, t, a0, fa, fb, has_repo, repo, has_memo, memo) else ~1
+   abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0, has_repo: bool, repo: span(t), has_memo: bool, memo: span(t),
+   how: runner): check_outcome =
+  if emit_round(o, s, k, lms, round, abv, t, fa, fb) then answered_check(how, abv, t, a0, fa, fb, has_repo, repo, has_memo, memo)
+  else CheckNotStarted()
 
 (* "HARNESS  <file>: " and a count *)
 fn harness_lead {la:agz}{t:nat | t <= 65536}{fa,fb:nat | fa <= fb; fb <= t}
@@ -2661,16 +2659,97 @@ fn harness_lead {la:agz}{t:nat | t <= 65536}{fa,fb:nat | fa <= fb; fb <= t}
   val () = print_span(abv, t, fa, fb)
 in print! (": ") end
 
+(* What a check's end means for its mutants: a status to judge them by; none, for the check did not run; none,
+   for it was stopped, and the module is checked no further (keyword: check bound) *)
+datavtype answer =
+  | AnswerStatus of (int)
+  | AnswerNone of ()
+  | AnswerStopped of ()
+
+(* The last bytes of the check's log in buf, at most 4096: a stopped check's log can be larger than an arena
+   (keyword: check bound) *)
+fn log_tail {l:agz} (buf: !$A.arr(byte, l, 4096)): [k:nat | k <= 4096] int k = let
+  val @(pa, pn) = log_path()
+  val @(fz, pbv) = $A.freeze<byte>(pa)
+  val opened = file_open_m(pbv, pn, $F.ReadOnly(), $F.OpenExisting(), 0)
+  val () = $A.drop<byte>(fz, pbv)
+  val () = $A.free<byte>($A.thaw<byte>(fz))
+in
+  case+ opened of
+  | ~$R.err(_) => 0
+  | ~$R.ok(fd) => let
+      val size = (case+ $F.fd_size(fd) of ~$R.ok(z) => z | ~$R.err(_) => 0): [z:nat] int z
+      val from = (if size <= 4096 then 0 else if size <= 2147483647 then size - 4096 else 0): [x:nat | x <= 2147483647] int x
+      val read = $F.file_read_at(fd, buf, 4096, 0, from)
+      val () = $R.discard<int><$F.io_error>($F.file_close(fd))
+    in
+      case+ read of
+      | ~$F.ReadAtSome(n) => n
+      | ~$F.ReadAtEnd() => 0
+      | ~$F.ReadAtFailed(_) => 0
+    end
+end
+
+(* "<verdict> <file>: a check <did> <bound> <unit>; its last line: <the log's>" (keyword: check bound) *)
+fn stopped_line {la:agz}{t:nat | t <= 65536}{fa,fb:nat | fa <= fb; fb <= t}{sv,sd,su:nat}
+  (abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, verdict: string sv, did: string sd, bound: int,
+   unit: string su): $B.builder_v = let
+  var out : $B.builder_v = $B.create()
+  val () = bput_v(out, verdict)
+  val () = put_span(abv, t, fa, fb, out)
+  val () = bput_v(out, ": a check ")
+  val () = bput_v(out, did)
+  val () = put_int_v(out, bound)
+  val () = bput_v(out, unit)
+  val () = bput_v(out, "; its last line: ")
+  val tail = $A.alloc<byte>(4096)
+  val k = log_tail(tail)
+  val @(tfz, tbv) = $A.freeze<byte>(tail)
+  val () = put_last_line(tbv, k, 160, out)
+  val () = $A.drop<byte>(tfz, tbv)
+  val () = $A.free<byte>($A.thaw<byte>(tfz))
+  val () = put_char_v(out, 10)
+in out end
+
+fn timeout_line {la:agz}{t:nat | t <= 65536}{fa,fb:nat | fa <= fb; fb <= t}
+  (abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, seconds: int): $B.builder_v =
+  stopped_line(abv, t, fa, fb, "TIMEOUT   ", "ran past ", seconds, " s")
+
+fn flood_line {la:agz}{t:nat | t <= 65536}{fa,fb:nat | fa <= fb; fb <= t}
+  (abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, output_bytes: int): $B.builder_v =
+  stopped_line(abv, t, fa, fb, "FLOOD     ", "wrote more than ", output_bytes, " bytes")
+
+(* How a check ended, said when it gives no status (keyword: check bound) *)
+fn answer_of {la:agz}{t:nat | t <= 65536}{fa,fb:nat | fa <= fb; fb <= t}
+  (ended: check_outcome, abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb): answer =
+  case+ ended of
+  | ~CheckEnded(code) => AnswerStatus(code)
+  | ~CheckPastTime(seconds) => let
+      val () = !g_stopped := !g_stopped + 1
+      val () = print_builder(timeout_line(abv, t, fa, fb, seconds))
+    in AnswerStopped() end
+  | ~CheckPastOutput(output_bytes) => let
+      val () = !g_stopped := !g_stopped + 1
+      val () = print_builder(flood_line(abv, t, fa, fb, output_bytes))
+    in AnswerStopped() end
+  | ~CheckNotStarted() => let
+      val () = harness_lead(abv, t, fa, fb)
+      val () = print! ("the check could not be run\n")
+    in AnswerNone() end
+  | ~CheckLost() => let
+      val () = harness_lead(abv, t, fa, fb)
+      val () = print! ("the end of the check is not known\n")
+    in AnswerNone() end
+
 (* The controls checked: whether the module checks with them, each lemma's usable flag set *)
 fn controls_round {lo,ls,la:agz}{co,cs:pos}{k:nat | k <= co; k <= cs}{n:nat}{t:nat | t <= 65536}{fa,fb,a0:nat | fa <= fb; fb <= t; a0 <= t}
   (o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, lms: !lemmalist(k, n),
-   abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0, has_repo: bool, repo: span(t), has_memo: bool, memo: span(t)): bool = let
-  val code = run_written(o, s, k, lms, 0, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo)
-in
-  if code < 0 then let
-    val () = harness_lead(abv, t, fa, fb)
-  in let val () = print! ("the check could not be run\n") in false end end
-  else (case+ read_log() of
+   abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0, has_repo: bool, repo: span(t), has_memo: bool, memo: span(t),
+   how: runner): bool =
+  case+ answer_of(run_written(o, s, k, lms, 0, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, how), abv, t, fa, fb) of
+  | ~AnswerNone() => false
+  | ~AnswerStopped() => false
+  | ~AnswerStatus(code) => (case+ read_log() of
   | ~whole_err(_) => let
       val () = harness_lead(abv, t, fa, fb)
     in let val () = print! ("the log of the check could not be read\n") in false end end
@@ -2690,7 +2769,6 @@ in
       val () = $A.drop<byte>(lfz, lbv)
       val () = whole_free(ar, $A.thaw<byte>(lfz))
     in ok end)
-end
 
 (* One mutant of a recursive public lemma judged from the check of the module changed in place *)
 fn inplace_judged {lk,la,lo,lp,lt:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 65536}{fa,fb:nat | fa <= fb; fb <= t}
@@ -2723,40 +2801,49 @@ fn inplace_judged {lk,la,lo,lp,lt:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 6
       val () = whole_free(ar, $A.thaw<byte>(lfz))
     in () end
 
-(* Each mutant of a recursive public lemma: its statement written where the lemma stands, one check each (--inplace) *)
+(* Each mutant of a recursive public lemma: its statement written where the lemma stands, one check each (--inplace);
+   false when a check was stopped, and none after it ran (keyword: check bound) *)
 fun inplace_mutants {lk,la,lo:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 65536}{fa,fb,a0:nat | fa <= fb; fb <= t; a0 <= t}
   {co:pos}{k:nat | k <= co}{m:nat} .<m>.
   (kbv: !$A.borrow(byte, lk, ck), kn: int kn, abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0,
-   has_repo: bool, repo: span(t), has_memo: bool, memo: span(t), o: !$A.borrow(byte, lo, co), k: int k, lm: lemma(k), ms: !mlist(m)): void =
+   has_repo: bool, repo: span(t), has_memo: bool, memo: span(t), how: runner, o: !$A.borrow(byte, lo, co), k: int k, lm: lemma(k), ms: !mlist(m)): bool =
   case+ ms of
-  | mnil() => ()
+  | mnil() => true
   | @mcons(_, control, opa, on, st, sn, ex, en, _, _, _, rest) =>
     if control then let
-      val () = inplace_mutants(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, o, k, lm, rest)
+      val more = inplace_mutants(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, how, o, k, lm, rest)
       prval () = fold@(ms)
-    in () end
+    in more end
     else let
       val @(written, last) = emit_inplace(o, k, lm, st, sn, ex, en, abv, t, fa, fb)
-      val code = (if written then answered_check(RealCheck(), abv, t, a0, fa, fb, has_repo, repo, has_memo, memo) else ~1): int
-      val () = (if code < 0 then let
-          val () = harness_lead(abv, t, fa, fb)
-        in print! ("the check could not be run\n") end
-        else inplace_judged(code, lm.first + 1, last, kbv, kn, abv, t, fa, fb, o, k, lm.name, opa, on, st, sn))
-      val () = inplace_mutants(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, o, k, lm, rest)
+      val ended = (if written then answered_check(how, abv, t, a0, fa, fb, has_repo, repo, has_memo, memo)
+        else CheckNotStarted()): check_outcome
+      val go_on = (case+ answer_of(ended, abv, t, fa, fb) of
+        | ~AnswerStatus(code) => let
+            val () = inplace_judged(code, lm.first + 1, last, kbv, kn, abv, t, fa, fb, o, k, lm.name, opa, on, st, sn)
+          in true end
+        | ~AnswerNone() => true
+        | ~AnswerStopped() => false): bool
+      val more = (if go_on then
+          inplace_mutants(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, how, o, k, lm, rest)
+        else false): bool
       prval () = fold@(ms)
-    in () end
+    in more end
 
 fun inplace_lemmas {lk,la,lo:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 65536}{fa,fb,a0:nat | fa <= fb; fb <= t; a0 <= t}
   {co:pos}{k:nat | k <= co}{n:nat} .<n>.
   (kbv: !$A.borrow(byte, lk, ck), kn: int kn, abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0,
-   has_repo: bool, repo: span(t), has_memo: bool, memo: span(t), o: !$A.borrow(byte, lo, co), k: int k, lms: !lemmalist(k, n)): void =
+   has_repo: bool, repo: span(t), has_memo: bool, memo: span(t), how: runner, o: !$A.borrow(byte, lo, co), k: int k, lms: !lemmalist(k, n)): bool =
   case+ lms of
-  | lnil() => ()
+  | lnil() => true
   | @lcons(lm, _, ms, rest) => let
-      val () = (if lm.inplace then inplace_mutants(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, o, k, lm, ms) else ())
-      val () = inplace_lemmas(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, o, k, rest)
+      val here = (if lm.inplace then
+          inplace_mutants(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, how, o, k, lm, ms)
+        else true): bool
+      val more = (if here then inplace_lemmas(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, how, o, k, rest)
+        else false): bool
       prval () = fold@(lms)
-    in () end
+    in more end
 
 (* The number of mutants a round writes *)
 fun round_count {k:int}{n:nat} .<n>. (lms: !lemmalist(k, n), round: int): [x:nat] int x =
@@ -2843,17 +2930,15 @@ fun lemmas_said {ll,lk,la,lo:agz}{cl:pos}{ln:nat | ln <= cl}{ck:pos}{kn:nat | kn
 fun pending_rounds {lk,la,lo,ls:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 65536}{fa,fb,a0:nat | fa <= fb; fb <= t; a0 <= t}
   {co,cs:pos}{k:nat | k <= co; k <= cs}{n:nat}{f:nat} .<f>.
   (kbv: !$A.borrow(byte, lk, ck), kn: int kn, abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0,
-   has_repo: bool, repo: span(t), has_memo: bool, memo: span(t), o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k, lms: !lemmalist(k, n),
-   fuel: int f): void =
+   has_repo: bool, repo: span(t), has_memo: bool, memo: span(t), how: runner, o: !$A.borrow(byte, lo, co),
+   s: !$A.borrow(byte, ls, cs), k: int k, lms: !lemmalist(k, n), fuel: int f): void =
   if fuel <= 0 then ()
   else if round_count(lms, 1) = 0 then ()
-  else let
-    val code = run_written(o, s, k, lms, 1, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo)
-  in
-    if code < 0 then let
-      val () = harness_lead(abv, t, fa, fb)
-    in print! ("the check could not be run\n") end
-    else (case+ read_log() of
+  else
+    (case+ answer_of(run_written(o, s, k, lms, 1, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, how), abv, t, fa, fb) of
+    | ~AnswerNone() => ()
+    | ~AnswerStopped() => ()
+    | ~AnswerStatus(code) => (case+ read_log() of
     | ~whole_err(_) => let
         val () = harness_lead(abv, t, fa, fb)
       in print! ("the log of the check could not be read\n") end
@@ -2865,9 +2950,8 @@ fun pending_rounds {lk,la,lo,ls:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 655
         val () = $A.drop<byte>(lfz, lbv)
         val () = whole_free(ar, $A.thaw<byte>(lfz))
       in
-        if got > 0 then pending_rounds(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, o, s, k, lms, fuel - 1) else ()
-      end)
-  end
+        if got > 0 then pending_rounds(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, how, o, s, k, lms, fuel - 1) else ()
+      end))
 
 (* ============================================================
    One module (Python's check_file, and its --list)
@@ -3013,33 +3097,38 @@ fun lemmalist_length {k:int}{n:nat} .<n>. (lms: !lemmalist(k, n)): int n =
 fn check_module {lk,la,lo,ls:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 65536}{fa,fb,a0:nat | fa <= fb; fb <= t; a0 <= t}
   {co,cs:pos}{k:nat | k <= co; k <= cs}{n:nat}
   (kbv: !$A.borrow(byte, lk, ck), kn: int kn, abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0,
-   has_repo: bool, repo: span(t), has_memo: bool, memo: span(t), inplace: bool, o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k,
+   has_repo: bool, repo: span(t), has_memo: bool, memo: span(t), how: runner, inplace: bool, o: !$A.borrow(byte, lo, co), s: !$A.borrow(byte, ls, cs), k: int k,
    lms: !lemmalist(k, n)): void = let
   val () = nomutant_lines(abv, t, fa, fb, s, k, lms)
   val count = lemmalist_length(lms)
   val any_inplace = skipped_lines(abv, t, fa, fb, o, k, lms, false, @(0, 0), ~inplace, count)
-  val usable = controls_round(o, s, k, lms, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo)
-  val () = (if usable then let
-      val () = (if inplace && any_inplace then inplace_lemmas(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, o, k, lms) else ())
+  val usable = controls_round(o, s, k, lms, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, how)
+  val go_on = (if ~usable then false
+    else if inplace && any_inplace then inplace_lemmas(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, how, o, k, lms)
+    else true): bool
+  val () = (if go_on then let
       val fuel = round_count(lms, 1) + 1
-    in pending_rounds(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, o, s, k, lms, (if fuel > 0 then fuel else 1): [x:nat] int x) end
+    in pending_rounds(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, how, o, s, k, lms, (if fuel > 0 then fuel else 1): [x:nat] int x) end
     else ())
 in
   if emit_round(o, s, k, lms, 2, abv, t, fa, fb) then () else !g_harness := !g_harness + 1
 end
 
-(* The file at b3 removed with rm -f: the file package has no unlink (keyword: mutate log) *)
-fn path_remove (b3: $B.builder_v): void = let
+(* The path b3 removed with rm and its option (keyword: mutate log) *)
+fn path_remove_by {sn:nat} (option: string sn, b3: $B.builder_v): void = let
   val (nul_x | exec) = $P.path_of_string_proved("rm")
   val @(fz_x, bv_x) = $A.barr_freeze(exec)
   var b1 = $B.create()
   val () = bput_v(b1, "rm")
   var b2 = $B.create()
-  val () = bput_v(b2, "-f")
+  val () = bput_v(b2, option)
   val _ = run_cmd(nul_x | bv_x, $L.list_vt_cons(mk_arg(b1), $L.list_vt_cons(mk_arg(b2),
     $L.list_vt_cons(mk_arg(b3), $L.list_vt_nil()))))
   val () = $A.cborrow_drop(fz_x, bv_x)
 in $A.barr_free($A.barr_thaw(fz_x)) end
+
+(* The file at b removed with rm -f: the file package has no unlink (keyword: mutate log) *)
+fn path_remove (b: $B.builder_v): void = path_remove_by("-f", b)
 
 fn local_remove {sn:nat} (name: string sn): void = path_remove(builder_of(name))
 
@@ -3581,7 +3670,7 @@ fn module_lemmas {lo,ls,la:agz}{co,cs:pos}{k:nat | k <= co; k <= cs}{t:nat | t <
 (* One module of the command line: read, its lemmas and their mutants made, then listed or checked *)
 fn process_file {lk,la:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 65536}{fa,fb,a0,p0:nat | fa <= fb; fb <= t; a0 <= t; p0 <= t}
   (kbv: !$A.borrow(byte, lk, ck), kn: int kn, abv: !$A.borrow(byte, la, 65536), t: int t, fa: int fa, fb: int fb, a0: int a0,
-   p0: int p0, has_repo: bool, repo: span(t), has_memo: bool, memo: span(t), list: bool, inplace: bool,
+   p0: int p0, has_repo: bool, repo: span(t), has_memo: bool, memo: span(t), how: runner, list: bool, inplace: bool,
    has_diff: bool, diff: span(t), has_shard: bool, index: int, count: [n:pos | n <= 4096] int n): void = let
   val @(pa, pn) = arg_path(abv, t, fa, fb)
   val @(fz, pbv) = $A.freeze<byte>(pa)
@@ -3620,7 +3709,7 @@ in
         in print! (": no lemma to mutate (the diff touches none, or the shard has none)\n") end
         else if list then list_lemmas(abv, t, fa, fb, obv, n, lms)
         else let
-          val () = check_module(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, inplace, obv, sbv, n, lms)
+          val () = check_module(kbv, kn, abv, t, fa, fb, a0, has_repo, repo, has_memo, memo, how, inplace, obv, sbv, n, lms)
         in log_remove() end)
       val () = lemmalist_free(lms)
       val () = $A.drop<byte>(sfz, sbv)
@@ -3731,7 +3820,8 @@ fun files_walk {lk,la:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 65536}{p,a0,p
     val w = find_byte(abv, t, p, t, 0)
     val takes = takes_value(abv, t, p, w)
     val () = (if w > p && ch(abv, t, p) <> 45 then
-      process_file(kbv, kn, abv, t, p, w, a0, p0, opt.has_repo, opt.repo, opt.has_memo, opt.memo, opt.list,
+      process_file(kbv, kn, abv, t, p, w, a0, p0, opt.has_repo, opt.repo, opt.has_memo, opt.memo,
+        @{by= RealCheck(), seconds= CHECK_SECONDS, output_bytes= CHECK_OUTPUT_BYTES}, opt.list,
         opt.inplace, opt.has_diff, opt.diff, opt.has_shard, opt.shard_index, opt.shard_count)
       else ())
   in
@@ -3759,9 +3849,15 @@ fn mutate_run {lk,la:agz}{ck:pos}{kn:nat | kn <= ck}{t:nat | t <= 65536}{a0,p0:n
       val () = print_int(!g_broken)
       val () = print! (" broken, ")
       val () = print_int(!g_harness)
-    in print! (" controls failed\n") end)
+      val () = print! (" controls failed")
+      val () = (if !g_stopped > 0 then let
+          val () = print! (", ")
+          val () = print_int(!g_stopped)
+        in print! (" checks stopped") end
+        else ())
+    in print_newline() end)
 in
-  if !g_accepted + !g_broken + !g_harness > 0 then set_exit_code(1) else ()
+  if !g_accepted + !g_broken + !g_harness + !g_stopped > 0 then set_exit_code(1) else ()
 end
 
 (* The command once its words are read: argv0 ends at a0, the options and modules start at p0 *)
@@ -3915,15 +4011,119 @@ implement mutate_memo_fixture (memo) = let
       val () = $A.drop<byte>(kfz, kbv)
       val () = $A.free<byte>($A.thaw<byte>(kfz))
       val () = !g_stand_in_runs := 0
-      val first = answered_check(StandInCheck(), abv, t, 8, 9, 24, false, @(0, 0), true, memo_span)
+      val stand_in = @{by= StandInCheck(), seconds= 0, output_bytes= 0}: runner
+      val first = answered_check(stand_in, abv, t, 8, 9, 24, false, @(0, 0), true, memo_span)
       val before = !g_stand_in_runs
-      val second = answered_check(StandInCheck(), abv, t, 8, 9, 24, false, @(0, 0), true, memo_span)
+      val second = answered_check(stand_in, abv, t, 8, 9, 24, false, @(0, 0), true, memo_span)
       val () = log_remove()
+      fn failed (e: check_outcome): bool =
+        case+ e of
+        | ~CheckEnded(c) => c = 1
+        | ~CheckPastTime(_) => false
+        | ~CheckPastOutput(_) => false
+        | ~CheckNotStarted() => false
+        | ~CheckLost() => false
+      val first_failed = failed(first)
+      val second_failed = failed(second)
     in
       if ~stamped then ~1
-      else if first <> 1 || second <> 1 || before <> 1 then ~1
+      else if ~first_failed || ~second_failed || before <> 1 then ~1
       else !g_stand_in_runs - before
     end): int
   val () = $A.drop<byte>(afz, abv)
   val () = $A.free<byte>($A.thaw<byte>(afz))
 in runs end
+
+(* What a module checked by a stand-in for bats gave: checks stopped, whether the memo kept an answer, whether
+   the module is back as it was (keyword: check bound) *)
+
+
+(* text written to the file at the path name, made with mode (keyword: check bound) *)
+fn plant {sn:nat} (name: string sn, text: $B.builder_v, mode: int): void = let
+  val @(pa, pn) = nul_path(builder_of(name))
+  val @(fz, pbv) = $A.freeze<byte>(pa)
+  val () = (case+ file_open_m(pbv, pn, $F.WriteOnly(), $F.CreateOrTruncate(), mode) of
+    | ~$R.ok(fd) => $R.discard<int><$F.io_error>($F.file_close(fd))
+    | ~$R.err(_) => ())
+  val () = (case+ write_settled(pbv, pn, write_file_from_builder_m(pbv, pn, text)) of
+    | ~Settled() => ()
+    | ~Failed() => ())
+  val () = $A.drop<byte>(fz, pbv)
+in $A.free<byte>($A.thaw<byte>(fz)) end
+
+(* Whether the file at the path name holds text and no more (keyword: check bound) *)
+fn holds {sn,tn:nat} (name: string sn, text: string tn): bool =
+  case+ read_path(builder_of(name)) of
+  | ~whole_err(_) => false
+  | ~whole_ok(ar, p, _, n) => let
+      val @(fz, bv) = $A.freeze<byte>(p)
+      val same = span_is(bv, n, 0, n, text)
+      val () = $A.drop<byte>(fz, bv)
+      val () = whole_free(ar, $A.thaw<byte>(fz))
+    in same end
+
+(* One module (a lemma, and a recursive public one) checked with --inplace by `sh` running script in place of
+   bats, under the bounds and with an empty memo (keyword: check bound) *)
+
+
+implement mutate_bound_fixture (script, seconds, output_bytes) = let
+  val module = "#pub prfun below_double {n:nat} (): [n <= 2 * n] void\n\nprimplement below_double {n} () = sif n > 0 then below_double{n - 1}() else ()\n\nprfn successor_above {n:nat} (): [n < n + 1] void = ()\n"
+  val () = path_remove_by("-rf", builder_of("build/mutate-bound"))
+  val () = make_dir(builder_of("build/mutate-bound"))
+  var text : $B.builder_v = builder_of("#!/bin/sh\n")
+  val () = bput_v(text, script)
+  val () = put_char_v(text, 10)
+  val () = plant("build/mutate-bound/bats", text, 493)
+  val () = plant("build/mutate-bound/module.bats", builder_of(module), 420)
+  var words : $B.builder_v = builder_of("build/mutate-bound/bats")
+  val () = put_char_v(words, 0)
+  val () = bput_v(words, "build/mutate-bound/module.bats")
+  val () = put_char_v(words, 0)
+  val () = bput_v(words, "build/mutate-bound/memo")
+  val @(xa, xn) = own(words)
+  val [t:int] t = (if xn <= 4200 then xn else 0): [x:nat | x <= 4200] int x
+  val ab = $A.alloc<byte>(65536)
+  val () = bytes_copy(xa, xn, 0, t, ab)
+  val () = $A.free<byte>(xa)
+  val @(afz, abv) = $A.freeze<byte>(ab)
+  val a0 = find_byte(abv, t, 0, t, 0)
+  val fa = (if a0 < t then a0 + 1 else t): [x:nat | x <= t] int x
+  val fb = find_byte(abv, t, fa, t, 0)
+  val ma = (if fb < t then fb + 1 else t): [x:nat | x <= t] int x
+  val ka = $A.alloc<byte>(1)
+  val @(kfz, kbv) = $A.freeze<byte>(ka)
+  val before = !g_stopped
+  val () = process_file(kbv, 0, abv, t, fa, fb, a0, t, false, @(0, 0), true, @(ma, t), @{by= RealCheck(), seconds= seconds, output_bytes= output_bytes},
+    false, true, false, @(0, 0), false, 1, 1)
+  val () = $A.drop<byte>(kfz, kbv)
+  val () = $A.free<byte>($A.thaw<byte>(kfz))
+  val () = $A.drop<byte>(afz, abv)
+  val () = $A.free<byte>($A.thaw<byte>(afz))
+  val @(da, dn) = nul_path(builder_of("build/mutate-bound/memo/mutate"))
+  val @(dfz, dbv) = $A.freeze<byte>(da)
+  val kept = file_exists_m(dbv, dn)
+  val () = $A.drop<byte>(dfz, dbv)
+  val () = $A.free<byte>($A.thaw<byte>(dfz))
+in @{stopped= !g_stopped - before, kept= kept, back= holds("build/mutate-bound/module.bats", module)} end
+
+(* Whether the line of a check past its bound, its log being text, is expected (keyword: check bound) *)
+
+
+implement mutate_verdict_fixture (flood, bound, text, expected) = let
+  val () = plant(".bats-mutate.log", builder_of(text), 420)
+  val ab = $A.alloc<byte>(65536)
+  val @(xa, xn) = own(builder_of("src/x.bats"))
+  val t = (if xn <= 4200 then xn else 0): [x:nat | x <= 4200] int x
+  val () = bytes_copy(xa, xn, 0, t, ab)
+  val () = $A.free<byte>(xa)
+  val @(afz, abv) = $A.freeze<byte>(ab)
+  val line = (if flood then flood_line(abv, t, 0, t, bound) else timeout_line(abv, t, 0, t, bound)): $B.builder_v
+  val () = $A.drop<byte>(afz, abv)
+  val () = $A.free<byte>($A.thaw<byte>(afz))
+  val () = log_remove()
+  val @(la, ln) = own(line)
+  val @(ea, en) = own(builder_of(expected))
+  val same = arr_same(la, ln, ea, en)
+  val () = $A.free<byte>(la)
+  val () = $A.free<byte>(ea)
+in same end

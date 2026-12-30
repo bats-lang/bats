@@ -32,6 +32,8 @@ grep -q '^REJECTED  src/lib.bats successor_above probe 1==2: unsolved constraint
 grep -q '^REJECTED  src/lib.bats twice_at_least bound+1: unsolved constraint' "$TMP/out" || fail "bound+1 of the public twice_at_least is not REJECTED"
 grep -qxF "SKIPPED  src/lib.bats below_double: recursive (--inplace checks the module's dependents again for each of its mutants)" "$TMP/out" || fail "the recursive below_double is not SKIPPED"
 grep -qxF '4 mutant(s) rejected, 2 accepted, 0 broken, 0 controls failed' "$TMP/out" || fail "the summary is not 4 rejected and 2 accepted"
+grep -qxF 'check src/lib.bats: started' "$TMP/err" || fail "no line says that a check began (keyword: check bound)"
+grep -qxF 'check src/lib.bats: exit 1' "$TMP/err" || fail "no line says how a check ended (keyword: check bound)"
 cmp -s src/lib.bats "$HERE/src/lib.bats" || fail "the module was not written back as it was"
 [ ! -e .bats-mutate.log ] || fail "the log .bats-mutate.log was left"
 
