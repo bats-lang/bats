@@ -1,14 +1,14 @@
-staload "./fixtures.sats"
+staload "./fixtures.sats" staload _ = "./bats_instances/fixtures.dats"
 staload BATS_SELF = "./fixtures.sats"
-staload "arith/src/lib.dats"
-staload "array/src/lib.dats"
-staload "builder/src/lib.dats"
-staload "env/src/lib.dats"
-staload "file/src/lib.dats"
-staload "list/src/lib.dats"
-staload "process/src/lib.dats"
-staload "result/src/lib.dats"
-staload "sha256/src/lib.dats"
+staload "arith/src/lib.dats" staload _ = "arith/src/bats_instances/lib.dats"
+staload "array/src/lib.dats" staload _ = "array/src/bats_instances/lib.dats"
+staload "builder/src/lib.dats" staload _ = "builder/src/bats_instances/lib.dats"
+staload "env/src/lib.dats" staload _ = "env/src/bats_instances/lib.dats"
+staload "file/src/lib.dats" staload _ = "file/src/bats_instances/lib.dats"
+staload "list/src/lib.dats" staload _ = "list/src/bats_instances/lib.dats"
+staload "process/src/lib.dats" staload _ = "process/src/bats_instances/lib.dats"
+staload "result/src/lib.dats" staload _ = "result/src/bats_instances/lib.dats"
+staload "sha256/src/lib.dats" staload _ = "sha256/src/bats_instances/lib.dats"
 (* fixtures -- bats fixtures <dir> [--only <member>]... [--bless] [--cold] [--work <dir>]
    [--memo <dir>] [--prune] [--repository <dir>] (bats-lang/bats#267, item 4: quire's static-test
    runner, tests/static/run.sh and expect.py, folded into bats).
@@ -89,10 +89,10 @@ staload P = "process/src/lib.sats"
 staload R = "result/src/lib.sats"
 staload SHA = "sha256/src/lib.sats"
 
-staload "helpers.sats"
-staload "cache.sats"
-staload "lock.sats"
-staload "recursion.sats"
+staload "helpers.sats" staload _ = "bats_instances/helpers.dats"
+staload "cache.sats" staload _ = "bats_instances/cache.dats"
+staload "lock.sats" staload _ = "bats_instances/lock.dats"
+staload "recursion.sats" staload _ = "bats_instances/recursion.dats"
 
 (* An int of any index: what a function takes or answers when its index is
    not needed outside it (the sort-less int the prelude writes int as is not
@@ -672,13 +672,27 @@ fun skip_groups {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{p:nat | p <= len} 
     else skip_groups(bv, len, skip_space(bv, len, c + 1, b), b)
   end
 
+(* Where the declaration of the line bv[a, b) starts: the implement after the #pub of a shared implement (keyword:
+   share-instance), else a *)
+fn declaration_start {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{a:nat | a <= len}
+  (bv: !$A.borrow(byte, l, bv_cap), len: int len, a: int a, b: xi): [r:nat | a <= r; r <= len] int r = let
+  val pub_end = space_from(bv, len, a, b)
+  val word = skip_space(bv, len, pub_end, b)
+  val word_end = space_from(bv, len, word, b)
+in
+  if pub_end - a <> 4 || word_end - word <> 9 then a
+  else if text_has(bv, len, a, "#pub") && text_has(bv, len, word, "implement") then word
+  else a
+end
+
 (* The name the declaration at line bv[a, b) declares as (start, end), if
-   it is one: one of the words fn, fun, fnx, prfn, prfun, implement, val,
-   var and and, then whitespace, then any number of {...} groups (each
+   it is one: one of the words fn, fun, fnx, prfn, prfun, implement (after
+   #pub too), val, var and and, then whitespace, then any number of {...} groups (each
    with the whitespace after it), then a name of letters, digits, '_' and
    '$' that starts with a letter or '_' (expect.py's DECLARATION) *)
 fn declared_name {bv_cap:pos} {l:agz}{len:nat | len <= bv_cap}{a:nat | a <= len}
   (bv: !$A.borrow(byte, l, bv_cap), len: int len, a: int a, b: xi): @(xi, xi) = let
+  val a = declaration_start(bv, len, a, b)
   val w = space_from(bv, len, a, b)
 in
   if w >= b then @(~1, ~1)

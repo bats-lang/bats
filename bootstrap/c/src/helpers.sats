@@ -2393,6 +2393,126 @@ fn tool_output_wide {lo:agz}{sn:nat | sn < $B.BUILDER_CAP}
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 fn check_emitted_flaws {lo,li:agz}{no:pos}{om:nat | om <= no; om <= 524288}{ni:pos}{im:nat | im <= ni; im <= 524288}
   (out_bv: !$A.borrow(byte, lo, no), out_len: int om, in_bv: !$A.borrow(byte, li, ni), in_len: int im): int
 
@@ -5290,6 +5410,35 @@ fn dats_when {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn, b: 
 
 
 
+fn instances_none_text (): $B.builder_v
+
+
+
+
+
+
+
+
+
+fn instances_none {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn): void
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -5391,6 +5540,17 @@ fn dats_when {sn:nat | sn < $B.BUILDER_CAP} (sats_ok: bool, path: string sn, b: 
 
 fn sats_moved {lp:agz}{np:pos}{pm:nat | pm <= np; pm <= 524288}
   (before: whole_file, path: !$A.borrow(byte, lp, np), pm: int pm): bool
+
+
+
+
+
+
+
+
+
+
+
 
 
 

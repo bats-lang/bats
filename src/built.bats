@@ -79,7 +79,8 @@ fn emit (body: $B.builder_v): void = let
   val () = bput_v(dats, "staload \"./_bats_built.sats\"\n\n")
   val () = bput_v(dats, "implement bats_built_commit () = ")
   val () = append_builder(dats, body)
-in dats_when(sats_ok, "build/src/_bats_built.dats", dats) end
+  val () = dats_when(sats_ok, "build/src/_bats_built.dats", dats)
+in instances_none(sats_ok, "build/src/bats_instances/_bats_built.dats") end
 
 (* BATS_COMMIT is set: git's full SHA of the commit it names (name, which holds it, is consumed).
    A revision git does not know is an error that says so. *)

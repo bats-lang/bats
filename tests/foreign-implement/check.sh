@@ -31,6 +31,8 @@
 # implements the instance or leaves it out (orphan_dep_without, orphan_dep_with).
 # The expected text of a rejection is tests/foreign-implement/expected/<case>.txt;
 # BLESS=1 writes it from the run, to be read before it is committed.
+# The case shared_instance builds and runs tests/shared-instance, the test of `#pub implement` (bats#660, keyword:
+# share-instance) written in bats on the test driver (bats#760), with this bats and the repository.
 # Why this is a shell script (quire#646, CLAUDE.md "we do not write shell scripts"): the claims are about
 # the built compiler run on planted projects (the status, the error text, no build/ made, the records
 # under build/.bats_valid), and a bats test for that would have to plant the projects, run the built
@@ -52,6 +54,7 @@
 set -u
 BATS=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 HERE=$(cd "$(dirname "$0")" && pwd)
+REPOSITORY=$(cd "$2" && pwd)
 . "$(dirname "$0")/../keep-on-fail.sh"
 unset BATS_COLD
 export BATS_CACHE_DIR=
@@ -78,7 +81,7 @@ main() {
   cat >> "$TMP/$1/src/bin/m.bats"
 }
 
-CASES="override_arith override_array ordinary concrete same_instance transitive unsafe_dependency unsafe_package unsafe_block native_block oversized own_beside own_template siblings disjoint_targets orphan_own orphan_foreign orphan_base orphan_unimplemented orphan_no_instance orphan_foreign_denied orphan_base_denied orphan_unimplemented_denied orphan_generic_denied orphan_no_instance_denied orphan_staload_denied orphan_typedef_denied orphan_twice_denied orphan_dep_without orphan_dep_with orphan_dep_with_default orphan_dep_same record_unchanged record_other_key record_garbled record_empty record_cut"
+CASES="override_arith override_array ordinary concrete same_instance transitive unsafe_dependency unsafe_package unsafe_block native_block oversized own_beside own_template siblings disjoint_targets orphan_own orphan_foreign orphan_base orphan_unimplemented orphan_no_instance orphan_foreign_denied orphan_base_denied orphan_unimplemented_denied orphan_generic_denied orphan_no_instance_denied orphan_staload_denied orphan_typedef_denied orphan_twice_denied orphan_dep_without orphan_dep_with orphan_dep_with_default orphan_dep_same record_unchanged record_other_key record_garbled record_empty record_cut shared_instance"
 SELECT=${3:-}
 if [ -n "$SELECT" ]; then
   for want_name in $(printf '%s' "$SELECT" | tr ',' ' '); do
@@ -628,6 +631,16 @@ record_case record_other_key other_key
 record_case record_garbled garbled
 record_case record_empty empty
 record_case record_cut cut
+
+# share-instance: tests/shared-instance, a test written in bats on the test driver (bats#760), built here and run
+if want shared_instance; then
+  RAN=$((RAN + 1))
+  SI=$HERE/../shared-instance
+  if ! (cd "$SI" && "$BATS" build --repository "$REPOSITORY") > "$TMP/detail" 2>&1; then
+    fail_case shared_instance "the shared-instance test did not build"
+  elif "$SI/dist/debug/shared_instance" "$BATS" "$REPOSITORY"; then pass_case shared_instance
+  else fail_case shared_instance "a case of the shared-instance test failed"; fi
+fi
 
 if [ "$FAILED" != 0 ]; then
   echo "foreign-implement: $FAILED of $RAN cases failed"

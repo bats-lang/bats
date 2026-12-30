@@ -28,3 +28,21 @@ error: 'implement down' calls itself, directly or through other functions, and a
  3 | implement down (n) = if n > 0 then down(n - 1) else 0
    | ^
 
+error: 'implement ask' calls itself, directly or through other functions, and an implement has no termination metric; recurse in a local 'fun' with '.< metric >.'
+ --> share_ask.bats:5:6
+   |
+ 5 | #pub implement ask<int> (x, n) = if n > 0 then reply(n - 1) else 0
+   |      ^
+
+error: 'implement reply' calls itself, directly or through other functions, and an implement has no termination metric; recurse in a local 'fun' with '.< metric >.'
+ --> share_reply.bats:5:1
+   |
+ 5 | implement reply (n) = ask<int>(0, n)
+   | ^
+
+error: 'implement show' calls itself, directly or through other functions, and an implement has no termination metric; recurse in a local 'fun' with '.< metric >.'
+ --> share_self.bats:3:6
+   |
+ 3 | #pub implement show<int> (x, n) = if n > 0 then show<int>(x, n - 1) else 0
+   |      ^
+
