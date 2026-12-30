@@ -76,7 +76,7 @@ staload "_bats_inputs.sats"
    commands). The digest of bats's own source is the stamp's first line,
    so a change to the flags there is a change of bats whether or not
    this text follows; this line says which flags a stamp was made with,
-   for whoever reads it (flags keyword; `pre` is the preprocessed text the key of an
+   for whoever reads it (flags keyword; `pre` is the listing of headers the key of an
    object holds, preprocess keyword, bats#477). The profile's choice (-O2 -flto=thin, or -g -O0) is in
    the template, since one build/ holds both profiles' work. The text is written by
    put_flags_common and then put_flags_native or put_flags_wasm, in pieces that fit a line. *)
@@ -84,7 +84,7 @@ fn put_flags_common (st: !$B.builder_v >> $B.builder_v): void = let
   val () = bput_v(st, "patsopt -IATS build -IATS build/src -IATS build/bats_modules -o OUT -d IN; ")
   val () = bput_v(st, "cc clang -c -o OUT IN [-O2 -flto=thin | -g -O0] -I$(PATSHOME) ")
   val () = bput_v(st, "-I$(PATSHOME)/ccomp/runtime; pre clang -E -P -frewrite-includes -H ")
-  val () = bput_v(st, "-o OUT.i WRAP [-O2 -flto=thin | -g -O0] ")
+  val () = bput_v(st, "-o /dev/null WRAP [-O2 -flto=thin | -g -O0] ")
   val () = bput_v(st, "-I$(PATSHOME) -I$(PATSHOME)/ccomp/runtime; ")
 in end
 
@@ -100,7 +100,7 @@ fn put_flags_wasm (st: !$B.builder_v >> $B.builder_v): void = let
   val () = bput_v(st, "-D_ATS_CCOMP_PRELUDE_NONE_ -D_ATS_CCOMP_RUNTIME_NONE_ -include ")
   val () = bput_v(st, "build/_bats_wasm_runtime.h -I build/_bats_wasm_stubs ")
   val () = bput_v(st, "-Wno-implicit-function-declaration -Wno-int-conversion -c -o OUT IN; wasm ")
-  val () = bput_v(st, "pre the wasm cc with -E -P -frewrite-includes -H -o OUT.i WRAP in place of ")
+  val () = bput_v(st, "pre the wasm cc with -E -P -frewrite-includes -H -o /dev/null WRAP in place of ")
   val () = bput_v(st, "-c -o OUT; ")
   val () = bput_v(st, "link wasm-ld --no-entry --allow-undefined --lto-O2 -z stack-size=1048576 ")
   val () = bput_v(st, "--initial-memory=16777216 --max-memory=268435456 --export=bats_dynload ")

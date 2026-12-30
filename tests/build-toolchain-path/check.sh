@@ -6,7 +6,7 @@
 # time, nested in each other, reached through a symlink, the object after the move is byte for
 # byte the object before it. A header found at another path in any other directory (a shadow with
 # other bytes or the same, in a toolchain directory too) makes the object again and it is the
-# object a clean build writes. The control is the same move with a stand-in clang that drops -P,
+# object a clean build writes. The control is the same move with a stand-in clang that drops -H,
 # whose move makes the object again.
 # usage: tests/build-toolchain-path/check.sh <bats-binary> <repository-dir> [case...]
 set -eu
@@ -355,17 +355,17 @@ case_checkout_move() { # build/ copied to another directory: kept, debug objects
   kept moved.log "a build/ copied to another directory"
   same "$CASE_DIR/before.o" "$P/$OBJ" "the object changed when build/ was copied"
 }
-case_control() { # the same move with a stand-in clang that drops -P: the object is made again
+case_control() { # the same move with a stand-in clang that drops -H: the object is made again
   tb_case native
-  SHIM_DROP_P=1
-  export SHIM_DROP_P
+  SHIM_DROP_H=1
+  export SHIM_DROP_H
   build cold.log nd
   mv "$A/home" "$B/home"
   mv "$A/llvm" "$B/llvm"
   use "$B/home" "$B/llvm"
   : > "$CC_LOG"
   build moved.log nd
-  again moved.log "the move, with line markers (control)"
+  again moved.log "the move, with no list of headers (control)"
 }
 ALL_CASES="$ALL_CASES nested-resource-under-home nested-home-under-resource sibling-root kind-letter
 home-symlink llvm-symlink root-trailing-slash target-differs shape-empty shape-lost shape-header
